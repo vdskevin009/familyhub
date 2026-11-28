@@ -23,6 +23,23 @@ FH-FIN-033 extends the ordinary paired `POST /finances/import` handled by the ex
 5. The server resolves identities from verified register archives, validates each row and isolates conflicting, ambiguous, invalid and pending entries. Check `transactionRun.status`, counts, reasons, `sourceKey`, `revision`, and `possibleDuplicates`. Confirm `{collection,expectedRevision:preview.revision,apply:true}` once through the same paired route. A partial preview can contain valid additions. A run that changes only coverage can store a dated status without adding a transaction or advancing the last financial import date.
 6. Read `GET /finances` and confirm the receipt, expected identities exactly once and protected financial facts. On conflict, get the current revision and preview again. If a response is lost, read back before any retry. A superseded capture leaves the current newer proof in effect. Report only dates, status, stage names and counts. Continue the next ordinary full-scope refresh when partial.
 
+## Run the existing owner
+
+The capture, retention and diagnostic stages incorporate the independent native capture/trace patch based on `25df13045985ac2fb470762cbc021030626564ae` (patch SHA-256 `7715291c554d83d639efa33a3c02190d61393b3ae78aab56f0cc0e690cf8dfbd`). Its per-page assertion remains on the legacy complete-only preparation path. Ordinary refreshes use the partial-capable normalizer. The only ledger writer is the paired worker's existing import queue.
+
+The native owner opens a new private cycle directory with `openNativeTransactionStage(directory, linked, transports)` and supplies the resulting `capture` and `retainHandoff` to `runFinanceTransactionOwner({query, linked, capture, retainHandoff, options, transport})`. Call the official transactions query with the supplied `{queries:[query]}` and return the original MCP reply. The materializer returns the native file ID, name and original bytes from the approved transfer. Await every callback. The trace contains only stage, UTC, continuity, representation, counts and a bounded failure class. Its handoff event precedes preview. Worker readback establishes the outcome.
+
+A file reference may carry a preview table. Only its verified file bytes supply ledger rows. A failed file transfer with a sound next cursor still permits the following page in that attempt. An optional smaller-page retry starts at the first cursor, after the previous call has settled, within the same owner and deadline. A smaller limit does not force inline representation. Only one attempt is selected, preferring complete coverage and otherwise verified rows. A failed durable archive stops the handoff. Source failure before any native evidence arrives does not create a zero-row run.
+
+When capture and completion are on separate hosts, the designated owner transfers both original private files, `transaction-collection.json` and `selected-attempt.json`, together in one trusted cycle directory. Preserve their exact bytes. The CLI checks the selected attempt, page count and SHA-256 before pairing. Use it in place of the in-process completion. It never calls Finances. Check the singleton worker against its trusted runtime configuration before using its pairing. Keep this configuration outside the incoming cycle.
+
+```text
+node scripts/Complete-FinanceTransactionRefresh.mjs --cycle <absolute-private-cycle-directory> --runtime <absolute-trusted-runtime.json>
+node scripts/Complete-FinanceTransactionRefresh.mjs --cycle <same-directory> --runtime <same-runtime.json> --expected-revision <reviewed-preview-revision> --review <preview-token>
+```
+
+The first command previews only. The second revalidates the reviewed revision and makes at most one apply request. A previously verified replay needs only preview and readback. After a lost response the owner rereads the ledger and receipts without resending. It verifies the expected native identities, amounts, dates, currency and description against the actual additions, checks preservation of existing ledger facts, and reports confirmed counts. A conflicting or unverifiable result needs a fresh review. The independently scheduled balances flow retains its own scope.
+
 ## Storage and interpretation
 
 The worker writes the native collection to its private `finances/transaction-evidence/<sha256>.json` directory before the atomic ledger update. A receipt carries that hash, the stable digest of the collection, the account-scope hashes, and counts. New transactions also use the existing content-addressed finance preparation archive. Other registers, balance observations, decisions, investments, Contribution configuration and previous financial facts are outside this mutation.

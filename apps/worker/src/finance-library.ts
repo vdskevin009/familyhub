@@ -6,6 +6,7 @@ import { archivedFinanceCollection } from "./finance-observations.js";
 import { validateFinanceState } from "./finance-validation.js";
 import { readFinanceRegisterBindings } from "./finance-register-bindings.js";
 import { prepareTransactionRefresh } from "./finance-transaction-refresh.js";
+import { transactionFactsDigest } from "./finance-transaction-digest.js";
 import type { TransactionCollection } from "./finance-transaction-pages.js";
 import { updateTransactionReceipts } from "./finance-transaction-gaps.js";
 import { FinanceConflict, prepareFinanceChange, type FinanceChangeInput } from "./finance-changes.js";
@@ -348,11 +349,13 @@ export class FinanceLibrary {
         const receipts = updateTransactionReceipts(existing, {sourceKey, evidenceHash, retrievedAt: collection.retrievedAt, accountKeys, run});
         const gaps = receipts.filter(r => r.run.reasons.length).map(r => r.run);
         const status = run.reasons.length ? "partial" : "complete";
-        const result = { sourceKey, transactionRun: {...run, status}, added: run.added, possibleDuplicates: 0, revision: current.revision };
         let data = current.data;
         let archive: {raw: string; hash: string} | undefined;
+        let newTransactionDigest = transactionFactsDigest([]);
         if (bundle) {
-            const merged = mergeData(data, parseFinancePreparation(bundle));
+            const incoming = parseFinancePreparation(bundle);
+            newTransactionDigest = transactionFactsDigest(incoming.transactions);
+            const merged = mergeData(data, incoming);
             if (merged.possibleDuplicates || merged.added !== run.added)
                 throw new FinanceConflict("Transaction identities require review.");
             // The other financial sections and coverage of legacy imports are independent.
@@ -362,6 +365,8 @@ export class FinanceLibrary {
             archive = {raw, hash: createHash("sha256").update(raw).digest("hex")};
         }
         if (run.added && !archive) throw new Error("Missing transaction evidence.");
+        const result = {sourceKey, evidenceHash, newTransactionDigest, archiveHash: archive?.hash ?? null,
+            transactionRun: {...run, status}, added: run.added, possibleDuplicates: 0, revision: current.revision};
         const recorded = !archive && existing === receipts && existing.some(r => r.sourceKey === sourceKey);
         if (!apply) return {...result, alreadyImported: recorded};
         if (!archive && existing === receipts) return {...result, alreadyImported: recorded, superseded: !recorded, state: current};

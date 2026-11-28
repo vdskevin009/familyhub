@@ -66,7 +66,7 @@ test('CSV bytes, file ID, file name, byte format and declared count must agree',
   const bad = [ {...good,csv:{...good.csv,fileId:'other'}}, {...good,csv:{...good.csv,fileName:'other.csv'}},
     {...good,csv:{...good.csv,sha256:'0'.repeat(64)}}, {...good,csv:{...good.csv,base64:good.csv.base64+' '}},
     {...good,result:{...good.result,result_count:2}}, exported(Buffer.from([255]),1),
-    exported(Buffer.from('invalid "quote",x'),1), {...good,result:{...good.result,items:[row(2)]}} ];
+    exported(Buffer.from('invalid "quote",x'),1) ];
   for(const broken of bad){
     const result=parse(chain(page([row(3)]),broken)); assert.equal(result.rows.length,1);
     assert.equal(result.received,1); assert.ok(result.reasons.includes('missing-rows')); assert.equal(result.rows[0].transaction_id,'fiction-3');

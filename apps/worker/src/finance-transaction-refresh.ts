@@ -13,7 +13,7 @@ const facts = (account: string, date: string, currency: string, amount: number) 
 
 // A response retry can deserialize objects with a different property order.
 // Keep page/row order and contents, but exclude any state of the destination.
-function sourceDigest(collection: TransactionCollection): string {
+export function transactionSourceKey(collection: TransactionCollection): string {
     return hash(JSON.stringify(collection, (_key, value) =>
         value && typeof value === "object" && !Array.isArray(value)
             ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
@@ -135,7 +135,7 @@ export function prepareTransactionRefresh(
     }
     run.reasons = [...reasons].sort();
     run.added = additions.length;
-    const result = { run, scopeKeys: normalized.scopeKeys, sourceKey: sourceDigest(collection) };
+    const result = { run, scopeKeys: normalized.scopeKeys, sourceKey: transactionSourceKey(collection) };
     if (!additions.length) return { ...result, bundle: null };
 
     const rawSha256 = hash(JSON.stringify(normalized.pages));

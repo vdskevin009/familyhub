@@ -35,6 +35,10 @@ export function prepareFinancesPluginImport(pages: PluginPage[], plan: PluginImp
   for(let i=0;i<pages.length;i++) {
     const page=pages[i], r=page.result, c=r?.coverage;
     if(page.requestCursor!==cursor || !Array.isArray(r?.items) || r.items.length>30000 || c?.dataset!=='transactions' || c?.availability!=='ready' || c?.is_complete_for_query!==true || c?.state!=='full_history' || !Array.isArray(c.warning_codes) || c.warning_codes.length) return fail();
+    // The native count is per page; never accept fewer (or more) materialized rows.
+    // Readers that only have normalized evidence may omit this optional field.
+    if (Object.hasOwn(r, 'result_count') &&
+        (!Number.isSafeInteger(r.result_count) || r.result_count < 0 || r.result_count !== r.items.length)) return fail();
     rows.push(...r.items);
     if(rows.length>30000 || typeof r.has_more!=='boolean') return fail();
     if(r.has_more) { cursor=required(r.next_cursor); if(cursors.has(cursor)||i===pages.length-1) return fail(); cursors.add(cursor); }

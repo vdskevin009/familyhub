@@ -126,7 +126,7 @@ function pageBody(page: Page): RecordSlot[] | null {
   const {result, csv} = page;
   if (Object.hasOwn(result, 'columns') || Object.hasOwn(result, 'rows')) return null;
   if (csv !== undefined) {
-    if (!object(csv) || Object.hasOwn(result, 'items') || !id(result.file_id) || !id(result.file_name) ||
+    if (!object(csv) || !id(result.file_id) || !id(result.file_name) ||
         csv.fileId !== result.file_id || csv.fileName !== result.file_name || !/^[A-Za-z0-9_.-]+\.csv$/i.test(csv.fileName) ||
         !/^[0-9a-f]{64}$/.test(csv.sha256) || typeof csv.base64 !== 'string' ||
         csv.base64.length > Math.ceil(maxFileBytes / 3) * 4 || !count(result.result_count)) return null;
@@ -138,10 +138,17 @@ function pageBody(page: Page): RecordSlot[] | null {
       return rows.length === result.result_count ? rows : null;
     } catch { return null; }
   }
-  if (!Array.isArray(result.items) || result.items.length > maxRows || result.file_id != null ||
+  if (!Array.isArray(result.items) || result.items.length > maxRows || result.file_id != null || result.file_name != null ||
       (count(result.result_count) && result.items.length > result.result_count)) return null;
   // Preview tables in exported results are never read as ledger rows.
   return result.items.map((r: unknown) => ({row: object(r) ? r : {}, valid: object(r)}));
+}
+
+/** Trace counts only records present in an appropriate native body with its file binding verified. */
+export function nativeTransactionPageReceived(page: Page): number | null {
+  if (page.result?.coverage?.dataset !== 'transactions' || page.result.coverage.availability !== 'ready' ||
+      page.result.is_error === true || (page.result.query_type != null && page.result.query_type !== 'transactions')) return null;
+  return pageBody(page)?.length ?? null;
 }
 
 function usableRow(row: Native, collection: TransactionCollection, accountKeys: Set<string>) {
@@ -169,6 +176,7 @@ export function normalizeTransactionPages(collection: TransactionCollection) {
   if (!verifyChronology(collection)) reasons.add('coverage');
   if (historical) reasons.add('pagination');
   const accepted: {page: Page; cursor: string | null; slots: RecordSlot[]}[] = [];
+  const pageReceived: (number | null)[] = collection.pages.map(() => null);
   const identities = new Map<string, number>(), nextCursors = new Set<string>();
   const files = new Set<string>(), repeatedFiles = new Set<string>();
   for (const {result} of collection.pages) {
@@ -218,6 +226,9 @@ export function normalizeTransactionPages(collection: TransactionCollection) {
       reasons.add('coverage'); knownCount = false; continue;
     }
     if (!fullCoverage(coverage)) reasons.add('coverage');
+    const pageLimit = page.query?.limit ?? rootQuery.limit ?? 400;
+    if (count(result.result_count) && result.result_count > pageLimit) reasons.add('coverage');
+    if (result.has_more === true && result.result_count === 0) reasons.add('pagination');
     if (count(result.result_count)) {
       advertised += result.result_count;
       if (advertised > maxRows) return fail();
@@ -227,6 +238,7 @@ export function normalizeTransactionPages(collection: TransactionCollection) {
     if (!count(result.result_count)) reasons.add('coverage');
     else if (slots.length !== result.result_count) reasons.add('missing-rows');
     received += slots.length;
+    pageReceived[index] = slots.length;
     if (received > maxRows) return fail();
     for (const slot of slots) {
       const row = slot.row;
@@ -254,5 +266,5 @@ export function normalizeTransactionPages(collection: TransactionCollection) {
     return {requestCursor: cursor, result: {...page.result, items}};
   });
   const rows: Native[] = pages.flatMap(p => p.result.items);
-  return {rows, pages, expected: knownCount ? advertised : null, received, invalid, scopeKeys, reasons: [...reasons]};
+  return {rows, pages, expected: knownCount ? advertised : null, received, pageReceived, invalid, scopeKeys, reasons: [...reasons]};
 }
