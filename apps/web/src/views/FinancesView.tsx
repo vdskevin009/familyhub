@@ -13,7 +13,9 @@ import CategoryPayments, { type InlineEntry, type InlineResult } from "./Categor
 import { byAmountDescending, sortedExpenseCategories } from "../finance-order";
 import FinanceTrends from "./FinanceTrends";
 import { trendEntryMonth } from "../finance-trend-attribution";
-import { localToday, spendingTrend } from "../finance-trends";
+import { localToday, monthEnd, spendingTrend } from "../finance-trends";
+import { gapsInPeriod, transactionPeriod } from "../finance-import-coverage";
+import FinanceImportNotice from "./FinanceImportNotice";
 import { RefreshCw, Upload } from "lucide-react";
 import type { HubState } from "../state";
 import type { AppView } from "../types";
@@ -79,15 +81,15 @@ function Bars({
     onSelect,
     currency = "CAD",
     scale,
-    signed = values.some(value => value.cents < 0),
+    signed = values.some(value => value.cents !== null && value.cents < 0),
 }: {
-    values: { id: string; label: string; cents: number; note?: string }[];
+    values: { id: string; label: string; cents: number | null; note?: string }[];
     onSelect?: (id: string) => void;
     currency?: string;
     scale?: number;
     signed?: boolean;
 }) {
-    const max = scale ?? Math.max(1, ...values.map((v) => Math.abs(v.cents)));
+    const max = scale ?? Math.max(1, ...values.map((v) => Math.abs(v.cents ?? 0)));
     return (
         <>
         {signed && <p className="finance-signed-legend" aria-hidden="true"><span>Refunds</span><span>0</span><span>Spending</span></p>}
@@ -105,17 +107,17 @@ function Bars({
                                 {v.label}
                                 {v.note && <small>{v.note}</small>}
                             </span>
-                            <strong>{money(v.cents, currency)}</strong>
+                            <strong>{v.cents === null ? "Not established" : money(v.cents, currency)}</strong>
                         </span>
                         <span className="finance-bar-track" aria-hidden="true">
-                            <span
+                            {v.cents !== null && <span
                                 className={v.cents < 0 ? "negative" : ""}
                                 style={{
                                     width:
                                         (Math.abs(v.cents) / max) * (signed ? 50 : 100) + "%",
                                     ...(signed ? { left: `${v.cents < 0 ? 50 - Math.abs(v.cents) / max * 50 : 50}%` } : {}),
                                 }}
-                            />
+                            />}
                         </span>
                     </button>
                 </li>
@@ -142,6 +144,7 @@ function Benchmarks({
     const summary = summarizeSpending(state, from, to, account);
     const complete =
         currency === "CAD" &&
+        !gapsInPeriod(state.transactionGaps, from, to).length &&
         summary.months.length > 0 &&
         summary.months.every((m) => m.full) &&
         !account &&
@@ -341,7 +344,8 @@ export default function FinancesView({
     const initialize = (s: FinanceState) => {
         setState(s);
         if (s.data && !from) {
-            const period = defaultPeriod(s.data.scope);
+            const observed = transactionPeriod(s, localToday())!;
+            const period = observed.to > s.data.scope.to ? calendarPeriod(Number(observed.to.slice(0, 4)), Number(observed.to.slice(5, 7))) : defaultPeriod(s.data.scope);
             setFrom(period.from); setTo(period.to);
         }
         if (!openedLink.current && s.data) {
@@ -555,10 +559,11 @@ export default function FinancesView({
     const sourceThrough = sourceExpenses.snapshots.at(-1)?.query.through;
     const sourceAccountOptions = useMemo(()=>[...new Map(sourceExpenses.snapshots.flatMap(s=>s.accounts.map(a=>[a.sourceKey,a] as const))).values()].filter(a=>!unified.accountBindings[a.sourceKey]).map(a=>({id:`source:${a.sourceKey}`,name:`${a.name} · Needs reconciliation`})),[sourceExpenses.snapshots,unified.accountBindings]);
     const filterData = useMemo(() => {
-        const starts=[...(data ? [data.scope.from]:[]),...sourceExpenses.snapshots.map(s=>s.query.from)].sort();
-        const ends=[...(data ? [data.scope.to]:[]),...sourceExpenses.snapshots.map(s=>s.query.through)].sort();
+        const observed = state && transactionPeriod(state, localToday());
+        const starts=[...(observed ? [observed.from]:[]),...sourceExpenses.snapshots.map(s=>s.query.from)].sort();
+        const ends=[...(observed ? [observed.to]:[]),...sourceExpenses.snapshots.map(s=>s.query.through)].sort();
         return {...(data ?? {collectedOn:"",transactions:[],activities:[],pendingCount:0,holdings:[],performance:[],gics:[],feeReports:[],coverage:[],limits:[]}),accounts:data?.accounts ?? [],scope:{from:starts[0] ?? from,to:ends.at(-1) ?? to}};
-    },[data,sourceExpenses.snapshots,unified.accountBindings,from,to]);
+    },[state,data,sourceExpenses.snapshots,from,to]);
     useEffect(()=>{if(!from && sourceThrough){const p=calendarPeriod(Number(sourceThrough.slice(0,4)),Number(sourceThrough.slice(5,7)));setFrom(p.from);setTo(p.to);}},[sourceThrough,from]);
     const classified = useMemo(() => state ? classifiedRows(state) : [], [state]);
     const trendToday = localToday();
@@ -648,6 +653,10 @@ export default function FinancesView({
     const recurring = recurringObservations(summary?.rows ?? []);
     const expenseValues = summary?.categories.filter(c => c.count).sort((a, b) => b.cents - a.cents).map(c => ({ id: c.key, label: expenseCategories[c.key], cents: c.cents })) ?? [];
     const expenseScale = Math.max(1, ...expenseValues.map(c => Math.abs(c.cents)));
+    const expenseGaps = from && to ? gapsInPeriod(state?.transactionGaps, from, to) : state?.transactionGaps ?? [];
+    const observedMonths = new Set(summary?.rows.map(row => row.date.slice(0, 7)));
+    const partialMonth = (month: string) => !observedMonths.has(month) ||
+        gapsInPeriod(expenseGaps, month + "-01", monthEnd(month)).length > 0;
     return (
         <section className={`view-stack finance-view${tab === "expenses" && operationsOpen ? " finance-operations-open" : ""}`}>
             <PageHeader
@@ -667,6 +676,8 @@ export default function FinancesView({
                 {([["investments", "Accounts"], ["expenses", "Spending"], ["trends", "Trends"], ["contributions", "Contributions"]] as const).map(([id,label]) => <button type="button" key={id} aria-current={tab===id ? "page" : undefined} className={tab===id ? "active" : ""} onClick={()=>{if(id==="trends" && tab==="expenses" && from)setTrendMonth(from.slice(0,7));setTab(id);setOperationsOpen(false);setCategoryPayments(null);}}>{label}</button>)}
             </nav>
             {tab === "contributions" && <ContributionsView worker={hub.worker} embedded />}
+            {paired && tab === "expenses" && <FinanceImportNotice gaps={expenseGaps} />}
+            {paired && tab === "trends" && !trend && <FinanceImportNotice gaps={state?.transactionGaps ?? []} />}
 
             {error && <Notice error>{error}</Notice>}
             {message && (
@@ -719,7 +730,7 @@ export default function FinancesView({
                             <div className="finance-chart-grid finance-expense-charts">
                                 <section className="surface view-stack">
                                     <div className="finance-totals compact-finance-totals finance-category-total"><div>
-                                        <span>Net spending · {currency}</span><strong>{summary.included.length ? money(summary.totalCents, currency) : "Not established"}</strong><InfoPopover title="How spending is calculated">
+                                        <span>{expenseGaps.length ? "Net spending (partial)" : "Net spending"} · {currency}</span><strong>{summary.included.length ? money(summary.totalCents, currency) : "Not established"}</strong><InfoPopover title="How spending is calculated">
                                         <p className="muted">
                                 Transfers, card payments, income and investments are excluded based on their proposed or confirmed classification. Principal and interest are not split. Each view shows one currency without conversion. Automatic categories remain provisional.
                             </p>
@@ -752,8 +763,8 @@ export default function FinancesView({
                                         values={summary.months.map((m) => ({
                                             id: m.month,
                                             label: m.month,
-                                            cents: m.cents,
-                                            note: m.full
+                                            cents: partialMonth(m.month) && !summary.included.some(r => r.date.startsWith(m.month)) ? null : m.cents,
+                                            note: m.full && !partialMonth(m.month)
                                                 ? "Full period observed"
                                                 : "Partial period or limited coverage",
                                         }))}
@@ -767,13 +778,13 @@ export default function FinancesView({
                                 <h2>Savings and investments</h2>
                                 {summary.savings.count > 0 ? <>
                                     <div className="finance-totals">
-                                        <div><small>Categorized outflows · {currency}</small><strong>{money(summary.savings.outgoingCents, currency)}</strong></div>
-                                        <div><small>Categorized inflows · {currency}</small><strong>{money(summary.savings.incomingCents, currency)}</strong></div>
+                                        <div><small>Categorized outflows · {currency}</small><strong>{expenseGaps.length && !summary.savings.outgoingCents ? "Not established" : money(summary.savings.outgoingCents, currency)}</strong></div>
+                                        <div><small>Categorized inflows · {currency}</small><strong>{expenseGaps.length && !summary.savings.incomingCents ? "Not established" : money(summary.savings.incomingCents, currency)}</strong></div>
                                     </div>
                                     <p>Only explicitly categorized bank activity is shown here, separately from spending. The two sides of a transfer are not added together. Brokerage activity remains separate. These amounts are not household net savings or investment returns.</p>
                                     {summary.savings.months.length > 1 && <details><summary>Monthly activity</summary><div className="finance-chart-grid">
-                                        <div><h3>Categorized outflows</h3><Bars currency={currency} values={summary.savings.months.map(m => ({ id: m.month, label: m.month, cents: m.outgoingCents, note: m.full ? "Full period observed" : "Partial coverage" }))} onSelect={month => { const p = calendarPeriod(Number(month.slice(0, 4)), Number(month.slice(5, 7))); setFrom(p.from); setTo(p.to); }} /></div>
-                                        <div><h3>Categorized inflows</h3><Bars currency={currency} values={summary.savings.months.map(m => ({ id: m.month, label: m.month, cents: m.incomingCents, note: m.full ? "Full period observed" : "Partial coverage" }))} onSelect={month => { const p = calendarPeriod(Number(month.slice(0, 4)), Number(month.slice(5, 7))); setFrom(p.from); setTo(p.to); }} /></div>
+                                        <div><h3>Categorized outflows</h3><Bars currency={currency} values={summary.savings.months.map(m => ({ id: m.month, label: m.month, cents: partialMonth(m.month) && !m.outgoingCents ? null : m.outgoingCents, note: m.full && !partialMonth(m.month) ? "Full period observed" : "Partial coverage" }))} onSelect={month => { const p = calendarPeriod(Number(month.slice(0, 4)), Number(month.slice(5, 7))); setFrom(p.from); setTo(p.to); }} /></div>
+                                        <div><h3>Categorized inflows</h3><Bars currency={currency} values={summary.savings.months.map(m => ({ id: m.month, label: m.month, cents: partialMonth(m.month) && !m.incomingCents ? null : m.incomingCents, note: m.full && !partialMonth(m.month) ? "Full period observed" : "Partial coverage" }))} onSelect={month => { const p = calendarPeriod(Number(month.slice(0, 4)), Number(month.slice(5, 7))); setFrom(p.from); setTo(p.to); }} /></div>
                                     </div></details>}
                                     <button className="button secondary" onClick={() => openCategory("savings-investments")}>View categorized transactions</button>
                                 </> : <p>No transactions were explicitly categorized as savings or investments in this period. Choose “Savings and investments” when categorizing a transaction. No category is assigned automatically.</p>}
@@ -1297,6 +1308,7 @@ export default function FinancesView({
                         <p>
                             Import a verified TD preparation file. Review the preview before saving. Decisions remain separate from source data. This does not access the bank or move money.
                         </p>
+                        <FinanceImportNotice gaps={state?.transactionGaps ?? []} />
                         <label className="button secondary file-button">
                             <Upload size={16} />
                             Select JSON import file

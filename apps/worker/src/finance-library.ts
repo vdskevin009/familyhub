@@ -1,9 +1,13 @@
-import { readFile, mkdir, writeFile, rename, stat } from "node:fs/promises";
+import { readFile, mkdir, writeFile, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { parseFinancePreparation } from "./finance-import.js";
 import { archivedFinanceCollection } from "./finance-observations.js";
 import { validateFinanceState } from "./finance-validation.js";
+import { readFinanceRegisterBindings } from "./finance-register-bindings.js";
+import { prepareTransactionRefresh } from "./finance-transaction-refresh.js";
+import type { TransactionCollection } from "./finance-transaction-pages.js";
+import { updateTransactionReceipts } from "./finance-transaction-gaps.js";
 import { FinanceConflict, prepareFinanceChange, type FinanceChangeInput } from "./finance-changes.js";
 import {
     expenseCategories,
@@ -35,6 +39,24 @@ async function atomic(path: string, value: unknown) {
     const temporary = path + "." + randomUUID() + ".tmp";
     await writeFile(temporary, JSON.stringify(value), { mode: 0o600 });
     await rename(temporary, path);
+}
+/** Publish a complete immutable file before the ledger references it, including on crash/retry. */
+async function archiveEvidence(directory: string, hash: string, raw: string) {
+    await mkdir(directory, {recursive:true});
+    const path = join(directory, hash + ".json"), temporary = join(directory, randomUUID() + ".tmp");
+    // The single worker queue owns publication. The content-addressed name also makes
+    // publication after a crash repeatable without editing any existing archive.
+    try {
+        if (createHash("sha256").update(await readFile(path)).digest("hex") !== hash)
+            throw new Error("Transaction archive integrity check failed.");
+        return;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    try {
+        await writeFile(temporary, raw, {flag:"wx", mode:0o600});
+        await rename(temporary, path);
+    } finally { await unlink(temporary).catch((e: NodeJS.ErrnoException) => {if (e.code !== "ENOENT") throw e;}); }
 }
 function mergeObservations(previous: FinanceData | null, incoming: FinanceData) {
     const saved = [...(previous?.balanceObservations ?? [])];
@@ -233,10 +255,16 @@ export class FinanceLibrary {
     }
     import(value: {
         bundle?: unknown;
+        collection?: TransactionCollection;
         expectedRevision?: unknown;
         apply?: unknown;
     }) {
         return this.serialized(async () => {
+            if (value.collection !== undefined) {
+                if (value.bundle !== undefined || typeof value.apply !== "boolean")
+                    throw new Error("Invalid transaction import request.");
+                return this.importTransactions(value.collection, value.apply, value.expectedRevision);
+            }
             const data = parseFinancePreparation(value.bundle),
                 current = await this.read();
             const raw = JSON.stringify(value.bundle),
@@ -302,6 +330,52 @@ export class FinanceLibrary {
                 alreadyImported: false,
             };
         });
+    }
+    /** Called only within the normal import queue, against the same revision as the account proofs. */
+    private async importTransactions(collection: TransactionCollection, apply: boolean, expectedRevision: unknown) {
+        const current = await this.read();
+        if (apply && expectedRevision !== current.revision)
+            throw new FinanceConflict("Finances have changed. Refresh before confirming the import.");
+        if (!current.data) throw new Error("An established account register is required.");
+        const proof = await readFinanceRegisterBindings(this.directory, current);
+        if (proof.unavailableArchiveCount) throw new Error("Transaction identity evidence is unavailable.");
+        const { bundle, run, scopeKeys, sourceKey } = prepareTransactionRefresh(collection, current, proof.bindings);
+        const accountKeys = scopeKeys.map(k => createHash("sha256").update(k).digest("hex")).sort();
+        const native = JSON.stringify(collection);
+        const evidenceHash = createHash("sha256").update(native).digest("hex");
+        // No raw account identifiers or transaction text are included in the coverage projection.
+        const existing = current.transactionRefreshes ?? [];
+        const receipts = updateTransactionReceipts(existing, {sourceKey, evidenceHash, retrievedAt: collection.retrievedAt, accountKeys, run});
+        const gaps = receipts.filter(r => r.run.reasons.length).map(r => r.run);
+        const status = run.reasons.length ? "partial" : "complete";
+        const result = { sourceKey, transactionRun: {...run, status}, added: run.added, possibleDuplicates: 0, revision: current.revision };
+        let data = current.data;
+        let archive: {raw: string; hash: string} | undefined;
+        if (bundle) {
+            const merged = mergeData(data, parseFinancePreparation(bundle));
+            if (merged.possibleDuplicates || merged.added !== run.added)
+                throw new FinanceConflict("Transaction identities require review.");
+            // The other financial sections and coverage of legacy imports are independent.
+            data = {...data, transactions: merged.data.transactions};
+            const raw = JSON.stringify({...bundle, nativeTransactionEvidenceHash: evidenceHash});
+            if (Buffer.byteLength(raw) > 20_000_000) throw new Error("Transaction evidence exceeds the archive limit.");
+            archive = {raw, hash: createHash("sha256").update(raw).digest("hex")};
+        }
+        if (run.added && !archive) throw new Error("Missing transaction evidence.");
+        const recorded = !archive && existing === receipts && existing.some(r => r.sourceKey === sourceKey);
+        if (!apply) return {...result, alreadyImported: recorded};
+        if (!archive && existing === receipts) return {...result, alreadyImported: recorded, superseded: !recorded, state: current};
+        const at = new Date().toISOString();
+        const next: FinanceState = {
+            ...current, data, revision: randomUUID(), transactionRefreshes: receipts, transactionGaps: gaps,
+            ...(archive ? {importedAt: at, imports: [...current.imports, {hash: archive.hash, at, added: run.added, collection: null}]} : {}),
+        };
+        validateFinanceState(next);
+        await archiveEvidence(join(this.directory, "transaction-evidence"), evidenceHash, native);
+        if (archive) await archiveEvidence(join(this.directory, "sources"), archive.hash, archive.raw);
+        if (archive) await atomic(join(this.directory, "before-" + current.revision + ".json"), current);
+        await atomic(join(this.directory, "ledger.json"), next);
+        return {...result, revision: next.revision, state: next, alreadyImported: false};
     }
     change(value: FinanceChangeInput) {
         return this.serialized(async () => {

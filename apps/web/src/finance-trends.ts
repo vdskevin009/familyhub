@@ -1,4 +1,5 @@
 import { classifiedRows, expenseCategories, summarizeSpending, type FinanceState } from "../../worker/src/finance-model";
+import { gapsInPeriod, transactionPeriod } from "./finance-import-coverage";
 
 export const baselineWindowMonths = 6;
 export const minimumBaselineMonths = 1;
@@ -18,9 +19,10 @@ const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.le
 export function spendingTrend(state: FinanceState, month: string, accountId = "", currency = "CAD", today = localToday()) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error("Mois invalide");
     const data = state.data, from = month + "-01", end = monthEnd(month);
-    const asOf = [today, data?.scope.to ?? "", data?.collectedOn ?? ""].sort()[0];
+    const observedPeriod = transactionPeriod(state, today);
+    const asOf = observedPeriod?.to ?? "";
     const to = end < asOf ? end : asOf;
-    const future = from > today, available = Boolean(data && to >= from && data.scope.from <= end);
+    const future = from > today, available = Boolean(observedPeriod && to >= from && observedPeriod.from <= end);
     const partial = available && to < end;
     const elapsedDays = available ? Number(to.slice(8, 10)) : 0;
     const allRows = classifiedRows(state);
@@ -28,6 +30,7 @@ export function spendingTrend(state: FinanceState, month: string, accountId = ""
         ["bank", "credit-card"].includes(a.type) || allRows.some(r => r.accountId === a.id && r.status === "posted" && r.currency === currency && r.category !== "savings-investments" && ["expense", "refund"].includes(r.nature))));
     function coverage(start: string, finish: string): string[] {
         const reasons: string[] = [];
+        if (gapsInPeriod(state.transactionGaps, start, finish).length) reasons.push("Transaction import is partial for this period.");
         if (!data || data.scope.from > start || data.scope.to < finish || data.collectedOn < finish) reasons.push("Period outside the import range");
         if (!accounts.length) reasons.push("No documented spending account matches this filter");
         for (const account of accounts) {
@@ -61,7 +64,8 @@ export function spendingTrend(state: FinanceState, month: string, accountId = ""
         const observation = summarizeSpending(state, previous + "-01", comparisonTo, accountId, currency, allRows);
         const posted = allRows.filter(r => r.status === "posted" && r.currency === currency && (!accountId || r.accountId === accountId) && r.date >= previous + "-01" && r.date <= comparisonTo);
         // Absence of source rows is unknown, not a zero month. Bounds are not a completeness certificate.
-        const observed = last <= asOf && (!partial || Number(last.slice(8)) >= elapsedDays) &&
+        const observed = !gapsInPeriod(state.transactionGaps, previous + "-01", comparisonTo).length &&
+            last <= asOf && (!partial || Number(last.slice(8)) >= elapsedDays) &&
             (observation.included.length > 0 || (problems.length === 0 && posted.length > 0 && observation.reviewCount === 0));
         return { month: previous, from: previous + "-01", to: last, comparisonTo, reasons: problems, observed, summary: observation };
     });
@@ -80,10 +84,12 @@ export function spendingTrend(state: FinanceState, month: string, accountId = ""
             baselineCount: reference.reduce((sum, c) => sum + c.summary.categories.find(row => row.key === key)!.count, 0) };
     }).filter(c => c.count || (baselineReady && c.baselineCount));
     const chartDays = partial || !baselineReady ? elapsedDays : Math.max(elapsedDays, ...reference.map(c => Number(c.to.slice(8))));
+    const targetGaps = gapsInPeriod(state.transactionGaps, from, to);
     const daily = Array.from({ length: chartDays }, (_, index) => {
         const day = index + 1;
         const sumTo = (rows: typeof summary.included) => rows.filter(r => Number(r.date.slice(8)) <= day).reduce((sum, r) => sum + r.outflowCents, 0);
-        return { day, actualCents: actualCents === null || day > elapsedDays ? null : sumTo(summary.included), baselineCents: baselineReady ? mean(reference.map(c => sumTo(c.summary.included))) : null };
+        const unobserved = targetGaps.length > 0 && !summary.included.some(row => Number(row.date.slice(8)) <= day);
+        return { day, actualCents: actualCents === null || day > elapsedDays || unobserved ? null : sumTo(summary.included), baselineCents: baselineReady ? mean(reference.map(c => sumTo(c.summary.included))) : null };
     });
     return { today, month, from, to: available ? to : end, end, elapsedDays, partial, future, available, comparable, reasons, actualCents,
         baselineCents, baselineReady, comparisonReady, referenceIndicative, referenceMonths: reference.map(c => c.month), candidates, qualifiedMonths: qualified.map(c => c.month), categories, daily, summary, accounts,

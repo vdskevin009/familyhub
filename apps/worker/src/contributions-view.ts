@@ -31,14 +31,14 @@ export function contributionsView(state:FinanceState,config:ContributionsConfig,
   const progress=contributionProgress(state,plan,today);
   const payments=progress.included.map(r=>({...r,kind:(plan.weeklyTransactionIds??[]).includes(r.id)?'weekly':'one-off'})).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
   const unassigned=(plan.unassignedSourceObservations??[]).filter(r=>r.date>=plan.from&&r.date<=plan.through&&r.date<=today);
-  return {id:plan.id,kind:plan.kind,title:plan.title,...(plan.beneficiaryName?{beneficiaryName:plan.beneficiaryName}:{}),attribution:plan.attribution,beneficiaryConfirmed:plan.attribution==='confirmed',currency:plan.currency,personalGoalCents:plan.personalGoalCents,identifiedCents:progress.observedTransferCents,deadline:plan.through,remainingCents:progress.remainingAgainstObservedCents,sourceFreshness:'unknown',sourceAsOf:null,retrievedAt:plan.retrievedAt,status:'partial',warnings:progress.warnings,payments,unassigned,weeklyProjection:weeklyProjection(plan,today,progress.included)};
+  return {id:plan.id,kind:plan.kind,title:plan.title,...(plan.beneficiaryName?{beneficiaryName:plan.beneficiaryName}:{}),attribution:plan.attribution,beneficiaryConfirmed:plan.attribution==='confirmed',currency:plan.currency,personalGoalCents:plan.personalGoalCents,identifiedCents:progress.observedTransferCents,from:plan.from,deadline:plan.through,remainingCents:progress.remainingAgainstObservedCents,sourceFreshness:'unknown',sourceAsOf:null,retrievedAt:plan.retrievedAt,status:'partial',warnings:progress.warnings,payments,unassigned,weeklyProjection:weeklyProjection(plan,today,progress.included)};
  });
- return {schema:1,evaluatedOn:today,daysPerMonth:config.daysPerMonth,plans};
+ return {schema:1,evaluatedOn:today,daysPerMonth:config.daysPerMonth,plans,...(state.transactionGaps ? {transactionGaps:state.transactionGaps} : {})};
 }
 export async function readContributionsView(directory:string,state:FinanceState,now=new Date()){
  let content:string;
  try{content=await readFile(join(directory,'contributions','config.json'),'utf8')}
- catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return {schema:1,evaluatedOn:dateOnly(now),daysPerMonth:30,plans:[]};throw error}
+ catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return {schema:1,evaluatedOn:dateOnly(now),daysPerMonth:30,plans:[],...(state.transactionGaps ? {transactionGaps:state.transactionGaps} : {})};throw error}
  const config=JSON.parse(content) as ContributionsConfig;
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:config.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
   const view=contributionsView(state,config,today);

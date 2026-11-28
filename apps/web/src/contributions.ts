@@ -1,3 +1,5 @@
+import { validTransactionGaps } from "./finance-import-coverage";
+import type { FinanceImportGap } from "../../worker/src/finance-model";
 /** Read-only private projection. No default household goal or beneficiary. */
 export type ContributionPayment = { id: string; date: string; amountCents: number };
 export type InferredContributionPayment = ContributionPayment & {
@@ -6,7 +8,7 @@ export type InferredContributionPayment = ContributionPayment & {
 };
 export type ContributionCard = {
   kind: "rrsp" | "resp"; currency: string; goalCents: number; identifiedCents: number;
-  deadline: string; attribution: "confirmed" | "unconfirmed";
+  from?: string; deadline: string; attribution: "confirmed" | "unconfirmed";
   beneficiary: string | null; beneficiaryConfirmed: boolean;
   weeklyPaid: ContributionPayment[]; oneOffPaid: ContributionPayment[];
   unassigned: ContributionPayment[];
@@ -19,6 +21,7 @@ export type ContributionsSnapshot = {
   schema: "familyhub.contributions-ui.v1";
   evaluatedOn: string;
   daysPerMonth: number;
+  transactionGaps?: FinanceImportGap[];
   plans: ContributionCard[];
 };
 
@@ -33,9 +36,11 @@ export function validateContributions(value: unknown): ContributionsSnapshot {
   const bad = () => { throw new Error("Contribution data was invalid. No amounts were used."); };
   if (!s || s.schema !== "familyhub.contributions-ui.v1" || !Number.isFinite(dayTime(s.evaluatedOn)) || !Number.isFinite(s.daysPerMonth) || s.daysPerMonth < 1 || s.daysPerMonth > 366 || !Array.isArray(s.plans) || s.plans.length > 2) return bad();
   const kinds = new Set<string>();
+  if (!validTransactionGaps(s.transactionGaps)) return bad();
   for (const p of s.plans) {
     if (!p || !["rrsp", "resp"].includes(p.kind) || kinds.has(p.kind) || !/^[A-Z]{3}$/.test(p.currency) || !cents(p.goalCents) || p.goalCents <= 0 || !cents(p.identifiedCents) || !Number.isFinite(dayTime(p.deadline)) || !["confirmed", "unconfirmed"].includes(p.attribution) || (p.beneficiary !== null && typeof p.beneficiary !== "string") || typeof p.beneficiaryConfirmed !== "boolean" || !Array.isArray(p.warnings) || p.warnings.some(w => typeof w !== "string")) return bad();
     kinds.add(p.kind);
+    if (p.from !== undefined && (!Number.isFinite(dayTime(p.from)) || p.from > p.deadline)) return bad();
     if ((p.sourceAsOf != null && !Number.isFinite(Date.parse(p.sourceAsOf))) || (p.retrievedAt != null && !Number.isFinite(Date.parse(p.retrievedAt))) || (p.kind === "resp" && p.beneficiaryConfirmed && !p.beneficiary?.trim())) return bad();
     const ids = new Set<string>();
     for (const list of [p.weeklyPaid, p.oneOffPaid, p.unassigned]) {

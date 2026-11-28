@@ -4,6 +4,8 @@ import type { WorkerConfig } from "../types";
 import { PageHeader, Sheet } from "../ui/primitives";
 import { contributionMetrics, type ContributionCard, type ContributionPayment, type ContributionsSnapshot } from "../contributions";
 import { fetchContributions } from "../contributions-api";
+import { gapsInPeriod } from "../finance-import-coverage";
+import FinanceImportNotice from "./FinanceImportNotice";
 import "../finance-visual.css";
 import "../contributions.css";
 
@@ -50,9 +52,11 @@ const hasCurrentSourceEvidence = (plan: ContributionCard, evaluatedOn: string) =
 };
 const hasConfirmedAllocation = (plan: ContributionCard) =>
   plan.attribution === "confirmed" && (plan.kind !== "resp" || plan.beneficiaryConfirmed);
-const canShowGoalProgress = (plan: ContributionCard, evaluatedOn: string) =>
+const planGaps = (plan: ContributionCard, snapshot: ContributionsSnapshot) =>
+  gapsInPeriod(snapshot.transactionGaps, plan.from ?? "", plan.deadline < snapshot.evaluatedOn ? plan.deadline : snapshot.evaluatedOn);
+const canShowGoalProgress = (plan: ContributionCard, snapshot: ContributionsSnapshot) =>
   Number.isSafeInteger(plan.goalCents) && plan.goalCents > 0
-  && hasCurrentSourceEvidence(plan, evaluatedOn)
+  && hasCurrentSourceEvidence(plan, snapshot.evaluatedOn) && !planGaps(plan, snapshot).length
   && plan.warnings.length === 0
   && hasConfirmedAllocation(plan);
 
@@ -129,7 +133,7 @@ function ContributionDetails({ plan, snapshot }: { plan: ContributionCard; snaps
     <Payments heading={plan.kind === "rrsp" ? "One-time contributions" : "Identified contributions"} rows={plan.kind === "rrsp" ? plan.oneOffPaid : [...plan.weeklyPaid, ...plan.oneOffPaid].sort((a, b) => b.date.localeCompare(a.date))} currency={plan.currency} />
     {inferenceLabel(plan.inferenceStatus) && <p className="contribution-caution">{inferenceLabel(plan.inferenceStatus)} Unknown amounts are not treated as zero.</p>}
     {(plan.inferredPayments?.length ?? 0) > 0 && <section className="contribution-inferred"><h3>Inferred allocation: {money(plan.inferredCents ?? 0, plan.currency)}</h3><p>The destination is inferred from past transfers. The bank has not confirmed receipt. These amounts are separate from identified contributions, progress and the amount remaining.</p><ul>{plan.inferredPayments!.map(row => <li key={row.id}><div><time dateTime={row.date}>{date(row.date)}</time><strong>{money(row.amountCents, plan.currency)}</strong></div><p>{inferenceRationale(row.rationale)}</p><p>{row.evidenceTransactionIds.length} historical reference(s). Collected on: {date(row.collectedAt.slice(0, 10))}, not a date of bank receipt.</p></li>)}</ul></section>}
-    <section><h3>Amount remaining</h3>{canShowGoalProgress(plan, snapshot.evaluatedOn) ? <><p>{money(m.remainingCents, plan.currency)}{plan.kind === "rrsp" ? " after forecast weekly contributions" : " left to contribute"}.</p><p>{m.monthlyCents === null ? "The deadline has passed. No monthly amount is estimated." : `About ${money(Math.round(m.monthlyCents), plan.currency)} per month.`} Assumption: one month = {snapshot.daysPerMonth} days, to be confirmed.</p></> : <p>The amount remaining cannot be confirmed. Check coverage and allocation.</p>}</section>
+    <section><h3>Amount remaining</h3>{canShowGoalProgress(plan, snapshot) ? <><p>{money(m.remainingCents, plan.currency)}{plan.kind === "rrsp" ? " after forecast weekly contributions" : " left to contribute"}.</p><p>{m.monthlyCents === null ? "The deadline has passed. No monthly amount is estimated." : `About ${money(Math.round(m.monthlyCents), plan.currency)} per month.`} Assumption: one month = {snapshot.daysPerMonth} days, to be confirmed.</p></> : <p>The amount remaining cannot be confirmed. Check coverage and allocation.</p>}</section>
     <section><h3>Excluded, unallocated transfers</h3><p>These transfers are not included in identified contributions or forecasts.</p>{plan.unassigned.length > 0 && <Payments heading="Needs review" rows={plan.unassigned} currency={plan.currency} />}{!plan.unassigned.length && <p>No unallocated transfers were found in the data received.</p>}</section>
     {plan.warnings.length > 0 && <section><h3>Data limitations</h3><ul>{[...new Set(plan.warnings.map(warningLabel))].map((warning, i) => <li key={i}>{warning}</li>)}</ul></section>}
   </div>;
@@ -151,7 +155,7 @@ export default function ContributionsView({ worker, embedded = false }: { worker
       if (controller.signal.aborted) return;
       const values: Partial<Record<ContributionCard["kind"], RingValue>> = {};
       for (const plan of result.plans) {
-        if (canShowGoalProgress(plan, result.evaluatedOn)) values[plan.kind] = { goalCents: plan.goalCents, deadline: plan.deadline, beneficiary: plan.beneficiary, percent: contributionMetrics(plan, result).percent };
+        if (canShowGoalProgress(plan, result)) values[plan.kind] = { goalCents: plan.goalCents, deadline: plan.deadline, beneficiary: plan.beneficiary, percent: contributionMetrics(plan, result).percent };
       }
       setPrevious(lastVerified.current);
       lastVerified.current = values;
@@ -166,16 +170,18 @@ export default function ContributionsView({ worker, embedded = false }: { worker
   return <section className="view-stack contributions-view">
     {embedded ? <div className="compact-heading"><h2>Contributions</h2><button type="button" className="button secondary" aria-disabled={loading} onClick={() => { if (!loading) setAttempt(n => n + 1); }}>Refresh contributions</button></div> : <PageHeader title="Contributions"><button type="button" className="button secondary" aria-disabled={loading} onClick={() => { if (!loading) setAttempt(n => n + 1); }}>Refresh</button></PageHeader>}
     <div role="status" className={loading || error ? "notice" : "sr-only"}>{loading ? "Loading contributions…" : error || "Contributions loaded."}</div>
+    {snapshot && <FinanceImportNotice gaps={[...new Set(snapshot.plans.flatMap(plan => planGaps(plan, snapshot)))]} />}
     <div className="contribution-cards">{(["rrsp", "resp"] as const).map(kind => {
       const plan = snapshot?.plans.find(p => p.kind === kind);
       if (plan?.warnings.includes("source-unavailable")) return <article className="contribution-card unavailable" key={kind}><h2>{title(kind)}</h2><p>Financial source unavailable</p><span>No amount assumed</span></article>;
       if (!plan || !snapshot) return <article className="contribution-card unavailable" key={kind}><h2>{title(kind)}</h2><p>{loading ? "Loading…" : error ? "Data unavailable" : "Private goal not configured"}</p><span>No amount assumed</span></article>;
       const m = contributionMetrics(plan, snapshot);
-      const reliable = canShowGoalProgress(plan, snapshot.evaluatedOn);
+      const partialImport = planGaps(plan, snapshot).length > 0;
+      const reliable = canShowGoalProgress(plan, snapshot);
       const identifiedOnly = !reliable && canShowIdentifiedRatio(plan, snapshot.evaluatedOn);
       const reached = reliable && m.reached;
       const gap = Math.max(0, plan.goalCents - plan.identifiedCents);
-      const coverage = plan.warnings.length > 0 || !hasCurrentSourceEvidence(plan, snapshot.evaluatedOn);
+      const coverage = partialImport || plan.warnings.length > 0 || !hasCurrentSourceEvidence(plan, snapshot.evaluatedOn);
       const attribution = kind === "resp" && !plan.beneficiaryConfirmed ? "Beneficiary needs confirmation" : plan.attribution !== "confirmed" ? "Allocation needs confirmation" : null;
       return <article key={kind} className={`contribution-card${reached ? " reached" : ""}`} aria-labelledby={`contribution-${kind}`}>
         <header>
@@ -184,7 +190,7 @@ export default function ContributionsView({ worker, embedded = false }: { worker
         </header>
         <div className="contribution-figure has-ring">
           <dl className="contribution-summary">
-            <div className="contribution-identified"><dt>Identified contributions</dt><dd>{plan.identifiedCents > 0 || reliable ? money(plan.identifiedCents, plan.currency) : "Unconfirmed"}</dd></div>
+            <div className="contribution-identified"><dt>{partialImport ? "Identified contributions (partial)" : "Identified contributions"}</dt><dd>{plan.identifiedCents > 0 || reliable ? money(plan.identifiedCents, plan.currency) : "Unconfirmed"}</dd></div>
             <div><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
             {reliable && <div><dt>Amount remaining</dt><dd>{money(gap, plan.currency)}</dd></div>}
           </dl>
