@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { contributionMetrics, validateContributions, type ContributionCard } from "../src/contributions";
+import { contributionMetrics, validateContributions, type ContributionCard, type SourcePersonalGoal } from "../src/contributions";
 const card: ContributionCard = { kind: "rrsp", currency: "CAD", goalCents: 600000, identifiedCents: 100000, deadline: "2030-03-01", attribution: "confirmed", beneficiary: null, beneficiaryConfirmed: false, weeklyPaid: [{id: "fixture-1", date: "2030-01-01", amountCents: 100000}], oneOffPaid: [], unassigned: [], weeklyForecast: {amountCents: 25000, count: 4, totalCents: 100000, assumption: "Rythme fictif maintenu."}, warnings: [] };
 const snapshot = { schema: "familyhub.contributions-ui.v1" as const, evaluatedOn: "2030-01-01", daysPerMonth: 30, plans: [card] };
 test("forecast reduces remaining effort but never progress or reached status", () => {
@@ -61,4 +61,26 @@ test("unknown inference total remains null rather than an assumed zero", () => {
   assert.equal(validateContributions({...snapshot, plans:[p]}).plans[0].inferredCents, null);
   assert.deepEqual(contributionMetrics(p,snapshot),contributionMetrics(card,snapshot));
   assert.throws(()=>validateContributions({...snapshot,plans:[{...p,inferredPayments:[inferredRow]}]}));
+});
+
+test("source goals validate posted amounts independently for RRSP and RESP", () => {
+  const payment = { id: "fiction-source", date: snapshot.evaluatedOn, amountCents: 725 };
+  const complete: SourcePersonalGoal = { basis: "verified-outgoing-transfers", status: "complete",
+    sentCents: 725, remainingCents: card.goalCents - 725, payments: [payment], warnings: [] };
+  assert.throws(() => validateContributions({
+    ...snapshot, plans: ["rrsp","resp"].map(kind => ({...card, kind, weeklyForecast: null, sourcePersonalGoal: complete})),
+  }), "A single debit must never contribute to two personal goals.");
+  for (const kind of ["rrsp", "resp"] as const) {
+    const plan: ContributionCard = { ...card, kind, weeklyForecast: null, beneficiaryConfirmed: false, attribution: "unconfirmed" };
+    const check = (goal: SourcePersonalGoal) => validateContributions({ ...snapshot, plans: [{ ...plan, sourcePersonalGoal: goal }] });
+    check(complete);
+    check({ ...complete, payments: [], sentCents: 0, remainingCents: card.goalCents });
+    check({ ...complete, status: "partial", warnings: ["coverage-incomplete"], remainingCents: null });
+    check({ ...complete, status: "unavailable", warnings: ["source-unavailable"], sentCents: null, remainingCents: null, payments: [] });
+    for (const patch of [
+      { sentCents: 12 }, { warnings: ["coverage-incomplete"] }, { remainingCents: null }, { payments: [payment, payment] },
+      { payments: [{ ...payment, amountCents: -725 }] }, { payments: [{ ...payment, date: "2040-05-01" }] },
+      { status: "unavailable", remainingCents: null }, { status: "partial", payments: [], sentCents: 0, remainingCents: null },
+    ]) assert.throws(() => check({ ...complete, ...patch } as SourcePersonalGoal));
+  }
 });
