@@ -1,12 +1,17 @@
 import { readFile, mkdir, writeFile, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { parseFinancePreparation } from "./finance-import.js";
 import { archivedFinanceCollection } from "./finance-observations.js";
 import { validateFinanceState } from "./finance-validation.js";
 import { readFinanceRegisterBindings } from "./finance-register-bindings.js";
 import { prepareTransactionRefresh } from "./finance-transaction-refresh.js";
+import { readPlaidIntakeIndex, readPlaidLabelAudit } from "./finance-plaid-id-index.js";
+import { readPlaidLabelAccountProof } from "./finance-plaid-label-account-proof.js";
+import { planPlaidIntake } from "./finance-plaid-intake.js";
 import { transactionFactsDigest } from "./finance-transaction-digest.js";
+import { pluginAccountKey, pluginTransactionKey } from "./finances-plugin-import.js";
 import type { TransactionCollection } from "./finance-transaction-pages.js";
 import { updateTransactionReceipts } from "./finance-transaction-gaps.js";
 import { FinanceConflict, prepareFinanceChange, type FinanceChangeInput } from "./finance-changes.js";
@@ -19,6 +24,8 @@ import {
     type FinanceDecision,
 } from "./finance-model.js";
 export { FinanceConflict } from "./finance-changes.js";
+export const PLAID_LABEL_CAPABILITY = "finance-plaid-corroborated-labels-v1";
+const sha256 = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const empty = (): FinanceState => ({
     schema: 1,
     revision: "empty",
@@ -32,7 +39,8 @@ const signature = (r: Record<string, unknown>) =>
     JSON.stringify(
         Object.fromEntries(
             Object.entries(r).filter(
-                ([k]) => !["sources", "duplicateCandidate"].includes(k),
+                // A separately sourced display label never changes the original transaction facts.
+                ([k]) => !["sources", "duplicateCandidate", "displayDescription"].includes(k),
             ),
         ),
     );
@@ -257,10 +265,19 @@ export class FinanceLibrary {
     import(value: {
         bundle?: unknown;
         collection?: TransactionCollection;
+        plaidCollection?: unknown;
+        plaidLabelCollection?: unknown;
         expectedRevision?: unknown;
+        previewToken?: unknown;
         apply?: unknown;
     }) {
         return this.serialized(async () => {
+            if (value.plaidCollection !== undefined) throw new Error("Plaid transaction insertion is unavailable.");
+            if (value.plaidLabelCollection !== undefined) {
+                if (value.bundle !== undefined || value.collection !== undefined || typeof value.apply !== "boolean")
+                    throw new Error("Invalid Plaid label review request.");
+                return this.reviewPlaidLabels(value.plaidLabelCollection, value.apply, value.expectedRevision, value.previewToken);
+            }
             if (value.collection !== undefined) {
                 if (value.bundle !== undefined || typeof value.apply !== "boolean")
                     throw new Error("Invalid transaction import request.");
@@ -277,6 +294,32 @@ export class FinanceLibrary {
                     possibleDuplicates: 0,
                     alreadyImported: true,
                 };
+            // A legacy prepared handoff may still propose "new" for a now-known alias. Do
+            // not archive a false resolution. Its owner can reprepare against this revision.
+            if (current.plaidLabelReviews?.length && data.transactions.length) {
+                const evidence = (value.bundle as Record<string,any>).pluginEvidence;
+                if (evidence) {
+                    const {auditLedgerByPlaid} = await readPlaidLabelAudit(this.directory,current);
+                    const rows = new Map(data.transactions.map(row=>[row.id,row]));
+                    const savedRows = new Map(current.data?.transactions.map(row => [row.id, row]));
+                    for (const page of evidence.pages ?? []) for (const row of page?.result?.items ?? []) {
+                        const alias = auditLedgerByPlaid.get(row.transaction_id);
+                        if (!alias || row.pending !== false) continue;
+                        const key = pluginTransactionKey(row), resolution = evidence.plan?.resolutions?.[key];
+                        if (!resolution && !rows.has("finances:"+key)) continue;
+                        const saved = savedRows.get(alias);
+                        const account = evidence.plan?.accounts?.[pluginAccountKey(row.item_id, row.account_id)];
+                        const cents = Math.round(row.amount * 100);
+                        if (resolution?.kind !== "existing" || resolution.ledgerId !== alias || !saved || !rows.has(alias)
+                            || (rows.has("finances:"+key) && alias !== "finances:"+key)
+                            || account !== saved.accountId || saved.status !== "posted" || row.date !== saved.date
+                            || row.iso_currency_code !== saved.currency || !Number.isFinite(row.amount)
+                            || !Number.isSafeInteger(cents) || Math.abs(cents-row.amount*100) > 0.000001
+                            || saved.outflowCents !== cents)
+                            throw new FinanceConflict("A transaction already has a verified source alias. Reprepare the existing transaction at this revision.");
+                    }
+                }
+            }
             const merged = mergeData(current.data, data, (value.bundle as { importMode?: string }).importMode === "balance-observations-only");
             if (value.apply !== true)
                 return {
@@ -332,6 +375,80 @@ export class FinanceLibrary {
             };
         });
     }
+    /** Enrichment and native imports share this library's single writer and revision check. */
+    private async reviewPlaidLabels(collection: unknown, apply: boolean, expectedRevision: unknown, reviewedToken: unknown) {
+        const current = await this.read();
+        if (!current.data) throw new Error("An established account register is required.");
+        if (apply && expectedRevision !== current.revision)
+            throw new FinanceConflict("Finances have changed. Review a new preview.");
+        await readPlaidLabelAccountProof(this.directory,current,collection);
+        const accounts = new Set((collection as {accounts:{accountId:string}[]}).accounts.map(a=>a.accountId));
+        const index = await readPlaidIntakeIndex(this.directory, current,accounts);
+        const plan = planPlaidIntake(current, collection, index);
+        const archive = JSON.stringify({ schema: "familyhub.plaid-label-review.v1", collection, reviewed: plan.bindings, counts: plan.counts });
+        if (Buffer.byteLength(archive) > 20_000_000) throw new Error("Plaid transaction evidence exceeds the archive limit.");
+        const archiveHash = sha256(archive);
+        const prior = current.plaidLabelReviews?.find(receipt => receipt.evidenceHash === plan.evidenceHash);
+        const alreadyImported = prior !== undefined;
+        const targetIds = new Set(plan.bindings.map(b=>b.ledgerId));
+        if (plan.counts.added !== 0 || plan.transactions.length !== current.data.transactions.length || targetIds.size !== plan.bindings.length)
+            throw new Error("Label review cannot add, remove or merge transactions.");
+        const transactions = current.data.transactions.map((old,i) => {
+            const next = plan.transactions[i];
+            if (next.id !== old.id) throw new Error("Label review cannot change a transaction identity.");
+            if (next.displayDescription === old.displayDescription) return old;
+            if (!targetIds.has(old.id) || typeof next.displayDescription !== "string" || !next.displayDescription.trim())
+                throw new Error("Uncorroborated display label.");
+            return {...old,displayDescription:next.displayDescription};
+        });
+        // A replay of an older capture must never roll back a newer verified display label.
+        if (!alreadyImported && plan.counts.relabelled) {
+            const observedAt = Date.parse(plan.retrievedAt);
+            const oldRows = new Map(current.data.transactions.map(row => [row.id, row]));
+            const newRows = new Map(plan.transactions.map(row => [row.id, row]));
+            for (const {ledgerId} of plan.bindings) {
+                const previousAt = index.latestLabelAt.get(ledgerId);
+                if (previousAt === undefined || observedAt > previousAt) continue;
+                const old = oldRows.get(ledgerId)!, next = newRows.get(ledgerId)!;
+                if ((old.displayDescription ?? old.description) !== (next.displayDescription ?? next.description))
+                    throw new FinanceConflict("A conflicting label was observed at the same time or later. Review a newer Plaid capture.");
+            }
+        }
+        const previousCounts = index.reviewsByEvidence.get(plan.evidenceHash);
+        const counts = previousCounts ? { ...previousCounts, relabelled: 0, unchanged: previousCounts.matched,
+            aliasesAdded: 0, aliasesAlreadyPresent: previousCounts.matched } : plan.counts;
+        const previewToken = sha256(JSON.stringify([PLAID_LABEL_CAPABILITY, current.revision, prior?.archiveHash ?? archiveHash, counts]));
+        const result = { capability: PLAID_LABEL_CAPABILITY, revision: current.revision, previewToken, archiveHash:prior?.archiveHash ?? archiveHash,
+            evidenceHash: plan.evidenceHash, counts, alreadyImported };
+        if (!apply) return result;
+        if (reviewedToken !== previewToken)
+            throw new FinanceConflict("The Plaid transaction preview changed. Review a new preview.");
+        // Preserve the first approved observation even if the displayed label already matches.
+        // Without that receipt its replay could undo a later label for the same original ID.
+        if (alreadyImported || plan.bindings.length === 0) return result;
+        if (!/^[A-Za-z0-9_-]{1,100}$/.test(current.revision)) throw new Error("The current revision cannot be backed up safely.");
+        const at = new Date().toISOString();
+        const next: FinanceState = { ...current, data: { ...current.data, transactions },
+            revision: randomUUID(), plaidLabelReviews: [...current.plaidLabelReviews ?? [], {archiveHash,evidenceHash:plan.evidenceHash,at}] };
+        validateFinanceState(next);
+        const ledger = join(this.directory, "ledger.json");
+        const backup = join(this.directory, "before-" + current.revision + ".json");
+        const original = await readFile(ledger);
+        if (validateFinanceState(JSON.parse(original.toString("utf8"))).revision !== current.revision)
+            throw new FinanceConflict("Finances have changed. Review a new preview.");
+        // Keep the exact previous bytes. A retry may reuse only an identical backup.
+        try { await writeFile(backup, original, {flag: "wx", mode: 0o600}); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+        if (!(await readFile(backup)).equals(original)) throw new Error("The finance backup could not be verified.");
+        const archiveDirectory = join(this.directory, "plaid-label-evidence");
+        await archiveEvidence(archiveDirectory, archiveHash, archive);
+        if (sha256(await readFile(join(archiveDirectory, archiveHash + ".json"))) !== archiveHash)
+            throw new Error("The Plaid transaction archive could not be verified.");
+        await atomic(ledger, next);
+        if (!isDeepStrictEqual(await this.read(), JSON.parse(JSON.stringify(next))))
+            throw new Error("Plaid transaction readback was inconclusive. Read the register before retrying.");
+        return { ...result, revision: next.revision };
+    }
     /** Called only within the normal import queue, against the same revision as the account proofs. */
     private async importTransactions(collection: TransactionCollection, apply: boolean, expectedRevision: unknown) {
         const current = await this.read();
@@ -340,7 +457,8 @@ export class FinanceLibrary {
         if (!current.data) throw new Error("An established account register is required.");
         const proof = await readFinanceRegisterBindings(this.directory, current);
         if (proof.unavailableArchiveCount) throw new Error("Transaction identity evidence is unavailable.");
-        const { bundle, run, scopeKeys, sourceKey } = prepareTransactionRefresh(collection, current, proof.bindings);
+        const {auditLedgerByPlaid} = await readPlaidLabelAudit(this.directory,current);
+        const { bundle, run, scopeKeys, sourceKey } = prepareTransactionRefresh(collection, current, proof.bindings,auditLedgerByPlaid);
         const accountKeys = scopeKeys.map(k => createHash("sha256").update(k).digest("hex")).sort();
         const native = JSON.stringify(collection);
         const evidenceHash = createHash("sha256").update(native).digest("hex");

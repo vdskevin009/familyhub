@@ -1,8 +1,21 @@
 import {
   classifiedRows, summarizeSpending,
-  type ExpenseCategory, type FinanceState,
+  type ExpenseCategory, type FinanceState, type FinanceTransaction,
 } from "../../worker/src/finance-model";
 import type { SourceExpenseRow, SourceExpensesSnapshot } from "../../worker/src/finance-source-expenses-model";
+
+type TransactionName = Pick<FinanceTransaction, "description" | "displayDescription">;
+
+export function transactionLabel(row: TransactionName): string {
+  return row.displayDescription ?? row.description;
+}
+
+/** The original description remains searchable, including when opening a recurring group by its original name. */
+export function transactionMatchesSearch(row: TransactionName, search: string): boolean {
+  const query = search.toLocaleLowerCase("en-CA");
+  return row.description.toLocaleLowerCase("en-CA").includes(query)
+    || (row.displayDescription?.toLocaleLowerCase("en-CA").includes(query) ?? false);
+}
 
 /** A caller must supply a reviewed crosswalk. Names, dates and amounts alone are not identity. */
 export type FinanceRegisterBindings = {
@@ -113,7 +126,7 @@ export function filterFinanceRegister(register: ReturnType<typeof reconcileFinan
   const prepared = classifiedRows(register.state).filter(row =>
     (!filter.category || row.category === filter.category) &&
     (!filter.reviewOnly || !row.reviewed) &&
-    (!search || row.description.toLocaleLowerCase("fr").includes(search)),
+    (!search || transactionMatchesSearch(row, search)),
   );
   const summary = summarizeSpending(register.state, filter.from, filter.to, filter.accountId, filter.currency, prepared);
   const matches = (item: RegisterObservation) => {

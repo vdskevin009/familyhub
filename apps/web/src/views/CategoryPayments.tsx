@@ -5,6 +5,7 @@ import { Sheet } from "../ui/primitives";
 import InfoPopover from "../ui/InfoPopover";
 import { rangeLabel } from "../finance-periods";
 import { byAmountDescending, sortedExpenseCategories } from "../finance-order";
+import { transactionLabel, transactionMatchesSearch } from "../finance-register";
 import { categoryScope, financeUndoOptions } from "../../../worker/src/finance-category-match";
 import { decisionCategoryAllowed, expenseCategories, natures, type ExpenseCategory, type FinanceAccount, type FinanceDecision, type FinanceState, type summarizeSpending } from "../../../worker/src/finance-model";
 
@@ -39,7 +40,7 @@ export default function CategoryPayments({ category, open, summary, state, accou
     const savings = category === "savings-investments", includedIds = new Set(summary?.included.map(r => r.id));
     const ordered = (summary?.rows ?? []).filter(r => r.category === category).sort(byAmountDescending);
     const all = savings ? ordered : ordered.filter(r => includedIds.has(r.id)), excluded = savings ? [] : ordered.filter(r => !includedIds.has(r.id));
-    const matches = (r: Summary["rows"][number]) => r.description.toLocaleLowerCase().includes(search.toLocaleLowerCase());
+    const matches = (r: Summary["rows"][number]) => transactionMatchesSearch(r, search);
     const visible = all.filter(matches), visibleExcluded = excluded.filter(matches);
     const queue = [...visible, ...(excludedOpen ? visibleExcluded : [])].map(r => r.id);
     useEffect(() => {
@@ -91,10 +92,11 @@ export default function CategoryPayments({ category, open, summary, state, accou
     }
     const payment = (r: Summary["rows"][number], ids: string[]) => {
         const d = entry(r.id)!;
-        return <div className="finance-inline-payment" key={r.id} data-inline-payment={r.id} role="group" aria-label={`${r.description}, ${r.date}, ${accounts.find(a => a.id === r.accountId)?.name}, ${money(r.outflowCents, r.currency)}`}>
-            <label className="finance-payment-choice"><input type="checkbox" data-payment-select={r.id} aria-label={`Select ${r.description} from ${r.date}`} checked={selected.includes(r.id)} disabled={busy || stale} onChange={e => setSelected(current => e.target.checked ? [...current, r.id] : current.filter(id => id !== r.id))} /><span className="sr-only">Select</span></label>
+        const label = transactionLabel(r);
+        return <div className="finance-inline-payment" key={r.id} data-inline-payment={r.id} role="group" aria-label={`${label}, ${r.date}, ${accounts.find(a => a.id === r.accountId)?.name}, ${money(r.outflowCents, r.currency)}`}>
+            <label className="finance-payment-choice"><input type="checkbox" data-payment-select={r.id} aria-label={`Select ${label} from ${r.date}`} checked={selected.includes(r.id)} disabled={busy || stale} onChange={e => setSelected(current => e.target.checked ? [...current, r.id] : current.filter(id => id !== r.id))} /><span className="sr-only">Select</span></label>
             <button className="finance-service" data-payment-id={r.id} disabled={busy || !!Object.keys(drafts).length} onClick={() => { lastRow.current = r.id; onEdit(r.id, ids); }}>
-                <span><strong>{r.description}</strong><small>{r.date} · {accounts.find(a => a.id === r.accountId)?.name}</small><small>{r.reviewed ? "Confirmed" : "Suggestion"} · View source</small></span><strong>{money(r.outflowCents, r.currency)}</strong>
+                <span><strong>{label}</strong><small>{r.date} · {accounts.find(a => a.id === r.accountId)?.name}</small><small>{r.reviewed ? "Confirmed" : "Suggestion"} · View source</small></span><strong>{money(r.outflowCents, r.currency)}</strong>
             </button>
             <div className="finance-payment-edit">
                 <label>Transaction type<select aria-label="Transaction type" disabled={busy || stale} value={d.nature} onChange={e => edit(r.id, { nature: e.target.value as FinanceDecision["nature"] })}>{Object.entries(natures).filter(([key]) => !(key === "expense" && r.outflowCents < 0) && !(key === "refund" && r.outflowCents >= 0)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
@@ -116,6 +118,8 @@ export default function CategoryPayments({ category, open, summary, state, accou
                     <label>Batch transaction type<select value={batchNature} onChange={e => { setBatchNature(e.target.value); if (e.target.value) selected.forEach(id => edit(id, { nature: e.target.value as FinanceDecision["nature"] })); }}><option value="">Keep transaction types</option>{Object.entries(natures).filter(([key]) => selected.every(id => { const row = summary?.rows.find(r => r.id === id); return row && !(key === "expense" && row.outflowCents < 0) && !(key === "refund" && row.outflowCents >= 0); })).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
                     <label>Batch category<select value={batchCategory} onChange={e => { setBatchCategory(e.target.value); if (e.target.value) selected.forEach(id => edit(id, { category: e.target.value as ExpenseCategory })); }}><option value="">Keep categories</option>{sortedExpenseCategories.filter(([key]) => entries.every(e => decisionCategoryAllowed(key, e.nature))).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
                 </div><label className="finance-select-visible"><input type="checkbox" checked={sameName} onChange={e => setSameName(e.target.checked)} />Apply the category to all matching names ({scopeIds.size}, all history)</label>
+                {sameName && ordered.some(r => selected.includes(r.id) && r.displayDescription && r.displayDescription !== r.description) &&
+                    <p>Matching uses the original descriptions shown in Review transaction.</p>}
                 </>}
             </fieldset>
             {(selected.length > 0 || Object.keys(drafts).length > 0) && <button className="button secondary" disabled={busy} onClick={cancel}>Discard draft</button>}

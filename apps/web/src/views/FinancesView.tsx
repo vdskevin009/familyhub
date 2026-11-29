@@ -10,7 +10,7 @@ import { useDashboardContributions } from "../useDashboardContributions";
 import { GoalProgressSummary } from "../ui/GoalProgressSummary";
 import { contributionGaps } from "../contributions";
 import FinanceRegisterSources, { RegisterProvenance } from "./FinanceRegisterSources";
-import { reconcileFinanceRegister, filterFinanceRegister } from "../finance-register";
+import { reconcileFinanceRegister, filterFinanceRegister, transactionLabel, transactionMatchesSearch } from "../finance-register";
 import { useFinanceRegisterBindings } from "../use-finance-register-bindings";
 import {useSourceExpenses} from "../use-source-expenses";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -594,7 +594,7 @@ export default function FinancesView({
     const summary = useMemo(
         () =>
             state
-                ? summarizeSpending(state, from, to, account, currency, classified.filter(r => (!category || r.category === category) && (!reviewOnly || !r.reviewed) && r.description.toLowerCase().includes(search.toLowerCase())))
+                ? summarizeSpending(state, from, to, account, currency, classified.filter(r => (!category || r.category === category) && (!reviewOnly || !r.reviewed) && transactionMatchesSearch(r, search)))
                 : null,
         [state, from, to, account, currency, classified, category, reviewOnly, search],
     );
@@ -605,7 +605,7 @@ export default function FinancesView({
                 (r) =>
                     (!category || r.category === category) &&
                     (!reviewOnly || !r.reviewed) &&
-                    r.description.toLowerCase().includes(search.toLowerCase()),
+                    transactionMatchesSearch(r, search),
             )
             .sort(operationSort === "amount" ? byAmountDescending : (a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id)) ?? [];
     const editRow = classified.find((r) => r.id === editing);
@@ -916,7 +916,7 @@ export default function FinancesView({
                                             >
                                                 <span>
                                                     <strong>
-                                                        {r.description}
+                                                        {transactionLabel(r)}
                                                     </strong>
                                                     <small>
                                                         {displayDate(r.date)} ·{" "}
@@ -1018,7 +1018,7 @@ export default function FinancesView({
                                             >
                                                 <span>
                                                     <strong>
-                                                        {r.latest.description}
+                                                        {transactionLabel(r.latest)}
                                                     </strong>
                                                     <small>
                                                         {r.count} debits observed ·{" "}
@@ -1462,7 +1462,7 @@ export default function FinancesView({
                         }}
                     >
                         <p>
-                            <strong>{editRow.description}</strong>
+                            <strong>{transactionLabel(editRow)}</strong>
                             <br />
                             {editRow.date} ·{" "}
                             {money(editRow.outflowCents, editRow.currency)}
@@ -1470,6 +1470,8 @@ export default function FinancesView({
                         <p className="muted">
                             {editRow.reason}. The amount and source stay unchanged.
                         </p>
+                        {editRow.displayDescription && editRow.displayDescription !== editRow.description &&
+                            <p className="muted">Categories and name matching use the original description, “{editRow.description}”.</p>}
                         <label>
                             Transaction type
                             <select
