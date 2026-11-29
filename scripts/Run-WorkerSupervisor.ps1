@@ -35,29 +35,35 @@ try {
   $env:FAMILYHUB_ALLOWED_ORIGINS = $AllowedOrigins
   $unhealthy = 0
   $launched = $null
+  $owned = $null
+  $lastReady = 0
   # Match only this installation's ordinary absolute entry point. An unfamiliar
   # launcher or a missing process identity requires operator inspection.
-  $commands = @(('"' + $node + '" "' + $entry + '"'), ($node + ' "' + $entry + '"'))
-  $commandFilters = foreach ($line in $commands) {
-    "CommandLine='" + $line.Replace('\','\\').Replace("'","\'") + "'"
-  }
-  $processFilter = "Name='node.exe' AND (" + ($commandFilters -join ' OR ') + ")"
+  $nodePattern = [regex]::Escape($node)
+  $entryPattern = [regex]::Escape($entry)
+  $commandPattern = '^\s*(?:"' + $nodePattern + '"|' + $nodePattern + '|"?node(?:\.exe)?"?)\s+(?:"' + $entryPattern + '"|' + $entryPattern + ')\s*$'
+  $escaped = $entry.Replace('\','\\').Replace("'","\'").Replace('[','[[]').Replace('%','[%]').Replace('_','[_]')
+  $processFilter = "Name='node.exe' AND CommandLine LIKE '%" + $escaped + "%'"
   while ($true) {
     $listeners = @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Filter "LocalPort=$Port AND State=2" -ErrorAction Stop)
-    $processes = @(Get-CimInstance -ClassName Win32_Process -Filter $processFilter -Property ProcessId,ExecutablePath,CommandLine -ErrorAction Stop | Where-Object {
-      $_.ExecutablePath -eq $node -and $_.CommandLine -in $commands
-    })
-    if ($processes.Count -gt 1) { throw 'Multiple installed worker processes detected; manual inspection required.' }
+    $verifiedIds = @(Get-CimInstance -ClassName Win32_Process -Filter $processFilter -Property ProcessId,ExecutablePath,CommandLine -ErrorAction Stop | Where-Object {
+      $_.ExecutablePath -eq $node -and $_.CommandLine -and $_.CommandLine.Replace('/','\') -match $commandPattern
+    } | ForEach-Object { $_.ProcessId })
+    # This open OS process handle came from launching exactly the pinned entry.
+    # It remains authoritative across different Windows argv quoting conventions.
+    if ($null -ne $owned -and -not $owned.HasExited -and $owned.Id -notin $verifiedIds) { $verifiedIds += $owned.Id }
+    if ($verifiedIds.Count -gt 1) { throw 'Multiple installed worker processes detected; manual inspection required.' }
     foreach ($listener in $listeners) {
-      if ($listener.LocalAddress -ne '127.0.0.1' -or $listener.OwningProcess -notin @($processes.ProcessId)) {
+      if ($listener.LocalAddress -ne '127.0.0.1' -or $listener.OwningProcess -notin $verifiedIds) {
         throw 'Unexpected listener; supervisor will not replace or expose it.'
       }
     }
-    if ($processes.Count -eq 0 -and $listeners.Count -eq 0) {
+    if ($verifiedIds.Count -eq 0 -and $listeners.Count -eq 0) {
       if ($null -ne $launched) { throw 'Worker exited before readiness; inspect its private startup log before retrying.' }
       Assert-VerifiedBuild
       $log = Join-Path $data ('supervisor-' + [guid]::NewGuid().ToString('N'))
       $launched = Start-Process -PassThru -FilePath $node -ArgumentList @('"' + $entry + '"') -WorkingDirectory (Split-Path $entry) -WindowStyle Hidden -RedirectStandardOutput ($log + '.log') -RedirectStandardError ($log + '-error.log')
+      $owned = $launched
       Start-Sleep -Seconds 5
       continue
     }
@@ -66,7 +72,10 @@ try {
       $response = Invoke-WebRequest "http://127.0.0.1:$Port/health" -Headers @{'x-familyhub-key'=$key; Origin=$AllowedOrigins} -MaximumRedirection 0 -UseBasicParsing -TimeoutSec 5
       $health = $response.Content | ConvertFrom-Json
       if ($health.status -ne 'ok' -or $health.capabilities -notcontains 'worker-startup-preservation-v1' -or $response.Headers['X-Content-Type-Options'] -ne 'nosniff') { throw 'Unexpected worker health.' }
-      if ($null -ne $launched) { Write-Output 'Verified worker ready.' }
+      if ($listeners[0].OwningProcess -ne $lastReady) {
+        Write-Output 'Verified worker ready.'
+        $lastReady = $listeners[0].OwningProcess
+      }
       $launched = $null
       $unhealthy = 0
     } catch {

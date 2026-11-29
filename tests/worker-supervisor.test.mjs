@@ -92,10 +92,13 @@ test('Windows operator entry restarts its real isolated worker with the same pai
   const env = {...process.env, FAMILYHUB_TEST_CONTROL_DIR:directory,
     FAMILYHUB_CODEX_PATH:join(directory,'unavailable-fixture-executable'),
     NODE_OPTIONS:'--import='+new URL('./fixtures/worker-startup-offline.mjs',import.meta.url).href};
-  const owner = spawn(shell,args,{env,windowsHide:true,stdio:['ignore','pipe','pipe']});
   let output = '', errors = '';
-  owner.stdout.on('data',chunk=>{output+=chunk;}); owner.stderr.on('data',chunk=>{errors+=chunk;});
-  const exit = once(owner,'exit');
+  const startOwner = () => {
+    const child = spawn(shell,args,{env,windowsHide:true,stdio:['ignore','pipe','pipe']});
+    child.stdout.on('data',chunk=>{output+=chunk;}); child.stderr.on('data',chunk=>{errors+=chunk;});
+    return child;
+  };
+  let owner = startOwner(), exit = once(owner,'exit');
   const launches = async () => (await readdir(directory)).filter(f=>/^started-\d+$/.test(f));
   const ready = async n => {
     if (owner.exitCode !== null) throw Error('Synthetic supervisor exited before readiness: '+errors.slice(0,700));
@@ -115,6 +118,10 @@ test('Windows operator entry restarts its real isolated worker with the same pai
     assert.equal(await readFile(join(directory,'pairing-key.txt'),'utf8'),key);
     assert.equal(await readFile(join(directory,'state.json'),'utf8'),state);
     assert.equal(await readFile(join(directory,'worker.log'),'utf8'),'prior fixture log');
+    owner.kill(); await exit;
+    owner=startOwner(); exit=once(owner,'exit');
+    await until(()=>ready(3),'A new operator did not recognise the existing synthetic child.');
+    assert.equal((await launches()).length,2);
     assert.ok(!output.includes(key) && !errors.includes(key));
   } finally {
     if (owner.exitCode===null && owner.signalCode===null) owner.kill();
