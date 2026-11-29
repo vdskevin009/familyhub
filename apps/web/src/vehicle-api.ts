@@ -1,19 +1,20 @@
+import { observedChangeAt, parseProjectSync, type ProjectSync } from './project-sync';
 import type {WorkerConfig} from './types';
 import {workerRequestHeaders} from './worker-transport';
 import {validateVehicle,vehicleCard} from '../../worker/src/vehicle-model';
-export type VehicleCard=ReturnType<typeof vehicleCard>&{followed:boolean;changes:{field:string;before:unknown;after:unknown;observedAt:string;sourceUrl:string}[]};
-export type VehicleSnapshot={cards:VehicleCard[];followingRevision:number};
+export type VehicleCard=ReturnType<typeof vehicleCard>&{materialUpdatedAt:string|null;followed:boolean;changes:{field:string;before:unknown;after:unknown;observedAt:string;sourceUrl:string}[]};
+export type VehicleSnapshot={cards:VehicleCard[];followingRevision:number;sync:ProjectSync};
 function endpoint(config:WorkerConfig){if(!config.Endpoint||!config.ApiKey)throw Error('Pair your PC in Settings to load vehicles.');return config.Endpoint.replace(/\/$/,'')+'/vehicle-project';}
 export function parseVehicleSnapshot(value:unknown):VehicleSnapshot {
- const s=value as {cards?:unknown;followingRevision?:unknown};
+ const s=value as {cards?:unknown;followingRevision?:unknown;sync?:unknown};
  if(!s||!Array.isArray(s.cards)||!Number.isSafeInteger(s.followingRevision)||Number(s.followingRevision)<0)throw Error('Invalid vehicle response.');
  const cards=s.cards.map(raw=>{
   const p=validateVehicle(raw);if(typeof raw.followed!=='boolean'||!Array.isArray(raw.changes))throw Error('Invalid tracking response.');
   const changes=raw.changes.filter((c:unknown):c is VehicleCard['changes'][number]=>{if(!c||typeof c!=='object')return false;const x=c as VehicleCard['changes'][number];try{return ['priceCad','status'].includes(x.field)&&Number.isFinite(Date.parse(x.observedAt))&&new URL(x.sourceUrl).protocol==='https:';}catch{return false;}});
-  return {...vehicleCard(p),followed:raw.followed,changes};
+  return {...vehicleCard(p),materialUpdatedAt:observedChangeAt(raw.materialUpdatedAt,p.observedAt),followed:raw.followed,changes};
  });
  if(new Set(cards.map(c=>c.listingId)).size!==cards.length)throw Error('Duplicate entries in vehicle response.');
- return {cards,followingRevision:Number(s.followingRevision)};
+ return {cards,followingRevision:Number(s.followingRevision),sync:parseProjectSync(s.sync)};
 }
 export async function fetchVehicles(config:WorkerConfig,signal?:AbortSignal){const r=await fetch(endpoint(config),{headers:workerRequestHeaders(config,false),cache:'no-store',signal:signal??AbortSignal.timeout(12000)});if(!r.ok)throw Error(r.status===404?'Update the PC service to load vehicles.':'Vehicles unavailable. Check the PC and try again.');return parseVehicleSnapshot(await r.json());}
 export async function followVehicle(config:WorkerConfig,listingId:string,followed:boolean,expectedRevision:number,requestId:string){

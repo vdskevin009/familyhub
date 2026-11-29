@@ -1,5 +1,7 @@
 export type Evidence<T> = { value: T | null; sourceUrl: string | null; checkedAt: string | null; note: string };
+export type ListedOn = { value: string; sourceUrl: string; checkedAt: string };
 export type PropertyObservation = {
+  listedOn?: ListedOn;
   id: string; listingId: string; observedAt: string; address: string; url: string;
   status: 'active' | 'sold' | 'withdrawn' | 'unavailable' | 'unknown';
   primaryPhoto?: { url: string; sourceUrl: string; attribution: string; checkedAt: string } | null;
@@ -11,6 +13,20 @@ export type PropertyObservation = {
 };
 export const date = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(v) && Number.isFinite(Date.parse(v));
 export function text(v: unknown, max = 1000): v is string { return typeof v === 'string' && v.length > 0 && v.length <= max; }
+const marketCalendar = new Intl.DateTimeFormat('en-CA',{ timeZone:'America/Vancouver',year:'numeric',month:'2-digit',day:'2-digit' });
+/** Calendar date explicitly supplied by this listing. Omit the field entirely for legacy bytes. */
+export function listingPublication(input: unknown, listingUrl: string, observedAt: string): { listedOn?: ListedOn } {
+  if (input == null) return {};
+  const value = input as ListedOn;
+  const day = typeof value.value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.value) ? Date.parse(value.value + 'T00:00:00Z') : NaN;
+  if (!Number.isFinite(day) || new Date(day).toISOString().slice(0,10) !== value.value ||
+    value.sourceUrl !== listingUrl || !date(value.checkedAt) || Date.parse(value.checkedAt) > Date.parse(observedAt)) {
+    throw Error('Listing publication date requires a valid calendar date from the listing itself');
+  }
+  const parts = Object.fromEntries(marketCalendar.formatToParts(new Date(value.checkedAt)).map(part => [part.type, part.value]));
+  if (value.value > [parts.year,parts.month,parts.day].join('-')) throw Error('Listing publication date is after its source check');
+  return { listedOn: {value:value.value,sourceUrl:value.sourceUrl,checkedAt:value.checkedAt} };
+}
 function url(v: unknown): v is string { try { const u = new URL(String(v)); return typeof v === 'string' && v.length < 2000 && u.protocol === 'https:' && !u.username && !u.password; } catch { return false; } }
 function evidence(v: unknown, kind: 'number' | 'boolean' | 'string', at: string): boolean {
   if (!v || typeof v !== 'object') return false;
@@ -31,7 +47,7 @@ export function validateProperty(input: unknown): PropertyObservation {
   if(p.monthlyStrataFeeCad!==undefined && !evidence(p.monthlyStrataFeeCad,"number",p.observedAt)) throw Error("Strata fees require dated source evidence");
   // Whitelist the payload: never persist arbitrary imported private context.
   const fact = <T>(e: Evidence<T>): Evidence<T> => ({value:e.value,sourceUrl:e.sourceUrl,checkedAt:e.checkedAt,note:e.note});
-  return {id:p.id,listingId:p.listingId,observedAt:p.observedAt,address:p.address,url:p.url,status:p.status,statusEvidence:fact(p.statusEvidence),primaryPhoto:p.primaryPhoto == null ? null : {url:p.primaryPhoto.url,sourceUrl:p.primaryPhoto.sourceUrl,attribution:p.primaryPhoto.attribution,checkedAt:p.primaryPhoto.checkedAt},monthlyStrataFeeCad:p.monthlyStrataFeeCad===undefined?{value:null,sourceUrl:null,checkedAt:null,note:"Not collected"}:fact(p.monthlyStrataFeeCad),priceCad:fact(p.priceCad),bedrooms:fact(p.bedrooms),lowerLonsdale:fact(p.lowerLonsdale),separateEntrances:fact(p.separateEntrances),airbnb:{status:p.airbnb.status,evidence:p.airbnb.evidence.map(e=>({url:e.url,checkedAt:e.checkedAt,note:e.note}))}};
+  return {...listingPublication(p.listedOn,p.url,p.observedAt),id:p.id,listingId:p.listingId,observedAt:p.observedAt,address:p.address,url:p.url,status:p.status,statusEvidence:fact(p.statusEvidence),primaryPhoto:p.primaryPhoto == null ? null : {url:p.primaryPhoto.url,sourceUrl:p.primaryPhoto.sourceUrl,attribution:p.primaryPhoto.attribution,checkedAt:p.primaryPhoto.checkedAt},monthlyStrataFeeCad:p.monthlyStrataFeeCad===undefined?{value:null,sourceUrl:null,checkedAt:null,note:"Not collected"}:fact(p.monthlyStrataFeeCad),priceCad:fact(p.priceCad),bedrooms:fact(p.bedrooms),lowerLonsdale:fact(p.lowerLonsdale),separateEntrances:fact(p.separateEntrances),airbnb:{status:p.airbnb.status,evidence:p.airbnb.evidence.map(e=>({url:e.url,checkedAt:e.checkedAt,note:e.note}))}};
 }
 export function propertyCard(input: unknown, now = new Date()) {
   const p = validateProperty(input);

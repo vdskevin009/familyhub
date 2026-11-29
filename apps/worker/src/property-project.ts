@@ -1,3 +1,4 @@
+import { listingDates } from './listing-dates.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, open, rename, unlink, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -29,7 +30,7 @@ export class PropertyStore {
         if(o.priceCad.value!==prev.priceCad.value)items.push({field:'priceCad',before:prev.priceCad.value,after:o.priceCad.value,observationId:o.id,observedAt:o.observedAt,sourceUrl:o.priceCad.sourceUrl??o.url});
         return items;
       });
-      return {...propertyCard(p,now),followed:decisions.get(p.listingId)?.followed??false,changes};
+      return {...propertyCard(p,now),...listingDates(history,now),followed:decisions.get(p.listingId)?.followed??false,changes};
     });
     return {observations,cards,followingHistory,followingRevision:followingHistory.length};
   }
