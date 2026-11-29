@@ -1,0 +1,60 @@
+.weekly-domain,.weekly-preview { --weekly-ink:#113b45; --weekly-panel:#edf5f5; --weekly-canvas:#184757; --weekly-value:#fafdfc; --weekly-note:#d1e5e7; --weekly-bar:#8fbec1; --weekly-current:#c6e8aa; --weekly-stroke:#7a9ba3; min-width:0; color:var(--ink); }
+.weekly-domain { display:grid; gap:12px; padding:clamp(12px,2.8vw,24px); background:var(--weekly-panel); border:1px solid var(--line); border-radius:16px; }
+.weekly-domain-head,.weekly-topline,.weekly-controls { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; }
+.weekly-domain h2,.weekly-preview h2 { margin:0; color:inherit; font-size:clamp(1.05rem,3vw,1.4rem); line-height:1.2; }
+.weekly-domain-head>span,.weekly-period,.weekly-caption,.weekly-preview p { margin:0; font-size:.875rem; line-height:1.4; }
+.weekly-domain-head>span { color:var(--muted); }
+.weekly-board { background:var(--weekly-canvas); color:var(--weekly-value); padding:clamp(13px,3.5vw,23px); border-radius:12px; min-width:0; }
+.weekly-board .weekly-period,.weekly-board .weekly-caption { color:var(--weekly-note); }
+.weekly-net { display:block; margin:2px 0; font-size:clamp(1.8rem,7vw,3rem); font-weight:730; line-height:1.1; letter-spacing:-.04em; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.weekly-comparison { color:var(--weekly-value); margin:4px 0 0; font-size:.875rem; }
+.weekly-bars { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); list-style:none; margin:13px 0 10px; padding:0; }
+.weekly-bars li { min-width:0; }
+.weekly-bar { display:grid; width:100%; grid-template-rows:auto 60px auto; align-content:end; gap:5px; min-height:44px; padding:3px 0; border:0; border-radius:3px; background:transparent; color:inherit; text-align:center; font:inherit; }
+.weekly-bar-amount,.weekly-bar-date { display:block; min-width:0; overflow-wrap:anywhere; font-size:.8rem; line-height:1.2; font-variant-numeric:tabular-nums; }
+.weekly-bar-amount { font-weight:680; }
+.weekly-bar-date { color:var(--weekly-note); }
+.weekly-bar-plot { position:relative; display:block; width:100%; }
+.weekly-axis { position:absolute; left:0; right:0; height:1px; background:var(--weekly-stroke); }
+.weekly-column { position:absolute; left:15%; right:15%; max-width:80px; margin:auto; border-radius:3px; background:var(--weekly-bar); }
+.weekly-column.is-zero { min-height:2px; }
+.weekly-bars [data-selected="true"] .weekly-column { background:var(--weekly-current); }
+.weekly-bars [data-selected="true"] .weekly-bar-date { color:inherit; font-weight:750; text-decoration:underline; text-underline-offset:3px; }
+.weekly-board button.weekly-bar:focus-visible { outline:2px solid var(--weekly-value); outline-offset:2px; }
+.weekly-controls { align-items:center; }
+.weekly-controls label { display:flex; align-items:center; gap:8px; font-size:.85rem; }
+.weekly-controls select { min-height:44px; width:auto; min-width:0; font-size:1rem; }
+.weekly-controls .button,.weekly-jump { min-height:44px; }
+.weekly-jump { display:inline-flex; align-items:center; justify-self:start; font-weight:650; color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
+.weekly-context { display:grid; gap:5px; border-top:1px solid var(--line); padding-top:12px; }
+.weekly-context h3 { font-size:1rem; margin:0 0 4px; }
+.weekly-context p,.weekly-unavailable { font-size:.875rem; margin:0; color:var(--muted); }
+.weekly-destinations { display:flex; flex-wrap:wrap; gap:8px 16px; border-top:1px solid var(--line); padding-top:5px; }
+.weekly-destinations button { border:0; padding:4px 0; min-height:44px; color:var(--accent); background:transparent; text-align:left; text-decoration:underline; text-underline-offset:3px; font:inherit; }
+.weekly-preview { --weekly-note:var(--muted); --weekly-bar:#628b88; --weekly-current:#236155; --weekly-stroke:var(--line); display:block; width:100%; padding:13px 2px; border-block:1px solid var(--line); border-radius:0; text-decoration:none; }
+.weekly-preview .weekly-topline strong { color:inherit; font-size:1.25rem; font-variant-numeric:tabular-nums; }
+.weekly-preview .weekly-bars { margin:9px 0; }
+.weekly-preview .weekly-bar { grid-template-rows:auto 34px auto; }
+.weekly-preview p { color:var(--muted); }
+.weekly-preview-action { display:inline-block; color:var(--accent); text-decoration:underline; text-underline-offset:3px; font-weight:650; font-size:.875rem; margin-top:7px; }
+.weekly-detail { display:grid; gap:12px; overflow-wrap:anywhere; }
+.weekly-detail>strong { color:var(--ink); font-size:1.6rem; font-variant-numeric:tabular-nums; }
+.weekly-detail p,.weekly-detail table { margin:0; }
+.weekly-detail table { border-collapse:collapse; width:100%; font-size:.9rem; }
+.weekly-detail caption { padding-bottom:8px; text-align:left; font-weight:700; }
+.weekly-detail th,.weekly-detail td { border-bottom:1px solid var(--line); padding:7px 0; text-align:left; }
+.weekly-detail td,.weekly-detail th:last-child { text-align:right; }
+.weekly-detail details summary { min-height:44px; cursor:pointer; }
+.weekly-detail ul { list-style:none; margin:0; padding:0; }
+.weekly-detail li { padding:8px 0; border-top:1px solid var(--line); display:flex; justify-content:space-between; gap:10px; }
+.weekly-detail li strong { white-space:nowrap; }
+:root[data-theme="dark"] .weekly-domain { --weekly-panel:#142b32; --weekly-canvas:#102832; --weekly-note:#c3d6da; --weekly-bar:#8bb8bc; --weekly-current:#c5e3a8; }
+:root[data-theme="dark"] .weekly-preview { --weekly-bar:#85aaa7; --weekly-current:#bbe0c2; }
+@media(max-width:400px) {
+  .weekly-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:6px; }
+  .weekly-controls label { display:grid; gap:2px; min-width:0; }
+  .weekly-controls select { width:100%; }
+  .weekly-controls .button { padding-inline:8px; white-space:nowrap; }
+}
+@media(max-width:375px) { .weekly-bar-amount,.weekly-bar-date {font-size:.75rem;} .weekly-board{padding:12px 9px;} }
+@media(forced-colors:active) { .weekly-column { border:2px solid CanvasText; } .weekly-bars [data-selected="true"] .weekly-column{border-color:Highlight;} .weekly-axis{border-top:1px solid CanvasText;} }

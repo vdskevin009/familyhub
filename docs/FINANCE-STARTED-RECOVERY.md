@@ -136,3 +136,5 @@ negative tests masking execution-policy failure, and reparse-path handling.
 Windows coverage now has a dedicated required CI job; no execution-policy override
 is used. This is source/synthetic acceptance only, with live activation/recovery
 explicitly unperformed.
+
+The 29 November integration with main `24c54fe` passed all 382 Finances tests on Windows with zero skips, plus the six CI contract tests and the web and worker builds. The synthetic tests cover a held writer queue, interruption and replay, changed or uncertain destinations, and retained forecast provenance when recurring counts change. No operational admission, source call, lease or private financial record was used.

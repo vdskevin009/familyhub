@@ -9,7 +9,7 @@ import { effectiveContracts } from "../apps/web/src/savings";
 import { BillingCycle, type SavingsState } from "../apps/web/src/types";
 import { calendarPeriod, periodMode, shiftPeriod, defaultPeriod } from "../apps/web/src/finance-periods";
 import { reconcilePayments, providerMatches } from "../apps/web/src/savings-payments";
-import { recurringAmount, recurringPaidTotals } from "../apps/web/src/recurring-presentation";
+import { recurringAmount, recurringPaidTotals, recurringPaidCategories } from "../apps/web/src/recurring-presentation";
 import { parseFinancePreparation } from "../apps/worker/src/finance-import";
 import type { FinanceState, FinanceTransaction, Nature } from "../apps/worker/src/finance-model";
 import { financeFixture } from "./finance-fixture.mjs";
@@ -39,10 +39,22 @@ test("compact paid totals retain real zero, negative refunds and separate curren
   const contracts=[cad,usd,unknown],before=JSON.stringify([contracts,state]);
   const result=reconcilePayments(contracts,state,"2026-09-01","2026-09-30");
   assert.deepEqual(recurringPaidTotals(contracts,result.summaries),{CAD:{cents:0,matched:1,missing:1},USD:{cents:1500,matched:1,missing:0}});
+  assert.equal(recurringAmount(cad,result.summaries[0]).date,null,"A period total with a payment and refund cannot be dated as one payment");
+  assert.deepEqual(recurringPaidCategories(contracts,result.summaries),{CAD:[{category:"telecom",cents:0,matched:1}],USD:[{category:"subscription",cents:1500,matched:1}]});
   const refundOnly=reconcilePayments(contracts,state,"2026-09-05","2026-09-05");
   assert.equal(recurringPaidTotals([cad],refundOnly.summaries).CAD.cents,-9500);
+  assert.deepEqual(recurringPaidCategories([cad],refundOnly.summaries),{CAD:[{category:"telecom",cents:-9500,matched:1}]});
+  assert.deepEqual(recurringPaidCategories([unknown],result.summaries),{},"Unknown and reference amounts have no chart bar");
   assert.deepEqual(recurringPaidTotals([unknown],result.summaries).CAD,{cents:null,matched:0,missing:1});
   assert.deepEqual(recurringPaidTotals([],result.summaries),{});
+  assert.equal(JSON.stringify([contracts,state]),before);
+});
+test("recurring breakdown aggregates contracts once and ranks net payments without changing evidence", () => {
+  const contracts=[{...newContract("telecom","telus"),provider:"TELUS",services:[{id:"component",name:"Documented component",pricing:"documented" as const,monthlyAmount:30,taxesIncluded:true,source:"Synthetic"}]},{...newContract("telecom","shaw"),provider:"Shaw"},{...newContract("subscription","music"),provider:"Spotify"},{...newContract("other","reference"),provider:"Reference",price:400,taxesIncluded:true}];
+  const state=paymentState();state.data!.transactions=[payment("telus","TELUS SYNTHETIC","2026-09-01",5000),payment("shaw","SHAW SYNTHETIC","2026-09-02",6000),payment("spotify","SPOTIFY SYNTHETIC","2026-09-03",2000)];
+  const before=JSON.stringify([contracts,state]), result=reconcilePayments(contracts,state,"2026-09-01","2026-09-30");
+  assert.deepEqual(recurringPaidCategories(contracts,result.summaries),{CAD:[{category:"telecom",cents:11000,matched:2},{category:"subscription",cents:2000,matched:1}]});
+  assert.deepEqual(recurringPaidCategories([contracts[2]],result.summaries),{CAD:[{category:"subscription",cents:2000,matched:1}]},"Category filtering must not retain payments from other contracts");
   assert.equal(JSON.stringify([contracts,state]),before);
 });
 test("recurring review periods retain ambiguous evidence without paid totals or source mutation", () => {
@@ -107,7 +119,7 @@ test("included service charges, unknown credits, duplicates and ambiguous provid
   s.decisions.duplicate = { nature: "expense", category: "communications", note: "Distinct confirmed occurrence", updatedAt: "" };
   assert.equal(reconcilePayments([c], s, "2026-09-01", "2026-09-30").totals.CAD.cents, 21000);
   const ambiguous = reconcilePayments([c, { ...c, id: "second-policy" }], s, "2026-09-01", "2026-09-30");
-  assert.equal(ambiguous.totals.CAD.matched, 0); assert.ok(ambiguous.reviews.some(r => r.reason.includes("Plusieurs contrats")));
+  assert.equal(ambiguous.totals.CAD.matched, 0); assert.ok(ambiguous.reviews.some(r => r.reason.includes("Several contracts")));
 });
 test("payment reconciliation separates currencies and never turns missing or unknown-tax costs into zero TTC", () => {
   const cad = { ...newContract("subscription", "cad"), provider: "Spotify", price: 15 };
@@ -160,6 +172,17 @@ test("expired and stale public offers are excluded; negative savings stay negati
   assert.equal(compareOffer(contract(), offer({ checkedAt: "2020-01-01" }), new Date(), true).firstYear, null);
   assert.equal(compareOffer(contract(), offer({ validUntil: "2020-01-01" }), new Date(), true).firstYear, null);
   assert.ok((compareOffer(contract(), offer({ monthlyPrice: 200, promoMonths: 0 }), new Date(), true).firstYear ?? 0) < 0);
+});
+
+test("impossible expiry dates never become current offers or numerical savings", () => {
+  const now = new Date("2026-02-01T12:00:00Z");
+  for (const validUntil of ["2026-02-30", "2026-04-31", "not-a-date"]) {
+    const candidate = offer({ checkedAt: now.toISOString(), validUntil });
+    assert.throws(() => validateReport({ summary: "Synthetic", missing: [], offers: [candidate] }, "synthetic", now));
+    assert.equal(compareOffer(contract(), candidate, now, true).firstYear, null, "Legacy saved evidence also fails closed");
+  }
+  const leap = offer({ checkedAt: "2028-02-01T12:00:00Z", validUntil: "2028-02-29" });
+  assert.equal(validateReport({ summary: "Synthetic", missing: [], offers: [leap] }, "synthetic", new Date(leap.checkedAt)).offers.length, 1);
 });
 test("mortgage compares fixed Canadian-compounded interest with identical term and amortization", () => {
   const c = { ...contract(), category: "mortgage" as const, mortgageBalance: 400000, mortgageRate: 5, amortizationYears: 25, termMonths: 60 };
@@ -214,4 +237,80 @@ test("research jobs persist, deduplicate pending starts and mark interrupted wor
     await restarted.initialize(); assert.equal(restarted.get(first.id)?.status, "failed");
     assert.equal(await readFile(join(dir, "aaaa.json"), "utf8"), "{malformed");
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("research completion is not exposed until the terminal result is durably saved", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "familyhub-savings-durable-"));
+  const service = new SavingsResearch(dir, async () => JSON.stringify({ summary: "Synthetic saved result", missing: [], offers: [] }));
+  let release!: () => void, reachedSave!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const saving = new Promise<void>(resolve => { reachedSave = resolve; });
+  const internal = service as unknown as { save: (job: any) => Promise<void> };
+  const save = internal.save.bind(service);
+  internal.save = async job => { if (job.status === "complete") { reachedSave(); await gate; } await save(job); };
+  try {
+    await service.initialize();
+    const first = await service.start({ contractId: "synthetic", baselineKey: "b".repeat(64), baseline: publicBaseline(contract()) });
+    await saving;
+    assert.equal(first.status, "running");
+    assert.equal(service.get(first.id)?.report, undefined);
+    assert.equal(JSON.parse(await readFile(join(dir, first.id + ".json"), "utf8")).status, "running");
+    assert.equal((await service.start({ contractId: "synthetic", baselineKey: "b".repeat(64), baseline: publicBaseline(contract()) })).id, first.id, "A poll/start during persistence cannot launch another comparison");
+    release();
+    for (let i = 0; i < 100 && first.status !== "complete"; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(first.status, "complete");
+    assert.equal(JSON.parse(await readFile(join(dir, first.id + ".json"), "utf8")).status, "complete");
+    const restarted = new SavingsResearch(dir, async () => { throw new Error("No replay"); });
+    await restarted.initialize();
+    assert.equal(restarted.get(first.id)?.status, "complete");
+  } finally { release(); await rm(dir, { recursive: true, force: true }); }
+});
+
+test("a matched standalone charge retains the included-service review without double counting", () => {
+  const bundle = { ...newContract("telecom", "bundle"), name: "Forfait fictif", provider: "ExampleNet",
+    services: [{ id: "stream", name: "Netflix", pricing: "included" as const, monthlyAmount: null, taxesIncluded: null, source: "Synthetic terms" }] };
+  const standalone = { ...newContract("subscription", "standalone"), name: "Streaming fictif", provider: "Netflix" };
+  const state = paymentState();
+  state.data!.transactions = [payment("stream", "NETFLIX SYNTHETIC", "2026-09-05", 2000)];
+  state.decisions.stream = { nature: "expense", category: "subscriptions", note: "Synthetic confirmed", updatedAt: "" };
+  const before = JSON.stringify([bundle, standalone, state]);
+  const result = reconcilePayments([bundle, standalone], state, "2026-09-01", "2026-09-30");
+  assert.equal(result.totals.CAD.cents, 2000);
+  assert.equal(result.summaries[1].rows.length, 1);
+  assert.equal(result.summaries[0].cents, null);
+  assert.equal(result.reviews.length, 1);
+  assert.equal(result.reviews[0].matchedContractId, standalone.id);
+  assert.deepEqual(result.reviews[0].contractIds, [standalone.id, bundle.id]);
+  assert.match(result.reviews[0].reason, /effective dates/);
+  assert.deepEqual(result.reviews[0].row.sources, state.data!.transactions[0].sources);
+  assert.equal(reconcilePayments([bundle, standalone], state, "2026-10-01", "2026-10-31").reviews.length, 0);
+  assert.equal(reconcilePayments([standalone], state, "2026-09-01", "2026-09-30").reviews.length, 0);
+  const unknown = { ...bundle, services: [{ ...bundle.services[0], pricing: "unknown" as const }] };
+  assert.equal(reconcilePayments([unknown, standalone], state, "2026-09-01", "2026-09-30").reviews.length, 0);
+  const secondBundle = { ...bundle, id: "second-bundle", provider: "OtherNet" };
+  const twoBundles = reconcilePayments([bundle, secondBundle, standalone], state, "2026-09-01", "2026-09-30");
+  assert.equal(twoBundles.reviews.length, 1);
+  assert.equal(twoBundles.reviews[0].contractIds.length, 3);
+  assert.equal(twoBundles.totals.CAD.cents, 2000);
+  assert.equal(JSON.stringify([bundle, standalone, state]), before);
+});
+
+test("included-service checks preserve pending, refund, manual exclusions and ambiguous allocation", () => {
+  const bundle = { ...newContract("telecom", "bundle"), provider: "ExampleNet",
+    services: [{ id: "stream", name: "Netflix", pricing: "included" as const, monthlyAmount: null, taxesIncluded: null, source: "Synthetic terms" }] };
+  const standalone = { ...newContract("subscription", "standalone"), provider: "Netflix" };
+  const state = paymentState();
+  for (const nature of ["refund", "transfer", "repayment", "investment", "income", "duplicate"] as Nature[]) {
+    state.data!.transactions = [payment("stream", "NETFLIX SYNTHETIC", "2026-09-05", nature === "refund" ? -2000 : 2000)];
+    state.decisions.stream = { nature, category: "subscriptions", note: "Synthetic", updatedAt: "" };
+    assert.equal(reconcilePayments([bundle, standalone], state, "2026-09-01", "2026-09-30").reviews.length, 0);
+  }
+  state.decisions = {};
+  state.data!.transactions = [payment("stream", "NETFLIX SYNTHETIC", "2026-09-05", 2000, { status: "pending" })];
+  assert.equal(reconcilePayments([bundle, standalone], state, "2026-09-01", "2026-09-30").reviews.length, 0);
+  state.data!.transactions[0].status = "posted";
+  const ambiguous = reconcilePayments([bundle, standalone, { ...standalone, id: "second" }], state, "2026-09-01", "2026-09-30");
+  assert.equal(ambiguous.reviews.length, 1);
+  assert.equal(ambiguous.reviews[0].matchedContractId, undefined);
+  assert.equal(ambiguous.totals.CAD.cents, 0);
 });

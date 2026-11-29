@@ -1,5 +1,6 @@
+import { setAppearance, useAppearance } from "../theme";
 import { PageHeader } from "../ui/primitives";
-import { ChangeEvent, FormEvent, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive, Bot, Check, CloudDownload, CloudUpload, Download, KeyRound, Play, Plus,
   RefreshCw, Search, Server, ShieldCheck, Trash2, Wifi, WifiOff
@@ -30,10 +31,14 @@ type Backup = {
 };
 
 export default function MoreView({ hub, installAvailable = false, installed = false, onInstall }: Props) {
+  const appearance = useAppearance();
   const [endpoint, setEndpoint] = useState(hub.worker.Endpoint);
   const [apiKey, setApiKey] = useState(hub.worker.ApiKey);
   const [workerStatus, setWorkerStatus] = useState<"idle" | "testing" | "online" | "offline">("idle");
   const [workerMessage, setWorkerMessage] = useState("");
+  const [workerError, setWorkerError] = useState("");
+  const connectionGeneration = useRef(0);
+  useEffect(() => () => { connectionGeneration.current++; }, []);
   const [query, setQuery] = useState("");
   const [targetPrice, setTargetPrice] = useState("");
   const [sources, setSources] = useState("Web");
@@ -48,7 +53,15 @@ export default function MoreView({ hub, installAvailable = false, installed = fa
     (b.LastResultAt ?? "").localeCompare(a.LastResultAt ?? "") || a.Query.localeCompare(b.Query)
   ), [hub.research.Watches]);
 
+  function invalidateConnectionTest() {
+    connectionGeneration.current++;
+    setWorkerStatus("idle");
+    setWorkerMessage("");
+    setWorkerError("");
+  }
+
   function saveWorker() {
+    invalidateConnectionTest();
     const next: WorkerConfig = {
       Endpoint: endpoint.trim().replace(/\/$/, ""),
       ApiKey: apiKey.trim(),
@@ -60,12 +73,15 @@ export default function MoreView({ hub, installAvailable = false, installed = fa
   }
 
   async function testConnection() {
+    const generation = ++connectionGeneration.current;
     const candidate = { Endpoint: endpoint.trim().replace(/\/$/, ""), ApiKey: apiKey.trim() };
     setWorkerStatus("testing");
     setWorkerMessage("");
+    setWorkerError("");
     setError("");
     try {
       const result = await testWorker(candidate);
+      if (generation !== connectionGeneration.current) return;
       const next = { ...candidate, ConnectedAt: new Date().toISOString() };
       hub.setWorker(next);
       setEndpoint(next.Endpoint);
@@ -73,9 +89,10 @@ export default function MoreView({ hub, installAvailable = false, installed = fa
       setWorkerStatus("online");
       setWorkerMessage(`Connected · worker ${result.version} · Codex ${result.codex}`);
     } catch (err) {
+      if (generation !== connectionGeneration.current) return;
       setWorkerStatus("offline");
       setWorkerMessage("");
-      setError(err instanceof Error ? err.message : "Could not reach the worker.");
+      setWorkerError(err instanceof Error ? err.message : "Could not reach the worker.");
     }
   }
 
@@ -195,9 +212,22 @@ export default function MoreView({ hub, installAvailable = false, installed = fa
 
   return (
     <div className="view-stack">
-      <PageHeader title="Settings & tools" subtitle="Connections, research and backup" />
+      <PageHeader title="Settings and tools" subtitle="Connections, research and backup" />
       {error && <div className="banner error">{error}</div>}
       {message && <div className="banner success"><Check size={17} />{message}</div>}
+      <section className="surface settings-appearance" aria-labelledby="appearance-heading">
+        <div><h2 id="appearance-heading">Appearance</h2><p id="appearance-description">Only applies on this device.</p></div>
+        <label>Theme
+          <select aria-describedby="appearance-description" value={appearance} onChange={event => {
+            const option = event.currentTarget.value;
+            if (option === "system" || option === "light" || option === "dark") setAppearance(option);
+          }}>
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+      </section>
       <section className="surface pwa-install-surface" aria-label="Install FamilyHub">
         <div>
           <span className="eyebrow">Phone app</span>
@@ -227,10 +257,10 @@ export default function MoreView({ hub, installAvailable = false, installed = fa
           <p className="muted">Run the worker on your own computer. FamilyHub sends only the prompt/context needed for the task. The worker uses your locally configured Codex authentication.</p>
           <div className="form-stack">
             <label>Worker endpoint
-              <div className="input-with-icon"><Server size={16} /><input value={endpoint} onChange={event => setEndpoint(event.target.value)} placeholder="https://your-private-worker.example" /></div>
+              <div className="input-with-icon"><Server size={16} /><input value={endpoint} onChange={event => { invalidateConnectionTest(); setEndpoint(event.target.value); }} placeholder="https://your-private-worker.example" /></div>
             </label>
             <label>Pairing key
-              <div className="input-with-icon"><KeyRound size={16} /><input type="password" autoComplete="off" value={apiKey} onChange={event => setApiKey(event.target.value)} placeholder="Generated by the local worker" /></div>
+              <div className="input-with-icon"><KeyRound size={16} /><input type="password" autoComplete="off" value={apiKey} onChange={event => { invalidateConnectionTest(); setApiKey(event.target.value); }} placeholder="Generated by the local worker" /></div>
             </label>
           </div>
           <div className="row-actions">
@@ -240,6 +270,7 @@ export default function MoreView({ hub, installAvailable = false, installed = fa
             </button>
           </div>
           {workerMessage && <div className="inline-status success"><Check size={15} />{workerMessage}</div>}
+          {workerError && <div className="banner error" role="alert">{workerError}</div>}
           <div className="security-note">
             <ShieldCheck size={18} />
             <div>
