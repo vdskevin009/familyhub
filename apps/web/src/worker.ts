@@ -1,3 +1,4 @@
+import { validTransactionGaps } from "./finance-import-coverage";
 import { ACCOUNT_HISTORY_CAPABILITY, validateFinanceAccountHistory, type FinanceAccountHistory } from "../../worker/src/finance-account-history-model";
 import { validateFinanceAccountCapturesState, type FinanceAccountCapturesState } from "../../worker/src/finance-account-captures-model";
 import { SOURCE_EXPENSES_CAPABILITY, validateSourceExpenses, validateSourceExpensesState, type SourceExpensesState, type SourceExpensesImportResult } from "../../worker/src/finance-source-expenses-model";
@@ -146,7 +147,11 @@ async function request<T>(config: WorkerConfig, path: string, init: RequestInit 
   return await response.json() as T;
 }
 
-export const fetchFinances = (config: WorkerConfig) => request<import("../../worker/src/finance-model").FinanceState>(config,"/finances");
+export async function fetchFinances(config: WorkerConfig) {
+    const state = await request<import("../../worker/src/finance-model").FinanceState>(config, "/finances");
+    if (!validTransactionGaps(state.transactionGaps)) throw new Error("Transaction coverage could not be verified.");
+    return state;
+}
 export async function fetchFinanceRegisterBindings(config: WorkerConfig): Promise<import("../../worker/src/finance-register-bindings").FinanceRegisterProof | null> {
   const health = await request<{ capabilities?: string[] }>(config, "/health");
   if (!health.capabilities?.includes("finance-register-bindings-v1")) return null;

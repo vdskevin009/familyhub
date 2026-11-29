@@ -17,6 +17,17 @@ function entry(s: FinanceState, id: string, date: string, outflowCents: number, 
   s.decisions[id] = {nature,category:"groceries",note:"Synthetic",updatedAt:"2027-01-02"};
 }
 const options = {today:"2027-01-04"};
+test("a dated import gap limits only the overlapping week and suppresses its comparison", () => {
+  const state = fixture();
+  entry(state, "earlier", "2026-12-24", 1200);
+  entry(state, "later", "2027-01-01", 1500);
+  state.transactionGaps = [{ from: "2026-12-31", through: "2027-01-01", expected: null,
+    received: 1, added: 1, alreadyRecorded: 0, pending: 0, excluded: 0, reasons: ["pagination"] }];
+  const weeks = weeklySpending(state, options).weeks;
+  assert.deepEqual(weeks.map(week => week.limited), [false, false, false, true]);
+  assert.equal(weeks[3].cents, 1500);
+  assert.equal(weeks[3].delta, null);
+});
 test("four adjacent seven-day periods cross the calendar year and keep currencies separate", () => {
   const s=fixture();
   for (const [index,date] of ["2026-12-12","2026-12-19","2026-12-26","2027-01-02"].entries()) entry(s,String(index),date,(index+1)*1000);
