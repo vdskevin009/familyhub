@@ -229,7 +229,7 @@ async function collectDashboard(page, mode, width, height, motion) {
     window.dashboardSampling = true;
     const sample = (time) => {
       if (!window.dashboardSampling) return;
-      const frame = [...document.querySelectorAll("button[data-goal-kind]")].map(button => {
+      const frame = [...document.querySelectorAll("button[data-goal-state=confirmed]")].map(button => {
         const arc = button.querySelector("[data-goal-arc]");
         const length = arc?.pathLength.baseVal;
         const offset = length && parseFloat(getComputedStyle(arc).strokeDashoffset);
