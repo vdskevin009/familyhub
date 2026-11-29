@@ -25,7 +25,7 @@
 .contribution-summary dd { margin: 0; font-size: .84rem; font-weight: 700; }
 .contribution-summary > .contribution-identified { display: grid; gap: 2px; padding-bottom: 5px; }
 .contribution-identified dd { font-size: clamp(1.14rem, 5.4vw, 1.65rem); line-height: 1.13; letter-spacing: -.032em; }
-.contribution-ring { position: relative; --ring-ink: var(--finance-chart, var(--green)); }
+.contribution-ring { position: relative; --ring-ink: var(--goal-state-ink, var(--muted)); }
 .contribution-ring-identified { --ring-ink: var(--muted); }
 .contribution-ring-art { width: 100%; aspect-ratio: 1; display: grid; place-items: center; }
 .contribution-ring svg, .contribution-ring-centre { grid-area: 1 / 1; width: 100%; }
@@ -53,7 +53,7 @@
 .contribution-state, .contribution-achieved { display: flex; gap: 5px; align-items: flex-start; font-size: .78rem; }
 .contribution-state { margin: 12px 0 0; line-height: 1.35; color: var(--muted); }
 .contribution-state svg, .contribution-achieved svg { flex: none; }
-.contribution-achieved { align-items: center; font-weight: 700; color: var(--success, var(--green)); }
+.contribution-achieved { align-items: center; font-weight: 700; color: var(--goal-state-ink); }
 .contribution-open {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   width: 100%; margin-top: 14px; padding: 8px 0 0; min-height: 44px; border: 0;

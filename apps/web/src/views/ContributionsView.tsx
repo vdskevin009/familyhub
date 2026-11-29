@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronRight, CircleAlert } from "lucide-react";
 import type { WorkerConfig } from "../types";
 import { useAnimatedGoalCents } from "../ui/useAnimatedGoalCents";
+import { CardSkeleton } from "../ui/CardSkeleton";
+import { goalStateLabel, goalVisualState } from "../ui/goal-visual-state";
+import "../ui/goal-ring-state.css";
 import { PageHeader, Sheet } from "../ui/primitives";
 import { contributionGaps, formatContributionPercent as formattedPercent, transferWarning, type ContributionCard, type ContributionsSnapshot, type SourcePersonalGoal, type TransferSummary } from "../contributions";
 import { fetchContributions } from "../contributions-api";
@@ -21,9 +24,10 @@ function GoalRing({ plan, sentCents, previous, evaluatedOn, identifiedOnly = fal
   const cents = useAnimatedGoalCents(sentCents, scope, evaluatedOn, !identifiedOnly, initial);
   const percent = cents / plan.goalCents * 100;
   const label = formattedPercent(percent);
+  const tone = goalVisualState(plan, evaluatedOn);
   const compact = label.length > 9;
   return <div className={`contribution-ring${identifiedOnly ? " contribution-ring-identified" : ""}`}
-    data-contribution-ring={identifiedOnly ? undefined : true} data-contribution-identified={identifiedOnly ? true : undefined}>
+    data-goal-tone={tone} data-contribution-ring={identifiedOnly ? undefined : true} data-contribution-identified={identifiedOnly ? true : undefined}>
     <div className="contribution-ring-art" aria-hidden={!identifiedOnly ? true : undefined}>
       <svg viewBox="0 0 120 120" focusable="false" aria-hidden="true">
         <circle className="contribution-ring-outline" cx="60" cy="60" r="52" />
@@ -56,11 +60,12 @@ function UnconfirmedGoalRing() {
 function TransferGoalCard({ plan, previous, evaluatedOn, onOpen }: { plan: ContributionCard; previous?: RingValue; evaluatedOn: string; onOpen: () => void }) {
   const goal = plan.sourcePersonalGoal;
   const { sentCents, remainingCents, status } = goal;
-  const reached = status === "complete" && remainingCents === 0;
-  return <article className={`contribution-card${reached ? " reached" : ""}`} aria-labelledby={`contribution-${plan.kind}`}>
+  const tone = goalVisualState(plan, evaluatedOn);
+  const reached = tone === "reached";
+  return <article className={`contribution-card${reached ? " reached" : ""}`} aria-labelledby={`contribution-${plan.kind}`} data-goal-tone={tone}>
     <header>
       <div><h2 id={`contribution-${plan.kind}`}>{title(plan.kind)}</h2>{plan.beneficiary && <p>{plan.beneficiary}</p>}</div>
-      {reached && <span className="contribution-achieved"><Check size={16} aria-hidden="true" />Personal goal reached</span>}
+      {tone !== "neutral" && <span className="goal-tone-caption contribution-achieved">{reached && <span className="goal-reached-check" aria-hidden="true"><Check strokeWidth={3} /></span>}{goalStateLabel[tone]}</span>}
     </header>
     <div className="contribution-figure has-ring">
       <dl className="contribution-summary">
@@ -154,14 +159,16 @@ export default function ContributionsView({ worker, embedded = false }: { worker
   }, [worker.Endpoint, worker.ApiKey, attempt]);
   return <section className="view-stack contributions-view">
     {embedded ? <div className="compact-heading"><h2>Contributions</h2><button type="button" className="button secondary" aria-disabled={loading} onClick={() => { if (!loading) setAttempt(n => n + 1); }}>Refresh contributions</button></div> : <PageHeader title="Contributions"><button type="button" className="button secondary" aria-disabled={loading} onClick={() => { if (!loading) setAttempt(n => n + 1); }}>Refresh</button></PageHeader>}
-    <div role="status" className={loading || error ? "notice" : "sr-only"}>{loading ? "Loading contributions." : error || "Contributions loaded."}</div>
+    <div role="status" className={error ? "notice" : "sr-only"}>{loading ? "Loading contributions." : error || "Contributions loaded."}</div>
     {snapshot && <FinanceImportNotice gaps={[...new Set(snapshot.plans.flatMap(plan => contributionGaps(plan, snapshot)))]} />}
     <div className="contribution-cards">{(["rrsp", "resp"] as const).map(kind => {
       const plan = snapshot?.plans.find(p => p.kind === kind);
+      if (loading && !snapshot) return <article className="contribution-card" key={kind} aria-busy="true" aria-label={title(kind)}><h2>{title(kind)}</h2><CardSkeleton layout="details" /></article>;
       if (!plan || !snapshot) return <article className="contribution-card unavailable" key={kind} aria-label={title(kind)}><h2>{title(kind)}</h2>
-        <p>{loading ? "Loading." : error ? "Data unavailable" : "Private goal not configured"}</p><span>No amount assumed</span></article>;
+        <p>{error ? "Data unavailable" : "Private goal not configured"}</p><span>No amount assumed</span></article>;
       return <TransferGoalCard key={kind} plan={plan} previous={previous[kind]} evaluatedOn={snapshot.evaluatedOn} onOpen={() => setSelected(plan)} />;
     })}
+      {loading && !snapshot && <article className="contribution-card" aria-busy="true" aria-label="TFSA"><h2>TFSA</h2><CardSkeleton layout="lines" /></article>}
       {snapshot && <article className="contribution-card" aria-label="TFSA"><header><h2>TFSA</h2></header>
         {snapshot.tfsaTransfers ? <TransferAmount heading="TFSA" summary={snapshot.tfsaTransfers} onOpen={setSelected} /> :
           <p className="contribution-state">This PC has not supplied TFSA transfer history.</p>}</article>}
