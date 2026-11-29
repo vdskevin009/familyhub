@@ -47,6 +47,8 @@ Guard reads and async continuations when leaving/changing connection; select one
 
 ### Owner-classified personal goals (FH-FIN-034, FH-UX-005; candidate, #281)
 
+The Plaid candidate reports verified outgoing RRSP, RESP and TFSA amounts on the active register. It can report observed transfers by registered product for the local calendar year when personal or beneficiary attribution is unavailable. A known transfer contributes to one total only. Incomplete history keeps totals partial, empty observations unknown and remaining amounts unavailable. TFSA tracking has no configured target in this version. Status: local tests; native and web deployment require independent verification.
+
 Today and Finances, including Contributions and its detail, use the same read-only personal goal. Count a uniquely attributed posted outgoing debit once. Apply the private owner's two exact-description and two transfer-reference rules only on the verified sending institution and account and the associated personal plan. RRSP and RESP are the supported goal types. Preserve incomplete coverage, pending exclusions, ambiguous allocation and an unknown remaining amount. A missing policy, unverified account or incompatible PC service leaves the total unknown. Superseded for these personal-goal screens: the earlier receiving-evidence fallback and optional historical inference details from FH-UX-004 and FH-FIN-034. The separate register audit and source ingestion keep their existing contracts. [Sending-side evidence and acceptance](docs/CONTRIBUTION-PROGRESS.md#personal-goals-measured-by-transfers-sent)
 
 ## Today deadline-aware snooze — committee follow-up to #305

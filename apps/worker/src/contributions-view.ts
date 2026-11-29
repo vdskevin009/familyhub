@@ -7,6 +7,8 @@ import type { FinanceState } from './finance-model.js';
 import { contributionProgress, validateContributionPlan, type ContributionPlan } from './contribution-progress.js';
 import { ownerClassifiedGoalDebits, sourcePersonalGoal, type SentGoalPolicy } from './contribution-sent-goal.js';
 import { readOwnerTransferRules } from './contribution-owner-rules.js';
+import {readPlaidContributionRows} from './contribution-plaid-proof.js';
+import {plaidContributionGoals} from './contribution-plaid-goals.js';
 import { readContributionSourceEvidence, type ContributionSourceEvidence } from './contribution-source-coverage.js';
 import { reviewedGoalDebits, type ReviewedGoalDebits } from './contribution-inference.js';
 export type ContributionDisplayPlan = ContributionPlan & {
@@ -60,13 +62,34 @@ export function contributionsView(state:FinanceState,config:ContributionsConfig,
 }
 export async function readContributionsView(directory:string,state:FinanceState,now=new Date(), requestedGoals=false,ownerOnly=false){
  let content:string;
+ const activePlaid=state.data?.transactions.some(row=>row.id.startsWith("plaid:"))===true;
  try{content=await readFile(join(directory,'contributions','config.json'),'utf8')}
- catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return {schema:1,...(ownerOnly ? {goalProjection:"owner-classified-outgoing-v1"} : {}),evaluatedOn:dateOnly(now),daysPerMonth:30,plans:[],...(state.transactionGaps ? {transactionGaps:state.transactionGaps} : {})};throw error}
+ catch(error){
+   if((error as NodeJS.ErrnoException).code!=="ENOENT") throw error;
+   if(!activePlaid || !ownerOnly || !requestedGoals) return {schema:1,...(ownerOnly ? {goalProjection:"owner-classified-outgoing-v1"} : {}),evaluatedOn:dateOnly(now),daysPerMonth:30,plans:[],...(state.transactionGaps ? {transactionGaps:state.transactionGaps} : {})};
+   content=JSON.stringify({schema:1,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,daysPerMonth:30,plans:[]});
+ }
  const config=JSON.parse(content) as ContributionsConfig;
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:config.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
  if(requestedGoals && ownerOnly) {
    // An unreadable authority can never enable the older attribution policy.
    const ownerRules=await readOwnerTransferRules(directory).catch(()=>null);
+   // Presence is enough to withhold the old evidence path, never enough to
+   // count any row. A missing seal or incompatible bank facts yield unknown.
+   if(activePlaid) {
+     const facts=ownerRules ? await readPlaidContributionRows(directory,state,ownerRules,now).catch(()=>null) : null;
+     const result=plaidContributionGoals(state,config,today,ownerRules,facts);
+     const base=contributionsView(state,{...config,sourcePersonalGoals:[]},today,true,undefined,new Map(),true);
+     return {...base,tfsaTransfers:result.tfsaTransfers,unallocatedTransfers:result.unallocatedTransfers,
+       plans:base.plans.map((plan,i)=>{
+         const sent=result.plans.get(plan.id)!;
+         const display=config.plans[i];
+         return {...plan,sourcePersonalGoal:sent,status:sent.status,identifiedCents:sent.sentCents,
+           remainingCents:null,warnings:sent.warnings,unassigned:[],payments:sent.payments.map(p=>({...p,
+             kind:(display.weeklyTransactionIds??[]).includes(p.id)?"weekly":"one-off"})),
+           weeklyProjection:weeklyProjection(display,today,sent.payments)};
+       })};
+   }
    if (!ownerRules) return contributionsView(state,{...config,sourcePersonalGoals:[]},today,true,undefined,new Map(),true);
    const evidence=await readContributionSourceEvidence(directory,state,now,ownerRules);
    const reviewed=ownerClassifiedGoalDebits(state,config.plans,config.sourcePersonalGoals ?? [],ownerRules,evidence,today);
