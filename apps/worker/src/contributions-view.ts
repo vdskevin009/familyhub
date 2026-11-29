@@ -5,13 +5,16 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FinanceState } from './finance-model.js';
 import { contributionProgress, type ContributionPlan } from './contribution-progress.js';
+import { sourcePersonalGoal, type SentGoalPolicy } from './contribution-sent-goal.js';
+import { readContributionSourceEvidence, type ContributionSourceEvidence } from './contribution-source-coverage.js';
+import { reviewedGoalDebits, type ReviewedGoalDebits } from './contribution-inference.js';
 export type ContributionDisplayPlan = ContributionPlan & {
- id: string; kind: 'rrsp'|'resp'; title: string; beneficiaryName?: string;
+ id: string; kind: 'rrsp'|'resp'; title: string; beneficiaryName?: string; sourceOwnerId?: string; beneficiaryId?: string;
  attribution: 'confirmed'|'unconfirmed'; retrievedAt: string|null;
  weeklyTransactionIds?: string[];
  weeklySchedule?: { amountCents: number; weekday: number; assumption: string };
 };
-export type ContributionsConfig = {schema:1;timezone:string;daysPerMonth:number;plans:ContributionDisplayPlan[]};
+export type ContributionsConfig = {schema:1;timezone:string;daysPerMonth:number;plans:ContributionDisplayPlan[];sourcePersonalGoals?:SentGoalPolicy[]};
 function dateOnly(d:Date){return d.toISOString().slice(0,10)}
 function weeklyProjection(plan:ContributionDisplayPlan,today:string,included:{id:string;amountCents:number}[]) {
  if(!plan.weeklySchedule)return null;
@@ -24,26 +27,40 @@ function weeklyProjection(plan:ContributionDisplayPlan,today:string,included:{id
  const realized=included.filter(r=>(plan.weeklyTransactionIds??[]).includes(r.id));
  return {amountCents:w.amountCents,weekday:w.weekday,firstFutureDate:remainingOccurrences?firstFutureDate:null,through:plan.through,remainingOccurrences,futureCents:remainingOccurrences*w.amountCents,realizedCount:realized.length,realizedCents:realized.reduce((a,r)=>a+r.amountCents,0),assumption:w.assumption};
 }
-export function contributionsView(state:FinanceState,config:ContributionsConfig,today:string){
+export function contributionsView(state:FinanceState,config:ContributionsConfig,today:string, requestedGoals=false, goalEvidence?:ContributionSourceEvidence, reviewed:ReviewedGoalDebits=new Map()){
  if(config.schema!==1||!Number.isFinite(config.daysPerMonth)||config.daysPerMonth<=0||!Array.isArray(config.plans)||config.plans.length>20||new Set(config.plans.map(p=>p.id)).size!==config.plans.length)throw new Error('Invalid private contribution configuration.');
+ const configured=config.sourcePersonalGoals ?? [];
+ const validPolicies=Array.isArray(configured) && configured.length<=20 && configured.every(p=>p && typeof p.planId==='string');
+ if(requestedGoals && !validPolicies)throw new Error('Invalid private goal policy.');
+ const policies=validPolicies ? configured : [];
  const plans=config.plans.map(plan=>{
   if(!plan.id||!['rrsp','resp'].includes(plan.kind)||!['confirmed','unconfirmed'].includes(plan.attribution)||!plan.title.trim())throw new Error('Invalid private contribution configuration.');
-  const progress=contributionProgress(state,plan,today);
+  const policy=policies.find(p=>p.planId===plan.id);
+  const sent=!requestedGoals?null:(policy || reviewed.has(plan.id))?sourcePersonalGoal(state,plan,policy,policies,config.plans,today,reviewed,goalEvidence):
+    {basis:"verified-outgoing-transfers",status:"unavailable",payments:[],sentCents:null,
+        remainingCents:null,warnings:["source-account-unverified","beneficiary-unverified"]};
+  const progress=contributionProgress(state,plan,today,requestedGoals || !!policy);
   const payments=progress.included.map(r=>({...r,kind:(plan.weeklyTransactionIds??[]).includes(r.id)?'weekly':'one-off'})).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
   const unassigned=(plan.unassignedSourceObservations??[]).filter(r=>r.date>=plan.from&&r.date<=plan.through&&r.date<=today);
-  return {id:plan.id,kind:plan.kind,title:plan.title,...(plan.beneficiaryName?{beneficiaryName:plan.beneficiaryName}:{}),attribution:plan.attribution,beneficiaryConfirmed:plan.attribution==='confirmed',currency:plan.currency,personalGoalCents:plan.personalGoalCents,identifiedCents:progress.observedTransferCents,from:plan.from,deadline:plan.through,remainingCents:progress.remainingAgainstObservedCents,sourceFreshness:'unknown',sourceAsOf:null,retrievedAt:plan.retrievedAt,status:'partial',warnings:progress.warnings,payments,unassigned,weeklyProjection:weeklyProjection(plan,today,progress.included)};
+  return {id:plan.id,kind:plan.kind,title:plan.title,...(plan.beneficiaryName?{beneficiaryName:plan.beneficiaryName}:{}),attribution:plan.attribution,beneficiaryConfirmed:plan.attribution==='confirmed',currency:plan.currency,personalGoalCents:plan.personalGoalCents,identifiedCents:progress.observedTransferCents,deadline:plan.through,remainingCents:progress.remainingAgainstObservedCents,sourceFreshness:'unknown',sourceAsOf:null,retrievedAt:plan.retrievedAt,status:'partial',warnings:progress.warnings,payments,unassigned,weeklyProjection:weeklyProjection(plan,today,progress.included),...((sent || state.transactionGaps?.length) ? {from:plan.from} : {}),...(sent ? {sourcePersonalGoal:sent} : {})};
  });
  return {schema:1,evaluatedOn:today,daysPerMonth:config.daysPerMonth,plans,...(state.transactionGaps ? {transactionGaps:state.transactionGaps} : {})};
 }
-export async function readContributionsView(directory:string,state:FinanceState,now=new Date()){
+export async function readContributionsView(directory:string,state:FinanceState,now=new Date(), requestedGoals=false){
  let content:string;
  try{content=await readFile(join(directory,'contributions','config.json'),'utf8')}
  catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return {schema:1,evaluatedOn:dateOnly(now),daysPerMonth:30,plans:[],...(state.transactionGaps ? {transactionGaps:state.transactionGaps} : {})};throw error}
  const config=JSON.parse(content) as ContributionsConfig;
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:config.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
-  const view=contributionsView(state,config,today);
- try{
+ let view=contributionsView(state,config,today,requestedGoals);
+ try {
   const policy=await readInferencePolicy(directory);
+  if(requestedGoals && (policy || config.sourcePersonalGoals?.length)) {
+   const evidence=await readContributionSourceEvidence(directory,state,now);
+   const reviewed=policy ? reviewedGoalDebits(state,config,policy.policy,today,evidence.bindings,evidence.canonicalReviewedReferences) : undefined;
+   view=contributionsView(state,config,today,true,evidence,reviewed);
+   return policy ? inferenceView(view,state,config,evidence.source,policy,today,evidence.bindings) : view;
+  }
   if(!policy)return view;
   return inferenceView(view,state,config,await new FinanceSourceExpensesStore(directory).read(now),policy,today,(await readFinanceRegisterBindings(join(directory,'finances'),state)).bindings);
  }catch{return {...view,plans:view.plans.map(p=>({...p,inferredCents:null,inferredPayments:[],inferenceStatus:'source-unavailable'}))};}
