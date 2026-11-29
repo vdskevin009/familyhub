@@ -20,7 +20,10 @@ export type ContributionsSnapshot = {
   evaluatedOn: string;
   transactionGaps?: FinanceImportGap[];
   plans: ContributionCard[];
+  tfsaTransfers?: TransferSummary;
+  unallocatedTransfers?: (TransferSummary & { kind: ContributionCard["kind"] })[];
 };
+export type TransferSummary = { from: string; through: string; currency: "CAD"; sourcePersonalGoal: SourcePersonalGoal };
 
 const validDay = (value: unknown): value is string => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -31,7 +34,7 @@ const cents = (value: unknown): value is number => typeof value === "number" && 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 function invalid(): never { throw new Error("Contribution data was invalid. No amounts were used."); }
 
-function readSourceGoal(goal: unknown, from: string | undefined, through: string, target: number, assigned: Set<string>): SourcePersonalGoal {
+function readSourceGoal(goal: unknown, from: string | undefined, through: string, target: number | null, assigned: Set<string>): SourcePersonalGoal {
   // Preserve the plan even when the worker cannot attest its owner-classified projection.
   if (goal === undefined) return { basis: "verified-outgoing-transfers", status: "unavailable", sentCents: null,
     remainingCents: null, payments: [], warnings: ["sending-evidence-unavailable"] };
@@ -51,7 +54,7 @@ function readSourceGoal(goal: unknown, from: string | undefined, through: string
   if (!Number.isSafeInteger(total) || (goal.status === "unavailable" && payments.length)) return invalid();
   const complete = goal.status === "complete";
   const sentCents = payments.length || complete ? total : null;
-  const remainingCents = complete ? Math.max(0, target - total) : null;
+  const remainingCents = complete && target !== null ? Math.max(0, target - total) : null;
   if (goal.sentCents !== sentCents || goal.remainingCents !== remainingCents || (complete && goal.warnings.length)) return invalid();
   return { basis: goal.basis, status: goal.status, sentCents, remainingCents, payments, warnings: goal.warnings };
 }
@@ -84,7 +87,26 @@ export function validateContributions(raw: unknown): ContributionsSnapshot {
         evaluatedOn < p.deadline ? evaluatedOn : p.deadline, p.personalGoalCents, assigned),
       weeklyForecast: readWeeklyForecast(p.weeklyProjection, p.kind) };
   });
-  return { evaluatedOn, plans, transactionGaps: raw.transactionGaps };
+  const result: ContributionsSnapshot = { evaluatedOn, plans, transactionGaps: raw.transactionGaps };
+  function readSummary(value: unknown): TransferSummary {
+    const yearStart = evaluatedOn.slice(0, 4) + "-01-01";
+    if (!record(value) || value.currency !== "CAD" || value.from !== yearStart || value.through !== evaluatedOn) return invalid();
+    return { from: yearStart, through: evaluatedOn, currency: "CAD",
+      sourcePersonalGoal: readSourceGoal(value.sourcePersonalGoal, yearStart, evaluatedOn, null, assigned) };
+  }
+  if (ownerRules && raw.tfsaTransfers != null) result.tfsaTransfers = readSummary(raw.tfsaTransfers);
+  if (ownerRules && raw.unallocatedTransfers != null) {
+    if (!Array.isArray(raw.unallocatedTransfers) || raw.unallocatedTransfers.length > 2) return invalid();
+    const summaryKinds = new Set<string>();
+    result.unallocatedTransfers = raw.unallocatedTransfers.map((value: unknown) => {
+      if (!record(value) || (value.kind !== "rrsp" && value.kind !== "resp") || summaryKinds.has(value.kind)) return invalid();
+      summaryKinds.add(value.kind);
+      const summary = readSummary(value);
+      if (!summary.sourcePersonalGoal.payments.length) return invalid();
+      return { ...summary, kind: value.kind };
+    });
+  }
+  return result;
 }
 
 export function contributionGaps(plan: ContributionCard, snapshot: ContributionsSnapshot) {

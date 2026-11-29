@@ -91,3 +91,24 @@ test("partial percent and rounding around a goal never present unsupported miles
   assert.equal(formatContributionPercent(100), "100%");
   assert.equal(formatContributionPercent(100.003), "> 100%");
 });
+
+test("amount-only transfers respect the observed period, data completeness and unique identities across plans", () => {
+  const total = { ...complete, status: "partial", remainingCents: null, payments: [{...row, id:"fictional-tfsa"}], warnings:["coverage-incomplete"] };
+  const tfsa = {from:"2030-01-01",through:"2030-02-01",currency:"CAD",sourcePersonalGoal:total};
+  const other = { ...tfsa, kind:"resp", sourcePersonalGoal:{...total,payments:[{...row,id:"fictional-unassigned"}]} };
+  const payload = {...response([plan]), tfsaTransfers:tfsa, unallocatedTransfers:[other]};
+  const snapshot = validateContributions(payload);
+  assert.equal(snapshot.tfsaTransfers?.sourcePersonalGoal.sentCents,725);
+  assert.equal(snapshot.unallocatedTransfers?.[0].sourcePersonalGoal.sentCents,725);
+  assert.equal(snapshot.plans.length,1);
+  assert.equal(validateContributions({...payload,goalProjection:undefined}).tfsaTransfers,undefined);
+  assert.throws(()=>validateContributions({...payload,tfsaTransfers:{...tfsa,from:"2029-01-01"}}));
+  assert.throws(()=>validateContributions({...payload,unallocatedTransfers:[other,other]}));
+  for (const id of [row.id,"fictional-unassigned"]) {
+    assert.throws(()=>validateContributions({...payload,tfsaTransfers:{...tfsa,sourcePersonalGoal:{...total,payments:[{...row,id}]}}}));
+  }
+  const empty = { ...total, status:"partial", sentCents:null, payments:[] };
+  assert.equal(validateContributions({...payload,tfsaTransfers:{...tfsa,sourcePersonalGoal:empty}}).tfsaTransfers?.sourcePersonalGoal.sentCents,null);
+  assert.throws(()=>validateContributions({...payload,tfsaTransfers:{...tfsa,sourcePersonalGoal:{...empty,sentCents:0}}}));
+  assert.throws(()=>validateContributions({...payload,unallocatedTransfers:[{...other,sourcePersonalGoal:empty}]}));
+});
