@@ -22,6 +22,15 @@ const MortgageView = lazy(() => import("./views/MortgageView"));
 const loadFinancesView = () => import("./views/FinancesView");
 let loadedFinancesView: Awaited<ReturnType<typeof loadFinancesView>>["default"] | undefined;
 const LazyFinancesView = lazy(loadFinancesView);
+async function loadWeeklyTransitionTarget() {
+  let timeout = 0;
+  try {
+    await Promise.race([
+      loadFinancesView().then(module => { loadedFinancesView = module.default; }, () => {}),
+      new Promise<void>(resolve => { timeout = window.setTimeout(resolve, 175); }),
+    ]);
+  } finally { window.clearTimeout(timeout); }
+}
 function isToday(search: string) {
   const view = new URLSearchParams(search).get("view");
   return view === null || view === "today";
@@ -91,11 +100,7 @@ export default function App() {
   const scrollPositions = useRef(new Map<string, number>());
   const routeRef = useRef(routeKey); routeRef.current = routeKey;
   const FinancesView = loadedFinancesView ?? LazyFinancesView;
-  useEffect(() => {
-    if (view !== "today" || loadedFinancesView || !state.worker.Endpoint || !state.worker.ApiKey) return;
-    // Preload the drill-down bundle without reading finance data or blocking Today.
-    void loadFinancesView().then(module => { loadedFinancesView = module.default; }, () => {});
-  }, [view, state.worker.Endpoint, state.worker.ApiKey]);
+  const navigationEpoch = useRef(0);
   const startAtTop = useRef(false);
   const mainRef = useRef<HTMLElement>(null);
   const documentViews = [{ id: "invoices", label: "Invoices" }, { id: "desjardins", label: "Desjardins" }, { id: "blue-cross", label: "Blue Cross" }] as const;
@@ -135,6 +140,7 @@ export default function App() {
       // Purchase info owns a same-URL history entry; its Back closes the modal only.
       const purchase = document.querySelector<HTMLElement>(".grocery-purchases[data-purchase-dialog-url]");
       if (purchase?.dataset.purchaseDialogUrl === location.href && purchase.querySelector("dialog[open]")) return;
+      navigationEpoch.current++;
       scrollPositions.current.set(routeRef.current, window.scrollY);
       startAtTop.current = false;
       const oldSearch = routeRef.current;
@@ -180,18 +186,29 @@ export default function App() {
     if (url.origin !== location.origin || url.pathname !== location.pathname) return;
     scrollPositions.current.set(routeKey, window.scrollY);
     startAtTop.current = url.searchParams.has("tab") || url.searchParams.has("record");
+    const epoch = ++navigationEpoch.current;
     const enteringWeekly = isToday(routeKey) && url.search === weeklySpendingHref;
     if (!enteringWeekly && !isToday(url.search)) weeklyMotion.seed = null;
     const update = () => {
-      if (enteringWeekly && location.search === url.search) return;
+      if (epoch !== navigationEpoch.current || (enteringWeekly && location.search === url.search)) return;
       setAnimateMobileNav(animateNav);
       history.pushState({}, "", url);
       setView(viewFromQuery());
       setRouteKey(url.search);
+      requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
     };
-    if (enteringWeekly && loadedFinancesView) weeklyMorph(update);
-    else update();
-    requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
+    if (!enteringWeekly || !document.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      update();
+    } else if (loadedFinancesView) weeklyMorph(update);
+    else {
+      // Only a real Weekly open may prime the lazy chunk. A slow/erroring load
+      // falls through to the normal suspense/error boundary instead of blocking.
+      void loadWeeklyTransitionTarget().then(() => {
+        if (epoch !== navigationEpoch.current) return;
+        if (loadedFinancesView) weeklyMorph(update);
+        else update();
+      });
+    }
   };
   const navigate = (next: AppView, animateNav = false) => {
     const url = new URL(location.href);
