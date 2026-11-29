@@ -59,7 +59,7 @@ try {
                         if (complete) assert.ok((await card.innerText()).includes(money(plan.personalGoalCents - sent)));
                         if (mode === "mixed" || mode === "partial-at-goal") {
                             assert.match(await card.innerText(), /Partial transfer history/);
-                            assert.equal(await card.getByText(/A matching transfer is pending/).count(), kind === "rrsp" ? 1 : 0);
+                            assert.equal(await card.getByText(/A matching transfer is pending/).count(), 0, "Specific source limitations stay in the transfer details");
                         }
                         if (!complete) assert.doesNotMatch(await card.innerText(), /goal reached|goal exceeded/i);
                         if (sent === null) assert.doesNotMatch(await card.innerText(), /\$0\.00|\b0%/);
@@ -67,6 +67,10 @@ try {
                         await button.focus(); await page.keyboard.press("Enter");
                         const sheet = page.getByRole("dialog", {name: "Transfers sent", exact: true});
                         await sheet.waitFor();
+                        if (mode === "mixed" || mode === "partial-at-goal") {
+                            const limitations = sheet.getByRole("list").filter({hasText: /A matching transfer is pending/});
+                            assert.equal(await limitations.count(), kind === "rrsp" ? 1 : 0);
+                        }
                         assert.doesNotMatch(await sheet.textContent(), /receipt by the plan|receiving account|bank receipt|other contribution records|inferred allocation/i);
                         const rows = sheet.locator(".contribution-payments li");
                         const expected = !sent ? [] : kind === "rrsp"
