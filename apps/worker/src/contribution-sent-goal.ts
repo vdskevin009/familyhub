@@ -4,6 +4,7 @@ import type { ContributionDisplayPlan } from "./contributions-view.js";
 import { contributionTransferReference, type ReviewedGoalDebits } from "./contribution-inference.js";
 import type { FinanceState, FinanceTransaction } from "./finance-model.js";
 import { sourceGoalCoverage, sourceReversals, describesReversal, contradictedSourceTransactions, type ContributionSourceEvidence } from "./contribution-source-coverage.js";
+import { ownerRuleDestination, type OwnerTransferRules } from "./contribution-owner-rules.js";
 
 
 export type SentGoalPolicy = {
@@ -13,7 +14,7 @@ export type SentGoalPolicy = {
     references: { accountId: string; reference: string; evidenceSha256: string }[];
 };
 type Warning = "source-unavailable" | "beneficiary-unverified" | "source-account-unverified" |
-    "coverage-incomplete" | "attribution-incomplete" | "transfer-status-unverified" | "duplicate-ambiguous";
+    "coverage-incomplete" | "attribution-incomplete" | "transfer-status-unverified" | "duplicate-ambiguous" | "pending-excluded";
 const sha = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
 const id = (v: unknown): v is string => typeof v === "string" && !!v.trim() && v.length <= 512;
 const unique = (ids:string[]) => ids.length === new Set(ids).size;
@@ -45,6 +46,53 @@ function belongsToPlan(p: SentGoalPolicy, plan: ContributionDisplayPlan) {
         && (plan.kind !== "rrsp" || p.ownerId === p.beneficiaryId);
 }
 
+/** An owner-confirmed product classification identifies the destination kind.
+ * Bind it separately to the sending institution, account and reviewed personal plan. */
+export function ownerClassifiedGoalDebits(state: FinanceState, plans: ContributionDisplayPlan[], policies: SentGoalPolicy[],
+    rules: OwnerTransferRules, evidence: ContributionSourceEvidence, today: string): ReviewedGoalDebits {
+    const goals: ReviewedGoalDebits = new Map();
+    const original = evidence.ownerEvidence;
+    const ledger = state.data;
+    const linked = new Set(Object.values(evidence.bindings.transactions));
+    const canonicalKind = (row: FinanceTransaction) => {
+        const saved = ownerRuleDestination(rules,row.description);
+        const reference = contributionTransferReference(row.description.trim().replace(/\s+/g," ").toUpperCase());
+        const native = original?.originals.get(row.id);
+        if (!linked.has(row.id)) return native || evidence.unavailableArchiveCount ? "ambiguous" : saved;
+        if (!native || native.sourceKey !== original?.accounts.get(row.accountId) || (reference!==null && reference!==native.reference) ||
+            native.kind === null && saved !== null || (saved !== null && native.kind !== saved)) return "ambiguous";
+        return native.kind;
+    };
+    for (const plan of plans) {
+        const sources = new Map<string,string>(), ids = new Set<string>();
+        const elsewhere = new Set<string>(), uncertain = new Set<string>();
+        const scope = {sources,ids,ownerRules:{elsewhere,uncertain,pending:false}};
+        goals.set(plan.id,scope);
+        if (!original || !ledger || (plan.kind === "resp" && !plan.beneficiaryName?.trim())) continue;
+        for (const accountId of plan.debitAccounts) {
+            const key = original.accounts.get(accountId);
+            const account = ledger.accounts.find(a=>a.id===accountId && a.currency===plan.currency);
+            if (!key || !account || plans.some(other=>other.id!==plan.id && other.kind===plan.kind &&
+                other.debitAccounts.includes(accountId) && other.from<=plan.through && plan.from<=other.through)) continue;
+            const explicitScope = policies.some(p => p.planId===plan.id && validPolicy(p) && belongsToPlan(p,plan) &&
+                p.sources.some(s=>s.accountId===accountId && s.identityFingerprint===account.identity && accountScope(s)===key));
+            if (explicitScope) sources.set(accountId,key);
+        }
+        for (const row of ledger.transactions) {
+            if (!sources.has(row.accountId) || row.currency!==plan.currency || row.date<plan.from ||
+                row.date>plan.through || row.date>today || row.outflowCents<=0) continue;
+            const kind=canonicalKind(row);
+            if (kind===plan.kind) ids.add(row.id);
+            else if (kind==="ambiguous") uncertain.add(row.id);
+            else if (kind) elsewhere.add(row.id);
+        }
+        const keys = new Set(sources.values());
+        scope.ownerRules.pending = original.pending.some(r=>keys.has(r.sourceKey) && r.currency===plan.currency &&
+            r.date>=plan.from && r.date<=plan.through && r.date<=today && (r.kind===plan.kind || r.kind==="ambiguous"));
+    }
+    return goals;
+}
+
 /** Only the originating debit can enter this personal goal. Its private source policy is independent
  * of the bank destination account, legacy inference, tax eligibility and receipt of the funds. */
 export function sourcePersonalGoal(state: FinanceState, plan: ContributionDisplayPlan, p: SentGoalPolicy | undefined,
@@ -61,6 +109,10 @@ export function sourcePersonalGoal(state: FinanceState, plan: ContributionDispla
             payments, warnings: [...warnings].sort() };
     };
     const reviewed = reviewedGoals.get(plan.id);
+    const restricted = reviewed?.ownerRules;
+    if (restricted && !reviewed.sources.size) {
+        warnings.add("source-account-unverified"); warnings.add("beneficiary-unverified"); return result("unavailable");
+    }
     if (!p && !reviewed) {
         warnings.add("source-account-unverified"); warnings.add("beneficiary-unverified");
         return result("unavailable");
@@ -73,6 +125,7 @@ export function sourcePersonalGoal(state: FinanceState, plan: ContributionDispla
     const accounts = new Set(reviewed?.sources.keys());
     const otherPolicies = policies.filter(other => other !== p && validPolicy(other));
     for (const source of p?.sources ?? []) {
+        if (restricted && !reviewed.sources.has(source.accountId)) continue;
         const saved = data.accounts.find(a => a.id === source.accountId);
         const ownerConflict = otherPolicies.some(other => other.ownerId !== p!.ownerId &&
             other.sources.some(s => s.accountId === source.accountId && s.identityFingerprint === source.identityFingerprint));
@@ -94,6 +147,7 @@ export function sourcePersonalGoal(state: FinanceState, plan: ContributionDispla
         .filter(s => accounts.has(s.accountId));
     if (!sourceGoalCoverage(state, scopedSources, plan.from, end, evidence)) warnings.add("coverage-incomplete");
     if ((plan.unassignedSourceObservations ?? []).some(r => r.date >= plan.from && r.date <= end)) warnings.add("attribution-incomplete");
+    if (restricted?.pending) warnings.add("pending-excluded");
     const attestations = new Map((p?.transfers ?? []).map(t => [t.id, t]));
     // Pre-index reviewed identities. Scanning every plan's full list for every bank row is quadratic.
     const otherAllocations = otherPolicies.flatMap(other => {
@@ -119,7 +173,7 @@ export function sourcePersonalGoal(state: FinanceState, plan: ContributionDispla
         }
     }
     const legacy = new Set(p && plan.attribution === "confirmed" ? plan.verifiedTransferTransactionIds ?? [] : []);
-    const expected = new Set([...legacy,...(p?.transfers ?? []).filter(t=>t.outcome==="sent").map(t=>t.id)]);
+    const expected = restricted ? new Set<string>() : new Set([...legacy,...(p?.transfers ?? []).filter(t=>t.outcome==="sent").map(t=>t.id)]);
     for (const key of expected) {
         const t=byId.get(key);
         if (!t) { warnings.add("coverage-incomplete"); continue; }
@@ -138,17 +192,23 @@ export function sourcePersonalGoal(state: FinanceState, plan: ContributionDispla
             && policy.references.some(r => r.accountId === row.accountId && r.reference === original.reference);
     }
     for (const t of data.transactions) {
-        if (!accounts.has(t.accountId) || t.date < plan.from || t.date > end || t.outflowCents <= 0 || t.status !== "posted") continue;
+        if (!accounts.has(t.accountId) || t.date < plan.from || t.date > end || t.outflowCents <= 0) continue;
         const attest = attestations.get(t.id), ref = contributionTransferReference(t.description);
+        if (t.status !== "posted") {
+            if (t.status==="pending" && t.currency===plan.currency && (reviewed?.ids.has(t.id) ||
+                !restricted && (attest?.outcome==="sent" || (p && references(p,t,ref))))) warnings.add("pending-excluded");
+            continue;
+        }
         if (attest?.outcome === "reversed" || attest?.outcome === "cancelled") continue;
         if (attest?.outcome === "unassigned") { warnings.add("attribution-incomplete"); continue; }
         const others=otherAllocations.filter(other=>other.accounts.has(t.accountId) && other.target.from<=t.date && other.target.through>=t.date);
         const reviewedElsewhere = plans.some(other => other.id!==plan.id && other.from<=t.date && other.through>=t.date &&
             reviewedGoals.get(other.id)?.ids.has(t.id));
-        if (!attest && !legacy.has(t.id) && !reviewed?.ids.has(t.id) && !(p && references(p, t, ref))) {
+        if (restricted?.elsewhere.has(t.id)) continue;
+        if (restricted ? !reviewed.ids.has(t.id) : !attest && !legacy.has(t.id) && !reviewed?.ids.has(t.id) && !(p && references(p, t, ref))) {
             const resolvedElsewhere = reviewedElsewhere || others.some(other => other.ids.has(t.id) ?
                 other.ids.get(t.id)!=="unassigned" : references(other.policy,t,ref));
-            if (!resolvedElsewhere && (plan.unassignedTransferDescriptions?.includes(t.description)
+            if (!resolvedElsewhere && (restricted?.uncertain.has(t.id) || plan.unassignedTransferDescriptions?.includes(t.description)
                 || plan.exactTransferDescriptions.includes(t.description) || plan.verifiedTransferTransactionIds?.includes(t.id)
                 || ["transfer","investment"].includes(state.decisions[t.id]?.nature)
                 || ref || /\b(?:transfer|virement)\b/i.test(t.description))) warnings.add("attribution-incomplete");

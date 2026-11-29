@@ -46,7 +46,8 @@ function reviewedRules(state:FinanceState,config:ContributionsConfig,policy:unkn
  return p;
 }
 
-export type ReviewedGoalDebits = Map<string,{ sources:Map<string,string>; ids:Set<string> }>;
+export type ReviewedGoalDebits = Map<string,{ sources:Map<string,string>; ids:Set<string>;
+ ownerRules?:{elsewhere:Set<string>; uncertain:Set<string>; pending:boolean} }>;
 export type CanonicalReviewedReferences = Readonly<Record<string,{sourceAccountKey:string; reference:string|null}>>;
 /** Read only the canonical ledger for the sent total. The raw projection keeps its own overlap guard. */
 export function reviewedGoalDebits(state:FinanceState,config:ContributionsConfig,policy:unknown,today:string,bindings:Bindings,

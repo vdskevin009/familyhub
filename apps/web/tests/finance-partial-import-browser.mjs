@@ -5,9 +5,9 @@ import { extname, join, resolve, sep } from "node:path";
 import { chromium } from "playwright";
 import { financeFixture } from "../../../tests/finance-fixture.mjs";
 import { parseFinancePreparation } from "../../worker/dist/finance-import.js";
-import { contributionRingFixture } from "./contribution-ring-fixtures.mjs";
+import { contributionRingFixture, sentGoalFixture } from "./contribution-ring-fixtures.mjs";
 
-const site = "http://localhost:41378", worker = "https://fixture.invalid", root = resolve("apps/web/dist");
+const site = "http://localhost:41378", worker = "https://fixture.invalid", root = resolve(process.env.FAMILYHUB_BROWSER_DIST || "apps/web/dist");
 const output = resolve("output/playwright/finance-partial-import");
 await mkdir(output, { recursive: true });
 const transactionGap = {
@@ -21,6 +21,8 @@ ledger.transactionRefreshes = [{ retrievedAt: "2026-11-25T18:00:00Z", run: trans
 ledger.data.transactions.push({ ...ledger.data.transactions.find(row => row.id === "groceries"),
     id: "new-synthetic-expense", fingerprint: "new-synthetic-expense", date: "2026-11-03", outflowCents: 724 });
 const contributions = contributionRingFixture("verified-zero");
+const completeRrsp = contributions.plans[0].sourcePersonalGoal;
+contributions.plans[0].sourcePersonalGoal = sentGoalFixture("rrsp", contributions.plans[0].personalGoalCents, null, "partial");
 contributions.transactionGaps = [goalGap];
 contributions.plans[0].from = "2029-12-01";
 contributions.plans[1].from = "2030-01-04";
@@ -59,7 +61,7 @@ try {
     await page.goto(site + "/familyhub/?view=contributions");
     await notice.waitFor();
     const rrsp = page.getByRole("article", { name: "RRSP" }), resp = page.getByRole("article", { name: "RESP" });
-    assert.equal(await rrsp.locator(".contribution-identified dd").innerText(), "Unconfirmed");
+    assert.equal(await rrsp.locator(".contribution-identified dd").innerText(), "Not established");
     assert.equal(await rrsp.getByRole("progressbar").count(), 0);
     assert.equal(await resp.getByRole("progressbar").count(), 1, "A nonoverlapping plan retains its confirmed coverage.");
     assert.equal(await details.getAttribute("aria-expanded"), "false");
@@ -73,8 +75,9 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
     await page.screenshot({ path: join(output, "mobile-contributions.png") });
     await details.click();
-    await rrsp.getByRole("button", { name: "View RRSP contributions" }).click();
-    await page.getByRole("dialog").getByText(/The amount remaining cannot be confirmed/).waitFor();
+    await rrsp.getByRole("button", { name: "View transfers sent" }).click();
+    const remaining = page.getByRole("dialog").locator("dl div").filter({ has: page.getByText("Remaining to send", { exact: true }) });
+    assert.equal(await remaining.locator("dd").innerText(), "Not established");
     await page.keyboard.press("Escape");
     await page.goto(site + "/familyhub/?view=finances&tab=expenses");
     await page.getByText(/Net spending \(partial\)/).waitFor();
@@ -110,6 +113,7 @@ try {
     await notice.waitFor();
     // The UI can clear the warning only when refreshed state from the worker clears it.
     contributions.transactionGaps = [];
+    contributions.plans[0].sourcePersonalGoal = completeRrsp;
     await page.getByRole("button", { name: "Refresh contributions", exact: true }).click();
     await rrsp.getByRole("progressbar").waitFor();
     assert.equal(await notice.count(), 0);

@@ -78,10 +78,11 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
     : weekTiming === "same-day" ? `A 7-day snooze returns on the deadline, ${dateLabel(due)}. The cutoff time is unknown.` : null;
   const sourceErrors = feed.sources.filter(source => source.status === "error");
   const partialSources = feed.sources.filter(source => source.coverage?.complete === false);
+  const goalHistoryIncomplete = feed.contributions?.plans.some(plan => plan.sourcePersonalGoal.status !== "complete");
   const claimsPartial = partialSources.some(source => source.id === "claims");
   const lastRefresh = useRef(false);
   const [refreshResult, setRefreshResult] = useState("");
-  const needsReview = sourceErrors.length > 0 || partialSources.length > 0 || feed.contributionsStatus === "error" || Boolean(feed.actionError);
+  const needsReview = sourceErrors.length > 0 || partialSources.length > 0 || goalHistoryIncomplete || feed.contributionsStatus === "error" || Boolean(feed.actionError);
   useEffect(() => {
     if (lastRefresh.current && !feed.refreshing) {
       setRefreshResult(needsReview ? "Refresh finished. Some sources need review." : "Saved sources refreshed.");
@@ -210,7 +211,7 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
       <div className="today-source-list">{feed.sources.map(source => <article key={source.id}><div><h3>{source.label}</h3><span className={`opportunity-status${source.status === "error" || source.coverage?.complete === false ? " caution" : ""}`}>{source.status === "ready" ? source.coverage?.complete === false ? "Partial read" : "Reachable" : source.status === "loading" ? "Reading…" : source.status === "unpaired" ? "Not connected" : "Needs review"}</span></div><dl className="today-facts"><div><dt>Last read</dt><dd>{dateLabel(source.checkedAt, true)}</dd></div><div><dt>Source date</dt><dd>{dateLabel(source.sourceDate)}</dd></div></dl>{source.coverage?.complete === false && <p>{source.coverage.heldMessages ? `${source.coverage.heldMessages} held message${source.coverage.heldMessages === 1 ? "" : "s"}. ` : ""}Known claims are still visible. The total potentially recoverable is unknown.</p>}{source.error && <details><summary>Issue details</summary><p>{source.error}</p></details>}</article>)}</div>
       <div className="today-source-list"><article>
         <div><h3>Contribution goals</h3><span className="opportunity-status">
-          {feed.contributionsRefreshing ? "Reading" : ({ loading: "Reading", ready: "Read complete", error: "Needs review", unpaired: "Not connected" } as const)[feed.contributionsStatus]}
+            {feed.contributionsRefreshing ? "Reading" : ({ loading: "Reading", ready: goalHistoryIncomplete ? "Transfer history incomplete" : "Read complete", error: "Needs review", unpaired: "Not connected" } as const)[feed.contributionsStatus]}
         </span></div>
         {feed.contributions && <dl className="today-facts"><div><dt>Last evaluation</dt><dd>{dateLabel(feed.contributions.evaluatedOn)}</dd></div></dl>}
         {feed.contributionsStatus === "error" && <p>{feed.contributions ? "Showing the last contribution read." : "The contribution source could not be read."}</p>}

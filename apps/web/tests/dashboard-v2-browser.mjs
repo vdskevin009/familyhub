@@ -10,13 +10,14 @@ import { emptyPlan } from "../../worker/dist/grocery-planning.js";
 import { emptyMortgage } from "../../worker/dist/mortgage-model.js";
 import { parseFinancePreparation } from "../../worker/dist/finance-import.js";
 import { financeFixture } from "../../../tests/finance-fixture.mjs";
-import { contributionRingFixture } from "./contribution-ring-fixtures.mjs";
+import { contributionRingFixture, sentGoalFixture } from "./contribution-ring-fixtures.mjs";
 
 const root = resolve(process.env.FAMILYHUB_BROWSER_DIST || "apps/web/dist");
 const output = resolve(process.env.FAMILYHUB_DASHBOARD_EVIDENCE || "output/playwright/dashboard-v2");
 const sourceDay = "2026-11-28";
 const now = new Date(sourceDay + "T18:00:00Z");
 const worker = "https://dashboard-fixture.invalid";
+const goalsUrl = worker + "/contributions/progress?sourceGoals=1&ownerRules=1";
 const weeklyReads = ["/finances", "/finance/source-expenses", "/finances/register-bindings"];
 const otherWorker = "https://dashboard-second-fixture.invalid";
 const staticTypes = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -44,20 +45,26 @@ function goalsResponse(mode) {
     plan.retrievedAt = now.toISOString();
     plan.deadline = "2026-12-31";
     plan.personalGoalCents = rrsp ? 600000 : 250000;
-    plan.identifiedCents = mode === "previous" ? (rrsp ? 300000 : 80000) : (rrsp ? 360000 : 100000);
-    if (mode === "zero" || mode === "gap") plan.identifiedCents = 0;
-    if (mode === "gap") plan.from = rrsp ? "2026-11-01" : "2026-11-09";
-    plan.payments = plan.identifiedCents ? [{ id: "fixture-" + plan.kind, amountCents: plan.identifiedCents, kind: "one-off", date: sourceDay }] : [];
+    // A different legacy figure makes any accidental fallback to that amount visible.
+    plan.identifiedCents = 12345;
+    plan.from = mode === "gap" && !rrsp ? "2026-11-09" : "2026-11-01";
+    plan.payments = [{ id: "legacy-" + plan.kind, amountCents: plan.identifiedCents, kind: "one-off", date: sourceDay }];
     plan.inferredPayments = [];
     plan.inferredCents = 0;
     plan.weeklyProjection = null;
     plan.unassigned = [];
-    if (mode === "partial") {
-      plan.status = "partial";
-      plan.warnings = ["coverage-incomplete"];
-      if (!rrsp) plan.beneficiaryConfirmed = false;
+    if (mode === "legacy") {
+      delete plan.sourcePersonalGoal;
+      continue;
     }
+    const previous = rrsp ? 300000 : 80000, updated = rrsp ? 360000 : 100000;
+    const sourceGoal = (cents, status) => sentGoalFixture(plan.kind, plan.personalGoalCents, cents, status, sourceDay);
+    if (mode === "gap" && rrsp) plan.sourcePersonalGoal = sourceGoal(null, "partial");
+    else if (mode === "partial") plan.sourcePersonalGoal = rrsp ? sourceGoal(updated, "partial") : sourceGoal(null, "unavailable");
+    else if (mode === "zero" || mode === "gap") plan.sourcePersonalGoal = sourceGoal(0, "complete");
+    else plan.sourcePersonalGoal = sourceGoal(mode === "previous" ? previous : updated, "complete");
   }
+  if (mode === "legacy" || mode === "old-sent") delete snapshot.goalProjection;
   return snapshot;
 }
 
@@ -135,7 +142,8 @@ async function checkGoalSheet(page, kind) {
   await sheet.waitFor().catch(async error => { throw new Error(error.message + "\nOpen dialogs: " + JSON.stringify(await page.locator("dialog[open] h2").allTextContents()) + "\nRoute: " + page.url()); });
   assert.ok(await sheet.evaluate(el => el.contains(document.activeElement)));
   await sheet.getByRole("button", { name: "Open all contributions" }).waitFor();
-  assert.match(await sheet.innerText(), /Source date/);
+  await sheet.getByText("Evaluated on", { exact: true }).waitFor();
+  await sheet.getByText("Transfers sent", { exact: true }).waitFor();
   await page.keyboard.press("Escape"); await sheet.waitFor({ state: "hidden" });
   assert.ok(await opener.evaluate(el => el === document.activeElement));
 }
@@ -232,7 +240,7 @@ async function collectDashboard(page, mode, width, height, motion) {
   });
   const previousReads = mode.goalReads;
   mode.name = "updated";
-  const received = page.waitForRequest(r => r.url() === worker + "/contributions/progress" && r.method() === "GET");
+  const received = page.waitForRequest(r => r.url() === goalsUrl && r.method() === "GET");
   let release;
   mode.pending = new Promise(resolve => { release = resolve; });
   await refresh.focus(); await page.keyboard.press("Enter"); await received;
@@ -303,7 +311,7 @@ async function collectDashboard(page, mode, width, height, motion) {
   });
 
   mode.name = "error";
-  const failedReading = page.waitForResponse(r => r.url() === worker + "/contributions/progress" && r.status() === 503);
+  const failedReading = page.waitForResponse(r => r.url() === goalsUrl && r.status() === 503);
   await refresh.click(); await failedReading;
   await page.getByText(/Could not refresh.+last contribution read/).waitFor();
   assert.ok(await goal.isVisible(), "Retain the last goal after a failed refresh");
@@ -317,6 +325,17 @@ async function collectDashboard(page, mode, width, height, motion) {
   mode.name = "partial"; await refresh.click();
   await page.waitForFunction(() => document.querySelector('[data-goal-kind="rrsp"]')?.dataset.goalState === "identified");
   assert.equal(await resp.getAttribute("data-goal-state"), "unknown");
+  assert.equal(await goal.locator("[data-goal-amount]").innerText(), "$3,600");
+  assert.equal(await goal.locator("[data-goal-percent]").count(), 0);
+  mode.name = "old-sent";
+  const oldResponse = page.waitForResponse(r => r.url() === goalsUrl && r.status() === 200);
+  await refresh.click(); await oldResponse;
+  await page.waitForFunction(() => document.querySelector('[data-goal-kind="rrsp"]')?.dataset.goalState === "unknown");
+  assert.equal(await goal.locator("[data-goal-percent], [data-goal-amount]").count(), 0);
+  mode.name = "legacy"; await refresh.click();
+  await page.waitForFunction(() => document.querySelector('[data-goal-kind="rrsp"]')?.dataset.goalState === "unknown");
+  assert.equal(await goal.locator("[data-goal-percent], [data-goal-amount]").count(), 0);
+  assert.equal(await resp.locator("[data-goal-percent], [data-goal-amount]").count(), 0);
   await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "Finances", exact: true }).click();
   const jump = page.getByRole("link", { name: "Weekly spending", exact: true });
   await jump.waitFor(); await jump.click(); await select.waitFor();
@@ -355,7 +374,11 @@ try {
         }
         if (weeklyReads.includes(url.pathname) && mode.weeklyPending) await mode.weeklyPending;
         if (weeklyReads.includes(url.pathname) && mode.weeklyFail) return route.fulfill({ status: 503, headers, json: { error: "Fictional weekly source unavailable" } });
-        if (url.pathname === "/contributions/progress") mode.goalReads++;
+        if (url.pathname === "/contributions/progress") {
+          assert.equal(url.searchParams.get("sourceGoals"), "1", "Goal screens request the source-side projection");
+          assert.equal(url.searchParams.get("ownerRules"), "1", "Goal screens require owner-classified destinations");
+          mode.goalReads++;
+        }
         if (url.pathname === "/contributions/progress" && mode.pending) await mode.pending;
         if (url.pathname === "/contributions/progress" && mode.name === "error") return route.fulfill({ status: 503, headers, json: { error: "Fictional unavailable source" } });
         const body = url.pathname === "/contributions/progress" ? goalsResponse(mode.name) : responses[url.pathname];

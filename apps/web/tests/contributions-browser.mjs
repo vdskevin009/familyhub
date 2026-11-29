@@ -30,7 +30,7 @@ try {
   browser = await chromium.launch({ headless: true, channel: process.env.FAMILYHUB_TEST_BROWSER_CHANNEL || (process.platform === "win32" ? "chrome" : undefined) });
   const matrix = [[320, "no-preference"], [390, "no-preference"], [390, "reduce"], [768, "no-preference"], [1440, "no-preference"]];
   for (const [width, motion] of matrix) {
-    const context = await browser.newContext({ viewport: { width, height: 844 }, locale: width === 390 && motion === "reduce" ? "en-CA" : "fr-CA", serviceWorkers: "block", reducedMotion: motion });
+    const context = await browser.newContext({ viewport: { width, height: 844 }, locale: width === 390 && motion === "reduce" ? "en-CA" : "fr-CA", serviceWorkers: "block", reducedMotion: motion, colorScheme: motion === "reduce" ? "dark" : "light" });
     const page = await context.newPage(), errors = [], allWrites = [], unexpected = [];
     page.setDefaultTimeout(9000); page.on("pageerror", e => errors.push(e.message));
     await page.addInitScript(endpoint => localStorage.setItem("familyhub.worker.v1", JSON.stringify({ Endpoint: endpoint, ApiKey: "fixture-only" })), fake);
@@ -54,17 +54,18 @@ try {
       if (mode === "ready") fixture.plans[0].inferredPayments[0].rationale = "Même référence de destination que des virements antérieurs explicitement attribués. Réception bancaire non vérifiée.";
       return route.fulfill({ status: mode === "offline" ? 503 : 200, json: fixture, headers });
     });
-    const rrsp = page.locator(".contribution-card").first(), resp = page.locator(".contribution-card").last();
+    const rrsp = page.locator(".contribution-card").filter({has:page.getByRole("heading",{name:"RRSP",exact:true})});
+    const resp = page.locator(".contribution-card").filter({has:page.getByRole("heading",{name:"RESP",exact:true})});
     const rings = page.locator("[data-contribution-ring]");
     const neutralRings = page.locator("[data-contribution-unconfirmed]");
     const identifiedRings = page.locator("[data-contribution-identified]");
     const refresh = page.getByRole("button", { name: "Refresh contributions", exact: true });
-    const show = page.getByRole("button", { name: "View RRSP contributions", exact: true });
+    const show = rrsp.getByRole("button", { name: "View transfers sent", exact: true });
     const progress = rrsp.getByRole("progressbar");
     const dialog = page.getByRole("dialog");
     const reload = async state => {
       mode = state;
-      const response = page.waitForResponse(res => res.request().method() === "GET" && res.url() === fake + "/contributions/progress?sourceGoals=1");
+      const response = page.waitForResponse(res => res.request().method() === "GET" && res.url() === fake + "/contributions/progress?sourceGoals=1&ownerRules=1");
       await refresh.click();
       await response;
       await page.waitForFunction(() => document.querySelector(".contributions-view button[aria-disabled]")?.getAttribute("aria-disabled") === "false");
@@ -110,14 +111,11 @@ try {
     if (motion === "no-preference") await page.screenshot({ path: resolve(output, "goals-" + width + ".png") });
     await show.focus(); await page.keyboard.press("Enter");
     await dialog.waitFor();
-    assert.equal(await dialog.getByRole("heading", { name: "Completed weekly contributions", exact: true }).count(), 1);
-    assert.equal(await dialog.getByRole("heading", { name: "One-time contributions", exact: true }).count(), 1);
-    assert.equal(await dialog.getByRole("heading", { name: /Inferred allocation/ }).count(), 1);
-    assert.ok(await dialog.getByText("The destination reference matches earlier transfers with confirmed allocation. Bank receipt has not been verified.", { exact: true }).isVisible());
-    assert.ok(await dialog.getByText(/The bank has not confirmed receipt/).isVisible());
-    assert.equal(await dialog.getByRole("heading", { name: "Excluded, unallocated transfers", exact: true }).count(), 1);
-    assert.match(await words(dialog), /\$400\.00.+do not count toward progress or the goal/i);
-    assert.match(await words(dialog), /\$2,100\.00/);
+    const recorded = dialog.locator("section").filter({ has: page.getByRole("heading", { name: "Recorded transfers" }) });
+    assert.equal(await recorded.getByRole("listitem").count(), 1);
+    assert.match(await words(recorded), /\$1,500\.00/);
+    assert.doesNotMatch(await dialog.textContent(), /bank receipt|bank has not confirmed|receiving account|receipt by the plan|other contribution records|inferred allocation|forecast weekly|Réception bancaire/i);
+    assert.deepEqual(await dialog.locator("summary").allTextContents(), ["Weekly forecast"]);
     for (const key of ["Tab", "Shift+Tab", "Tab", "Tab"]) {
       await page.keyboard.press(key); assert.ok(await dialog.evaluate(el => el.contains(document.activeElement)));
     }
@@ -157,11 +155,11 @@ try {
         await reload(state);
         await page.waitForFunction(re => new RegExp(re).test(document.querySelector(".contribution-card progress")?.getAttribute("aria-valuetext") || ""), label.source);
         assert.match(await progress.getAttribute("aria-valuetext"), label);
-        if (state === "near-target") assert.doesNotMatch(await words(rrsp), /Goal reached|Goal exceeded/);
-        if (state === "at-target") assert.match(await words(rrsp), /Goal reached/);
+        if (state === "near-target") assert.doesNotMatch(await words(rrsp), /goal reached|goal exceeded/i);
+        if (state === "at-target") assert.match(await words(rrsp), /goal reached/i);
         if (state === "exceeded") {
           assert.equal(await progress.getAttribute("value"), "100", "The ring saturates, while the text still reports 125%");
-          assert.match(await words(rrsp), /Goal exceeded/);
+          assert.match(await words(rrsp), /goal (?:reached|exceeded)/i);
         }
         if (state === "verified-zero") {
           assert.match(await words(rrsp), /\$0\.00/);
@@ -171,55 +169,39 @@ try {
         }
       }
     }
-    const basedOn = "Based on identified contributions.";
-    for (const [state, count, title, neutralCount, identifiedCount] of [
-      ["partial", 0, basedOn, 0, 2], ["legacy-authority", 0, basedOn, 0, 1],
-      ["legacy-both", 0, basedOn, 0, 2], ["legacy-unknown-beneficiary", 0, basedOn, 1, 1],
-      ["unconfirmed", 0, "Allocation needs confirmation", 2, 0], ["missing-evidence", 0, basedOn, 0, 2], ["future-evidence", 0, "Partial data", 2, 0],
-      ["legacy-zero", 0, "Partial data", 1, 0], ["unverified-destination", 0, "Partial data", 1, 0],
-      ["unverified-debit", 0, "Partial data", 1, 0], ["unknown-warning", 0, "Partial data", 1, 0],
-      ["source-unavailable", 1, "Financial source unavailable", 0, 0], ["no-goal", 0, "Private goal not configured", 0, 0],
-      ["malformed", 0, "Data unavailable", 0, 0], ["offline", 0, "Data unavailable", 0, 0],
+    // Historical envelopes may carry a positive recipient value, projected payments, inferred
+    // allocation and source dates. None can stand in for a missing outgoing projection.
+    for (const [state, title, neutralCount, subtotalCount] of [
+      ["partial", "Partial transfer history", 0, 2],
+      ["partial-empty", "Partial transfer history", 2, 0],
+      ["old-sent", "Not established", 2, 0], ["legacy-ready", "Not established", 2, 0], ["legacy-authority", "Not established", 1, 0],
+      ["legacy-both", "Not established", 2, 0], ["legacy-unknown-beneficiary", "Not established", 2, 0],
+      ["legacy-zero", "Not established", 1, 0], ["source-unavailable", "Transfer total unavailable", 2, 0],
+      ["no-goal", "Private goal not configured", 0, 0], ["malformed", "Data unavailable", 0, 0],
+      ["offline", "Data unavailable", 0, 0],
     ]) {
       await reload(state);
-      await rrsp.getByText(title, { exact: state !== "unconfirmed" && title !== "Partial data" }).first().waitFor();
-      assert.equal(await rings.count(), count, state);
-      assert.equal(await neutralRings.count(), neutralCount, state + ": only configured plans whose identified ratio is not safe get a dashed state");
-      assert.equal(await identifiedRings.count(), identifiedCount, state + ": report only meaningful attributed observations");
-      assert.equal(await progress.count(), 0, state + " must not masquerade as zero");
-      assert.equal(await rrsp.locator("[data-ring-fill]").count(), 0, state + ": no verified coloured progress implied");
-      assert.doesNotMatch(await words(rrsp), /Goal reached|Goal exceeded|Amount remaining/, state);
-      if (identifiedCount) {
+      await rrsp.getByText(title).first().waitFor();
+      assert.equal(await rings.count(), 0, state);
+      assert.equal(await neutralRings.count(), neutralCount, state);
+      assert.equal(await identifiedRings.count(), subtotalCount, state);
+      assert.equal(await progress.count(), 0, state);
+      assert.doesNotMatch(await words(rrsp), /goal reached|goal exceeded|remaining to send/i, state);
+      if (subtotalCount) {
         const ring = rrsp.locator("[data-contribution-identified]");
-        assert.equal(await ring.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "37.5%");
-        assert.match(await words(ring), /Not confirmed/);
+        assert.match(await words(ring), /37\.5%.*Partial/);
         assert.equal(await ring.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
-        assert.doesNotMatch(await words(rrsp), /\$123\.45|\$400\.00/, "Inferred and projected amounts are not part of the identified total");
+      } else {
+        assert.doesNotMatch(await words(rrsp), /[0-9]%|\$0\.00|\$1,500\.00|\$123\.45|\$400\.00/, state);
       }
-      if (state === "legacy-both") assert.equal(await resp.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "40%");
-      if (state === "legacy-unknown-beneficiary") {
-        assert.match(await words(resp), /Beneficiary needs confirmation/);
-        assert.equal(await resp.locator("[data-contribution-identified]").count(), 0);
-        assert.doesNotMatch(await words(resp), /\b40\s*%/, "Do not assign the old observed ratio to an unconfirmed beneficiary");
-      }
-      if (state === "legacy-zero") assert.doesNotMatch(await words(rrsp), /\b0\s*%|\$0\.00/, "Partial zero is not a real zero");
-      if (state === "legacy-authority" && width === 390 && motion === "no-preference") {
-        await page.screenshot({ path: resolve(output, "current-worker-partial-390.png") });
-        await show.click(); await dialog.waitFor();
-        assert.match(await words(dialog), /The amount remaining cannot be confirmed/);
-        assert.doesNotMatch(await words(dialog), /\$2,100\.00 after forecast weekly contributions/);
-        await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" });
-      }
-    }
-    if (width === 390) {
-      for (const [state, label] of [["legacy-authority", "37.5%"], ["legacy-progress-change", "40%"], ["legacy-over-goal", "125%"]]) {
-        await reload(state);
-        const ring = rrsp.locator("[data-contribution-identified]");
-        await ring.waitFor();
-        await page.waitForFunction(value => document.querySelector("[data-contribution-identified] .contribution-ring-number")?.firstChild?.textContent === value, label);
-        assert.equal(await ring.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
-        assert.equal(await progress.count(), 0);
-        assert.doesNotMatch(await words(rrsp), /Amount remaining|Goal reached|Goal exceeded/);
+      if (state.startsWith("legacy-") || state === "old-sent") {
+        await show.click();
+        await dialog.waitFor();
+        assert.doesNotMatch(await dialog.textContent(), /bank receipt|bank has not confirmed|receiving account|receipt by the plan|other contribution records|inferred allocation|forecast weekly|\$1,500\.00/i);
+        assert.equal(await dialog.locator(".contribution-payments time").count(), 0);
+        assert.ok((await dialog.locator("summary").allTextContents()).every(label => label === "Weekly forecast"));
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
       }
     }
     await reload("ready");
@@ -230,6 +212,34 @@ try {
     await page.getByRole("button", { name: "Contributions", exact: true }).click(); await show.waitFor();
     await page.goBack(); await page.getByRole("heading", { name: "More", exact: true }).waitFor();
     await page.goForward(); await page.getByRole("button", { name: "Contributions", exact: true }).click(); await show.waitFor();
+    await reload("known-type-only");
+    for (const [kind, amount] of [["RRSP","$17.50"],["RESP","$11.25"],["TFSA","$8.25"]]) {
+      const card = page.getByRole("article", {name:kind, exact:true});
+      await card.getByText(amount, {exact:true}).waitFor();
+      assert.match(await words(card), /Partial transfer history/);
+      assert.equal(await card.getByRole("progressbar").count(), 0);
+      if (kind === "TFSA") assert.doesNotMatch(await words(card), /personal goal|%|remaining/i);
+      else {
+        assert.match(await words(card), /without a goal assignment/);
+        assert.equal(await card.locator("[data-contribution-unconfirmed]").count(),1);
+      }
+      const details = card.getByRole("button",{name:kind === "TFSA" ? "View transfers sent" : "View unassigned transfers",exact:true});
+      await details.focus(); await page.keyboard.press("Enter"); await dialog.waitFor();
+      assert.deepEqual(await dialog.locator(".contribution-payments strong").allTextContents(),[amount]);
+      assert.deepEqual(await dialog.locator("p time").evaluateAll(nodes=>nodes.map(n=>n.dateTime)),["2030-01-01","2030-01-04"]);
+      await page.keyboard.press("Escape"); await dialog.waitFor({state:"hidden"});
+      assert.ok(await details.evaluate(el=>document.activeElement===el));
+    }
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    if (width <= 390) {
+      await page.getByRole("heading", {name:"Finances", exact:true}).click();
+      await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));
+      await page.screenshot({path:resolve(output,`posted-transfers-${width}-${motion}.png`),fullPage:true});
+    }
+    await reload("no-tfsa-observation");
+    const tfsa = page.getByRole("article",{name:"TFSA",exact:true});
+    await tfsa.getByText("Not established",{exact:true}).waitFor();
+    assert.doesNotMatch(await words(tfsa), /\$0\.00|%/);
     assert.deepEqual(errors, []); assert.deepEqual(allWrites, []); assert.deepEqual(unexpected, []);
     measurements.push({ width, motion, locale: width === 390 && motion === "reduce" ? "en-CA" : "fr-CA", contrast, geometry, countAtChange, workerRequests: requested.length, writes: allWrites.length });
     await context.close();

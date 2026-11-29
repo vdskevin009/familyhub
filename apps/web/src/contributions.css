@@ -17,6 +17,7 @@
 .contribution-card h2 { margin: 0; font-size: 1.35rem; letter-spacing: -.025em; }
 .contribution-card header p { margin: 3px 0 0; font-size: .82rem; }
 .contribution-figure { display: grid; align-items: center; gap: 12px; margin-top: 12px; }
+.contribution-unassigned { padding-block-end: 10px; border-bottom: 1px solid var(--line); }
 .contribution-figure.has-ring { grid-template-columns: minmax(0, 1fr) clamp(90px, 30vw, 124px); }
 .contribution-summary { margin: 0; display: grid; gap: 7px; font-variant-numeric: tabular-nums; }
 .contribution-summary > div { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 1px 8px; }

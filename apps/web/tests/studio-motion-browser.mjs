@@ -73,7 +73,12 @@ try {
       const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "content-type,x-familyhub-key", "access-control-allow-methods": "GET, OPTIONS" };
       if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
       if (req.method() !== "GET") { writes.push(req.method() + " " + url.pathname); return route.abort(); }
-      return route.fulfill({ headers, json: url.pathname === "/contributions/progress" ? contributionRingFixture(mode) : responses[url.pathname] ?? { items: [], records: [], status: "ok" } });
+      if (url.pathname === "/contributions/progress") {
+        const snapshot = contributionRingFixture(mode);
+        if (baseline) for (const plan of snapshot.plans) delete plan.sourcePersonalGoal;
+        return route.fulfill({ headers, json: snapshot });
+      }
+      return route.fulfill({ headers, json: responses[url.pathname] ?? { items: [], records: [], status: "ok" } });
     });
     const page = await context.newPage();
     page.setDefaultTimeout(12000);
@@ -132,7 +137,7 @@ try {
     await page.getByRole("button", { name: "Contributions", exact: true }).click();
     const rrsp = page.getByRole("article", { name: "RRSP", exact: true });
     const progress = rrsp.getByRole("progressbar");
-    const show = rrsp.getByRole("button", { name: "View RRSP contributions", exact: true });
+    const show = rrsp.getByRole("button", { name: baseline ? "View RRSP contributions" : "View transfers sent", exact: true });
     await show.waitFor();
     assert.equal(await progress.getAttribute("value"), "37.5");
     assert.match(await rrsp.innerText(), /\$2,500\.00/);
@@ -169,18 +174,18 @@ try {
     await dialog.waitFor({ state: "hidden" });
     assert.ok(await show.evaluate(el => el === document.activeElement), "Pointer close returns to its trigger");
 
-    mode = "legacy-authority";
+    mode = baseline ? "legacy-authority" : "partial";
     const refresh = page.getByRole("button", { name: "Refresh contributions", exact: true });
     await refresh.click();
-    await rrsp.getByText(baseline ? "Partial data. Progress unconfirmed." : "Based on identified contributions.", { exact: true }).waitFor();
+    await rrsp.getByText(baseline ? "Partial data. Progress unconfirmed." : /Partial transfer history/).waitFor();
     assert.equal(await progress.count(), 0);
-    assert.doesNotMatch(await rrsp.innerText(), /Amount remaining|Goal reached|Goal exceeded/);
+    assert.doesNotMatch(await rrsp.innerText(), /Amount remaining|Remaining to send|Goal reached|Goal exceeded/);
     let identifiedContrast = null;
     let neutralContrast = null;
     if (!baseline) {
       const observed = rrsp.locator("[data-contribution-identified]");
       assert.equal(await observed.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "37.5%");
-      assert.match((await observed.innerText()).replace(/\s+/g, " "), /Not confirmed/);
+      assert.match((await observed.innerText()).replace(/\s+/g, " "), /Partial/);
       assert.match(await rrsp.innerText(), /\$1,500\.00/);
       assert.equal(await rrsp.locator("[data-ring-fill], progress, meter, [aria-valuenow], [aria-valuetext]").count(), 0);
       const tone = await observed.evaluate(el => {
@@ -199,10 +204,10 @@ try {
 
       mode = "legacy-zero";
       await refresh.click();
-      await rrsp.getByText("Partial data. Progress unconfirmed.", { exact: true }).waitFor();
+      await rrsp.locator(".contribution-identified dd").filter({ hasText: /^Not established$/ }).waitFor();
       const neutral = rrsp.locator("[data-contribution-unconfirmed]");
       await neutral.waitFor();
-      assert.match((await neutral.innerText()).replace(/\s+/g, " "), /^Not confirmed$/);
+      assert.match((await neutral.innerText()).replace(/\s+/g, " "), /^Not established$/);
       assert.equal(await observed.count(), 0);
       assert.doesNotMatch(await rrsp.innerText(), /\b0\s*%|\$0\.00/);
       assert.equal(await rrsp.locator("[data-ring-fill], progress, meter, [aria-valuenow], [aria-valuetext]").count(), 0);

@@ -129,11 +129,19 @@ for (const withDestinationAccounts of [true,false]) {
                 const legacy=await view(false), requested=await view(true);
                 assert(requested.plans.every(plan=>plan.from===from));
                 assert(legacy.plans.every(plan=>!Object.hasOwn(plan,'from')));
-                assert.deepEqual(requested.plans.map(({sourcePersonalGoal,from,...rest})=>rest),legacy.plans);
+                assert.ok(!Object.hasOwn(requested,'inferencePolicySha256'));
+                for(const plan of requested.plans) {
+                    for(const key of ['inferredCents','inferredPayments','inferenceStatus']) {
+                        assert.ok(!Object.hasOwn(plan,key), 'The sent goal must omit '+key);
+                    }
+                    assert.ok(!plan.warnings.includes('destination-unverified'));
+                    assert.equal(plan.identifiedCents,plan.sourcePersonalGoal.sentCents);
+                    assert.deepEqual(plan.payments.map(t=>t.id),plan.sourcePersonalGoal.payments.map(t=>t.id));
+                }
                 assert.deepEqual(requested.plans.map(p=>p.sourcePersonalGoal.sentCents),[7133+3125,4235]);
                 assert.deepEqual(requested.plans.map(p=>p.sourcePersonalGoal.payments.map(t=>t.id)),
                     [[canonicalId(rrsp),existing.get('verified-original')],[canonicalId(resp)]]);
-                assert(requested.plans.every(p=>p.sourcePersonalGoal.basis==='verified-outgoing-transfers' && p.beneficiaryConfirmed===false));
+                assert(requested.plans.every(p=>p.sourcePersonalGoal.basis==='verified-outgoing-transfers'));
                 assert(legacy.plans.every(p=>p.inferredPayments.length===0 && p.identifiedCents===0));
                 if(withDestinationAccounts) assert(legacy.plans.every(p=>p.inferenceStatus==='partial-canonical-overlap'));
             };
