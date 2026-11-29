@@ -19,23 +19,27 @@ export function legacyInventoryCapture(value:FinanceSourceInventory,now=new Date
  * A legacy file is projected without writes; the next apply archives it without rewriting it.
  * A single worker owns both stores. There is no cross-process writer/locking support. */
 export class FinanceAccountCapturesStore {
-  private queue:Promise<unknown>=Promise.resolve(); private readonly path:string; private readonly legacy:FinanceSourceInventoryStore;
-  constructor(privateDirectory:string){this.path=join(privateDirectory,"finance","account-captures.json");this.legacy=new FinanceSourceInventoryStore(privateDirectory);}
+  private queue:Promise<unknown>=Promise.resolve(); private readonly path:string; private readonly legacy:FinanceSourceInventoryStore | null;
+  constructor(privateDirectory: string, private readonly source: FinanceAccountCaptureSnapshot["source"] = "finances-plugin") {
+    this.path = join(privateDirectory, "finance", source === "plaid" ? "plaid-account-captures.json" : "account-captures.json");
+    this.legacy = source === "plaid" ? null : new FinanceSourceInventoryStore(privateDirectory);
+  }
   private async persisted(now:Date):Promise<FinanceAccountCapturesState>{
     let file;try{
       file=await open(this.path,"r");if((await file.stat()).size>ACCOUNT_CAPTURES_LIMITS.historyBytes)throw new AccountCapturesError("Historique trop volumineux.");
       const chunks:Buffer[]=[];let size=0;while(true){const b=Buffer.alloc(Math.min(65536,ACCOUNT_CAPTURES_LIMITS.historyBytes+1-size));const r=await file.read(b,0,b.length,null);if(!r.bytesRead)break;size+=r.bytesRead;if(size>ACCOUNT_CAPTURES_LIMITS.historyBytes)throw new AccountCapturesError("Historique trop volumineux.");chunks.push(b.subarray(0,r.bytesRead));}
       const state=validateFinanceAccountCapturesState(JSON.parse(Buffer.concat(chunks).toString("utf8")),now);
-      if(state.captures.some(c=>c.id!==accountCaptureId(c.origin,c.snapshot))||JSON.stringify(state)!==JSON.stringify(stateOf(state.captures)))throw new AccountCapturesError("Invalid revision.");return state;
+      if(state.captures.some(c=>c.snapshot.source !== this.source || c.id!==accountCaptureId(c.origin,c.snapshot))||JSON.stringify(state)!==JSON.stringify(stateOf(state.captures)))throw new AccountCapturesError("Invalid revision.");return state;
     }catch(e){if((e as NodeJS.ErrnoException).code==="ENOENT")return stateOf([]);throw new AccountCapturesError("Account history could not be read. The files have been kept.");}finally{await file?.close();}
   }
   private async readUnlocked(now:Date):Promise<FinanceAccountCapturesState>{
-    const state=await this.persisted(now),legacy=await this.legacy.read(now);
-    if(legacy.snapshot){const c=legacyInventoryCapture(legacy.snapshot,now);if(!state.captures.some(x=>x.id===c.id))state.captures.push(c);}
+    const state=await this.persisted(now),legacy=await this.legacy?.read(now);
+    if(legacy?.snapshot){const c=legacyInventoryCapture(legacy.snapshot,now);if(!state.captures.some(x=>x.id===c.id))state.captures.push(c);}
     return validateFinanceAccountCapturesState(stateOf(state.captures),now);
   }
   read(now=new Date()):Promise<FinanceAccountCapturesState>{const run=this.queue.then(()=>this.readUnlocked(now));this.queue=run.catch(()=>{});return run;}
   private plan(snapshot:FinanceAccountCaptureSnapshot,current:FinanceAccountCapturesState,expectedRevision:string,now:Date){
+    if (snapshot.source !== this.source) throw new AccountCapturesError("Unexpected account capture source.");
     if(expectedRevision!==current.revision)throw new AccountCapturesConflict("Account snapshots have changed. Reload before trying again.");
     const capture:FinanceAccountCapture={id:accountCaptureId("source-capture",snapshot),origin:"source-capture",snapshot};
     if(current.captures.some(c=>c.id===capture.id))return {capture,proposedRevision:current.revision,alreadyImported:true,next:current};

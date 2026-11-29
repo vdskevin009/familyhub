@@ -7,7 +7,7 @@ export type FinanceCaptureAccount = Omit<SourceAccount, "reconciliation"> & {
   netBalance: (SourceDatedMoney & { basis: typeof PLAID_CURRENT_CONVENTION }) | null;
 };
 export type FinanceAccountCaptureSnapshot = {
-  schemaVersion: 1; source: "finances-plugin"; collectedAt: string;
+  schemaVersion: 1; source: "finances-plugin" | "plaid"; collectedAt: string;
   coverage: "complete" | "partial" | "unknown"; sourceAccountCount: number | null;
   sourceSha256: string | null; supersedesCaptureId: string | null; accounts: FinanceCaptureAccount[];
 };
@@ -36,11 +36,11 @@ export function plaidCurrentNet(account: Pick<FinanceCaptureAccount, "provider" 
 const unknown = () => ({ status: "unavailable" as const, coverage: "unknown" as const, observedCount: 0 });
 export function validateFinanceAccountCaptureSnapshot(value: unknown, now = new Date()): FinanceAccountCaptureSnapshot {
   const v = captureObject(value, ["schemaVersion", "source", "collectedAt", "coverage", "sourceAccountCount", "sourceSha256", "supersedesCaptureId", "accounts"]);
-  if (v.schemaVersion !== 1 || v.source !== "finances-plugin" || !["complete", "partial", "unknown"].includes(v.coverage as string)
+  if (v.schemaVersion !== 1 || (v.source !== "finances-plugin" && v.source !== "plaid") || !["complete", "partial", "unknown"].includes(v.coverage as string)
     || (v.sourceSha256 !== null && !captureHash(v.sourceSha256)) || (v.supersedesCaptureId !== null && !captureHash(v.supersedesCaptureId))
     || !Array.isArray(v.accounts) || v.accounts.length > 100) return accountCapturesFail();
   const rows = v.accounts.map(a => captureObject(a, ["sourceKey", "name", "institution", "kind", "balance", "credit", "provider", "netBalance"]));
-  const source = validateFinanceSourceInventory({ schemaVersion: 1, source: v.source, collectedAt: v.collectedAt,
+  const source = validateFinanceSourceInventory({ schemaVersion: 1, source: "finances-plugin", collectedAt: v.collectedAt,
     accounts: rows.map(({provider,netBalance,...a}) => ({...a,reconciliation:"not-reconciled"})), predictions: [],
     availability: {accounts:{status:"partial",coverage:"partial",observedCount:rows.length},holdings:unknown(),activity:unknown(),recurring:unknown(),liabilities:unknown(),budgets:"not-provided",goals:"not-provided"} }, now);
   const accounts = source.accounts.map(({ reconciliation, ...a }, i): FinanceCaptureAccount => {
@@ -55,8 +55,9 @@ export function validateFinanceAccountCaptureSnapshot(value: unknown, now = new 
     return account;
   }).sort((a,b) => a.sourceKey.localeCompare(b.sourceKey));
   if (v.sourceAccountCount !== null && (!Number.isSafeInteger(v.sourceAccountCount) || (v.sourceAccountCount as number) < accounts.length || (v.sourceAccountCount as number) > 100)) return accountCapturesFail();
+  if (v.source === "plaid" && (v.coverage !== "complete" || v.supersedesCaptureId !== null || accounts.some(a => a.provider !== "plaid"))) return accountCapturesFail();
   if (v.coverage === "complete" && (v.sourceAccountCount !== accounts.length || !accounts.length || v.sourceSha256 === null)) return accountCapturesFail();
-  const result: FinanceAccountCaptureSnapshot = {schemaVersion:1,source:"finances-plugin",collectedAt:source.collectedAt,coverage:v.coverage as FinanceAccountCaptureSnapshot["coverage"],sourceAccountCount:v.sourceAccountCount as number|null,sourceSha256:v.sourceSha256 as string|null,supersedesCaptureId:v.supersedesCaptureId as string|null,accounts};
+  const result: FinanceAccountCaptureSnapshot = {schemaVersion:1,source:v.source,collectedAt:source.collectedAt,coverage:v.coverage as FinanceAccountCaptureSnapshot["coverage"],sourceAccountCount:v.sourceAccountCount as number|null,sourceSha256:v.sourceSha256 as string|null,supersedesCaptureId:v.supersedesCaptureId as string|null,accounts};
   if (new TextEncoder().encode(JSON.stringify(result)).byteLength > ACCOUNT_CAPTURES_LIMITS.bytes) return accountCapturesFail();
   return result;
 }
