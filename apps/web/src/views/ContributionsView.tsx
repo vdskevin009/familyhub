@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronRight, CircleAlert } from "lucide-react";
 import type { WorkerConfig } from "../types";
+import { useAnimatedGoalCents } from "../ui/useAnimatedGoalCents";
 import { PageHeader, Sheet } from "../ui/primitives";
 import { contributionGaps, formatContributionPercent as formattedPercent, transferWarning, type ContributionCard, type ContributionsSnapshot, type SourcePersonalGoal, type TransferSummary } from "../contributions";
 import { fetchContributions } from "../contributions-api";
@@ -11,12 +12,14 @@ import "../contributions.css";
 const title = (kind: ContributionCard["kind"]) => kind === "rrsp" ? "RRSP" : "RESP";
 const money = (cents: number, currency: string) => new Intl.NumberFormat("en-CA", { style: "currency", currency, maximumFractionDigits: 2 }).format(cents / 100);
 const date = (day: string) => new Intl.DateTimeFormat("en-CA", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(day + "T12:00:00Z"));
-type RingValue = Pick<ContributionCard, "goalCents" | "beneficiary" | "deadline" | "from"> & { percent: number };
-function GoalRing({ plan, sentCents, previous, identifiedOnly = false }: { plan: ContributionCard; sentCents: number; previous?: RingValue; identifiedOnly?: boolean }) {
-  const percent = sentCents / plan.goalCents * 100;
-  const clamped = Math.min(100, percent);
-  const sameGoal = !identifiedOnly && previous?.goalCents === plan.goalCents && previous.deadline === plan.deadline && previous.from === plan.from && previous.beneficiary === plan.beneficiary;
-  const start = sameGoal ? Math.min(100, previous.percent) : clamped;
+type RingValue = Pick<ContributionCard, "goalCents" | "beneficiary" | "deadline" | "from" | "currency"> & { cents: number; evaluatedOn: string };
+function GoalRing({ plan, sentCents, previous, evaluatedOn, identifiedOnly = false }: { plan: ContributionCard; sentCents: number; previous?: RingValue; evaluatedOn: string; identifiedOnly?: boolean }) {
+  const scope = useMemo(() => ({}), [plan.kind, plan.goalCents, plan.deadline, plan.from, plan.beneficiary, plan.currency]);
+  const clamped = Math.min(100, sentCents / plan.goalCents * 100);
+  const sameGoal = previous?.goalCents === plan.goalCents && previous.deadline === plan.deadline && previous.from === plan.from && previous.beneficiary === plan.beneficiary && previous.currency === plan.currency;
+  const initial = previous ? (sameGoal && evaluatedOn >= previous.evaluatedOn ? previous.cents : sentCents) : 0;
+  const cents = useAnimatedGoalCents(sentCents, scope, evaluatedOn, !identifiedOnly, initial);
+  const percent = cents / plan.goalCents * 100;
   const label = formattedPercent(percent);
   const compact = label.length > 9;
   return <div className={`contribution-ring${identifiedOnly ? " contribution-ring-identified" : ""}`}
@@ -25,8 +28,8 @@ function GoalRing({ plan, sentCents, previous, identifiedOnly = false }: { plan:
       <svg viewBox="0 0 120 120" focusable="false" aria-hidden="true">
         <circle className="contribution-ring-outline" cx="60" cy="60" r="52" />
         <circle className="contribution-ring-track" cx="60" cy="60" r="52" />
-        <circle data-ring-fill={identifiedOnly ? undefined : true} data-identified-fill={identifiedOnly ? true : undefined} className={start === clamped ? "contribution-ring-fill" : "contribution-ring-fill is-updating"} cx="60" cy="60" r="52" pathLength="100"
-          style={{ "--ring-start": 100 - start, "--ring-end": 100 - clamped } as CSSProperties} />
+        <circle data-ring-fill={identifiedOnly ? undefined : true} data-identified-fill={identifiedOnly ? true : undefined} className="contribution-ring-fill" cx="60" cy="60" r="52" pathLength="100"
+          strokeDashoffset={100 - Math.min(100, percent)} />
       </svg>
       <div className="contribution-ring-centre">
         <span className={compact ? "contribution-ring-number compact" : "contribution-ring-number"}>{label}{identifiedOnly && <span className="sr-only"> of personal goal.</span>}</span>
@@ -34,7 +37,7 @@ function GoalRing({ plan, sentCents, previous, identifiedOnly = false }: { plan:
       </div>
     </div>
     {!identifiedOnly && <progress className="sr-only" max={100} value={clamped} aria-label={`${title(plan.kind)}: progress toward your personal goal`}
-      aria-valuetext={`${label} of goal. ${money(sentCents, plan.currency)} sent out of ${money(plan.goalCents, plan.currency)}.`} />}
+      aria-valuetext={`${formattedPercent(sentCents / plan.goalCents * 100)} of goal. ${money(sentCents, plan.currency)} sent out of ${money(plan.goalCents, plan.currency)}.`} />}
   </div>;
 }
 
@@ -50,7 +53,7 @@ function UnconfirmedGoalRing() {
   </div>;
 }
 
-function TransferGoalCard({ plan, previous, onOpen, unassigned, onOpenSummary }: { plan: ContributionCard; previous?: RingValue; onOpen: () => void;
+function TransferGoalCard({ plan, previous, evaluatedOn, onOpen, unassigned, onOpenSummary }: { plan: ContributionCard; previous?: RingValue; evaluatedOn: string; onOpen: () => void;
   unassigned?: TransferSummary; onOpenSummary: (selection: SummarySelection) => void }) {
   const goal = plan.sourcePersonalGoal;
   const { sentCents, remainingCents, status } = goal;
@@ -67,7 +70,7 @@ function TransferGoalCard({ plan, previous, onOpen, unassigned, onOpenSummary }:
         <div><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
         {remainingCents !== null && <div><dt>Remaining to send</dt><dd>{money(remainingCents, plan.currency)}</dd></div>}
       </dl>
-      {sentCents === null ? <UnconfirmedGoalRing /> : <GoalRing plan={plan} previous={previous} sentCents={sentCents} identifiedOnly={status !== "complete"} />}
+      {sentCents === null ? <UnconfirmedGoalRing /> : <GoalRing plan={plan} previous={previous} evaluatedOn={evaluatedOn} sentCents={sentCents} identifiedOnly={status !== "complete"} />}
     </div>
     {status !== "complete" && <p className="contribution-state"><CircleAlert size={16} aria-hidden="true" />
       <span>{status === "partial" ? "Partial transfer history." : "Transfer total unavailable."} {goal.warnings.filter(w => ["source-unavailable","sending-evidence-unavailable","owner-rules-unavailable","source-account-unverified","beneficiary-unverified","attribution-incomplete","pending-excluded"].includes(w)).map(transferWarning).join(" ")}</span></p>}
@@ -139,7 +142,7 @@ export default function ContributionsView({ worker, embedded = false }: { worker
       for (const plan of result.plans) {
         const { status, sentCents } = plan.sourcePersonalGoal;
         if (status === "complete" && sentCents !== null) values[plan.kind] = { goalCents: plan.goalCents, from: plan.from, deadline: plan.deadline,
-          beneficiary: plan.beneficiary, percent: sentCents / plan.goalCents * 100 };
+          beneficiary: plan.beneficiary, currency: plan.currency, cents: sentCents, evaluatedOn: result.evaluatedOn };
       }
       setPrevious(lastVerified.current);
       lastVerified.current = values;
@@ -161,7 +164,7 @@ export default function ContributionsView({ worker, embedded = false }: { worker
       if (!plan || !snapshot) return <article className="contribution-card unavailable" key={kind} aria-label={title(kind)}><h2>{title(kind)}</h2>
         {unassigned && <TransferAmount heading={title(kind)} summary={unassigned} unallocated onOpen={setSelected} />}
         <p>{loading ? "Loading." : error ? "Data unavailable" : "Private goal not configured"}</p>{!unassigned && <span>No amount assumed</span>}</article>;
-      return <TransferGoalCard key={kind} plan={plan} previous={previous[kind]} onOpen={() => setSelected(plan)} unassigned={unassigned} onOpenSummary={setSelected} />;
+      return <TransferGoalCard key={kind} plan={plan} previous={previous[kind]} evaluatedOn={snapshot.evaluatedOn} onOpen={() => setSelected(plan)} unassigned={unassigned} onOpenSummary={setSelected} />;
     })}
       {snapshot && <article className="contribution-card" aria-label="TFSA"><header><h2>TFSA</h2></header>
         {snapshot.tfsaTransfers ? <TransferAmount heading="TFSA" summary={snapshot.tfsaTransfers} onOpen={setSelected} /> :

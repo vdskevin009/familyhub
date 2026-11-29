@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   transferWarning,
   formatContributionPercent,
@@ -6,6 +6,7 @@ import {
 } from "../contributions";
 import { Sheet, noteSheetActivation } from "./primitives";
 import "./goal-progress-summary.css";
+import { useAnimatedGoalCents } from "./useAnimatedGoalCents";
 
 type Props = {
   plan: ContributionCard;
@@ -14,6 +15,7 @@ type Props = {
   hasImportGap: boolean;
   variant?: "cockpit" | "compact";
   onOpen: () => void;
+  animate?: boolean;
 };
 
 const cad = new Intl.NumberFormat("en-CA", {
@@ -31,56 +33,8 @@ function formatMoney(cents: number, currency: string) {
   return format.format(cents / 100);
 }
 
-/** Keep one visual amount for the arc, the amount label and the percentage.
- *  A scope change snaps during render, before an old value could be painted.
- */
-function useConfirmedCents(amount: number, scope: object, evaluatedOn: string) {
-  const [display, setDisplay] = useState({ scope, cents: amount });
-  const previous = useRef({ scope, cents: amount, evaluatedOn });
-
-  useLayoutEffect(() => {
-    const prior = previous.current;
-    const next = { scope, cents: amount, evaluatedOn };
-    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let frame = 0;
-    function finish() {
-      cancelAnimationFrame(frame);
-      previous.current = next;
-      setDisplay(last => last.scope === scope && last.cents === amount ? last : { scope, cents: amount });
-    }
-
-    if (prior.scope !== scope || prior.cents === amount || prefersReduced.matches ||
-        evaluatedOn < prior.evaluatedOn) {
-      finish();
-      return;
-    }
-
-    const from = prior.cents;
-    const start = performance.now();
-    // Each new update starts from the actually drawn figure, even if the preceding one was interrupted.
-    function paint(now: number) {
-      const progress = Math.min(1, Math.max(0, (now - start) / 320));
-      if (progress === 1) { finish(); return; }
-      const eased = 1 - (1 - progress) ** 3;
-      const cents = Math.round(from + (amount - from) * eased);
-      previous.current = { ...next, cents };
-      setDisplay({ scope, cents });
-      frame = requestAnimationFrame(paint);
-    }
-    const preferenceChanged = () => { if (prefersReduced.matches) finish(); };
-    prefersReduced.addEventListener("change", preferenceChanged);
-    frame = requestAnimationFrame(paint);
-    return () => {
-      cancelAnimationFrame(frame);
-      prefersReduced.removeEventListener("change", preferenceChanged);
-    };
-  }, [amount, scope, evaluatedOn]);
-
-  return display.scope === scope ? display.cents : amount;
-}
-
-function ConfirmedFigures({ plan, sentCents, evaluatedOn, scope, variant }: Pick<Props, "plan" | "evaluatedOn" | "variant"> & { scope: object; sentCents: number }) {
-  const cents = useConfirmedCents(sentCents, scope, evaluatedOn);
+function ConfirmedFigures({ plan, sentCents, evaluatedOn, scope, variant, animate }: Pick<Props, "plan" | "evaluatedOn" | "variant" | "animate"> & { scope: object; sentCents: number }) {
+  const cents = useAnimatedGoalCents(sentCents, scope, evaluatedOn, animate);
   const percent = cents / plan.goalCents * 100;
   const label = formatContributionPercent(percent);
   // Exceptionally large percentages need room outside the circle at either density.
@@ -102,7 +56,7 @@ function ConfirmedFigures({ plan, sentCents, evaluatedOn, scope, variant }: Pick
   </>;
 }
 
-export function GoalProgressSummary({ plan, evaluatedOn, scopeKey, hasImportGap, variant = "cockpit", onOpen }: Props) {
+export function GoalProgressSummary({ plan, evaluatedOn, scopeKey, hasImportGap, variant = "cockpit", onOpen, animate = true }: Props) {
   const goal = plan.sourcePersonalGoal;
   const { sentCents, status } = goal;
   const evidence = status === "complete" ? "confirmed" : sentCents !== null ? "identified" : "unknown";
@@ -120,7 +74,7 @@ export function GoalProgressSummary({ plan, evaluatedOn, scopeKey, hasImportGap,
   return <><button type="button" aria-haspopup="dialog" className={"goal-summary goal-summary-" + variant} data-goal-kind={plan.kind}
     data-goal-state={evidence} aria-label={description + " Personal goal due " + deadline + ". View goal details."}
     onClick={event => { noteSheetActivation(event.nativeEvent); setOpenedScope(goalScope); }}>
-    {evidence === "confirmed" && sentCents !== null ? <ConfirmedFigures plan={plan} sentCents={sentCents} evaluatedOn={evaluatedOn} scope={goalScope} variant={variant} /> : <>
+    {evidence === "confirmed" && sentCents !== null ? <ConfirmedFigures plan={plan} sentCents={sentCents} evaluatedOn={evaluatedOn} scope={goalScope} variant={variant} animate={animate} /> : <>
       <span className="goal-summary-dial goal-summary-no-value" aria-hidden="true">-</span>
       <strong className="goal-summary-kind">{name}</strong>
       <span className="goal-summary-figures">
