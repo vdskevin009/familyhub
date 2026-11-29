@@ -12,6 +12,11 @@ const goalKinds = ["rrsp", "resp"] as const;
 const evaluationDate = new Intl.DateTimeFormat("en-CA", { day: "numeric", month: "short", year: "numeric" });
 
 export function TodayContributionGoals({ snapshot, status, scopeKey, onOpen }: Props) {
+  const tfsa = snapshot?.tfsaTransfers;
+  const sent = tfsa?.sourcePersonalGoal.sentCents;
+  const tfsaAmount = tfsa && sent != null
+    ? new Intl.NumberFormat("en-CA", { style: "currency", currency: tfsa.currency, maximumFractionDigits: 2 }).format(sent / 100)
+    : null;
   const cold = status === "loading" && !snapshot;
   const label = snapshot
     ? "Evaluated " + evaluationDate.format(new Date(snapshot.evaluatedOn + "T12:00:00"))
@@ -35,6 +40,15 @@ export function TodayContributionGoals({ snapshot, status, scopeKey, onOpen }: P
           <small>{cold ? "Loading" : snapshot ? "Goal not configured" : "Unavailable"}</small>
         </div>;
       })}
+      <button type="button" data-goal-kind="tfsa" className="goal-summary today-tfsa" onClick={onOpen}>
+        <span className="goal-summary-dial today-tfsa-dial" aria-hidden="true">
+          <svg viewBox="0 0 100 100" focusable="false"><circle className="goal-summary-track" cx="50" cy="50" r="44" /></svg>
+          <span>{tfsaAmount ? tfsa?.currency : "–"}</span>
+        </span>
+        <strong className="goal-summary-kind">TFSA</strong>
+        <span className="goal-summary-figures">{tfsaAmount ?? (cold ? "Loading" : "Not established")}</span>
+        {tfsaAmount && <small className="goal-summary-deadline">{tfsa?.sourcePersonalGoal.status === "complete" ? "Year to date" : "Posted transfers observed"}</small>}
+      </button>
     </div>
     {!cold && (!snapshot || snapshot.plans.length < goalKinds.length) && <button type="button" className="text-action" onClick={onOpen}>Open all contributions</button>}
     {status === "error" && snapshot && <p className="today-dashboard-note" role="status">Could not refresh. Showing the last contribution read.</p>}
