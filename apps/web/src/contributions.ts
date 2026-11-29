@@ -77,3 +77,48 @@ export function contributionMetrics(plan: ContributionCard, snapshot: Pick<Contr
     days: Math.floor(remainingDays % snapshot.daysPerMonth),
   };
 }
+
+export const contributionSourceDay = (stamp?: string | null) => {
+  const day = stamp?.slice(0, 10);
+  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const time = Date.parse(day + "T00:00:00Z");
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === day ? day : null;
+};
+export const hasCurrentSourceEvidence = (plan: ContributionCard, evaluatedOn: string) => {
+  // Same calendar prefix as the detail display; do not shift the source date by timezone.
+  const day = contributionSourceDay(plan.sourceAsOf);
+  return day !== null && day <= evaluatedOn;
+};
+const hasConfirmedAllocation = (plan: ContributionCard) =>
+  plan.attribution === "confirmed" && (plan.kind !== "resp" || plan.beneficiaryConfirmed);
+const canShowGoalProgress = (plan: ContributionCard, evaluatedOn: string) =>
+  Number.isSafeInteger(plan.goalCents) && plan.goalCents > 0
+  && hasCurrentSourceEvidence(plan, evaluatedOn)
+  && plan.warnings.length === 0
+  && hasConfirmedAllocation(plan);
+
+// These warnings describe missing coverage or observations already excluded from the reported amount.
+// Do not infer an identified ratio from an unverified account, misdated source, or unknown warning.
+const identifiedOnlyWarnings = new Set([
+  "source-freshness-unverified", "coverage-unverified", "coverage-incomplete", "source-not-current",
+  "pending-excluded", "excluded-observations", "source-limitations",
+]);
+const canShowIdentifiedRatio = (plan: ContributionCard, evaluatedOn: string) =>
+  plan.identifiedCents > 0 && hasConfirmedAllocation(plan)
+  && (plan.sourceAsOf == null || hasCurrentSourceEvidence(plan, evaluatedOn))
+  && plan.warnings.every(warning => identifiedOnlyWarnings.has(warning));
+
+const percentNumber = new Intl.NumberFormat("en-CA", { maximumFractionDigits: 2 });
+export const formatContributionPercent = (percent: number) => {
+  if (percent > 0 && percent < 0.01) return "< 0.01%";
+  if (percent < 100 && percent >= 99.995) return "< 100%";
+  if (percent > 100 && percent < 100.005) return "> 100%";
+  return percentNumber.format(percent) + "%";
+};
+export type GoalEvidence = "confirmed" | "identified" | "unknown";
+
+/** This describes the received contribution evidence, independently of forecasts and inferred transfers. */
+export function contributionGoalEvidence(plan: ContributionCard, evaluatedOn: string): GoalEvidence {
+  if (canShowGoalProgress(plan, evaluatedOn)) return "confirmed";
+  return canShowIdentifiedRatio(plan, evaluatedOn) ? "identified" : "unknown";
+}

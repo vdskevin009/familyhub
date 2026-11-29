@@ -54,15 +54,16 @@ const otherViews: Array<{ id: AppView; label: string; description: string; icon:
 
 export default function App() {
   const state = useFamilyHubState();
-  const projectContextKey = useMemo(() => crypto.randomUUID(), [state.worker.Endpoint, state.worker.ApiKey]);
+  const workerContextKey = useMemo(() => crypto.randomUUID(), [state.worker.Endpoint, state.worker.ApiKey]);
   const [view, setView] = useState<AppView>(viewFromQuery());
   const [routeKey, setRouteKey] = useState(location.search);
   const [animateMobileNav, setAnimateMobileNav] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(() => runningStandalone());
-  const scrollPositions = useRef<Partial<Record<AppView, number>>>({});
-  const viewRef = useRef(view); viewRef.current = view;
+  const scrollPositions = useRef(new Map<string, number>());
+  const routeRef = useRef(routeKey); routeRef.current = routeKey;
+  const startAtTop = useRef(false);
   const mainRef = useRef<HTMLElement>(null);
   const documentViews = [{ id: "invoices", label: "Invoices" }, { id: "desjardins", label: "Desjardins" }, { id: "blue-cross", label: "Blue Cross" }] as const;
   const documentKind = view === "documents" || view === "invoices" ? "invoices" : view === "desjardins" ? "desjardins" : view === "blue-cross" ? "blue-cross" : null;
@@ -71,7 +72,9 @@ export default function App() {
   const pageName = view === "vehicle" ? "Vehicles" : view === "property" ? "Property search" : view === "contributions" ? "Finances — Contributions" : nav.find(item => item.id === view)?.label || documentViews.find(item => item.id === view)?.label || otherViews.find(item => item.id === view)?.label || "FamilyHub";
   useEffect(() => {
     document.title = `${pageName} · FamilyHub`;
-    const frame = requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[view] || 0, behavior: "instant" }));
+    const top = startAtTop.current ? 0 : scrollPositions.current.get(routeKey) ?? 0;
+    startAtTop.current = false;
+    const frame = requestAnimationFrame(() => window.scrollTo({ top, behavior: "instant" }));
     return () => cancelAnimationFrame(frame);
   }, [view, pageName, routeKey]);
   useEffect(() => {
@@ -79,7 +82,8 @@ export default function App() {
       // Purchase info owns a same-URL history entry; its Back closes the modal only.
       const purchase = document.querySelector<HTMLElement>(".grocery-purchases[data-purchase-dialog-url]");
       if (purchase?.dataset.purchaseDialogUrl === location.href && purchase.querySelector("dialog[open]")) return;
-      scrollPositions.current[viewRef.current] = window.scrollY;
+      scrollPositions.current.set(routeRef.current, window.scrollY);
+      startAtTop.current = false;
       setAnimateMobileNav(false);
       setView(viewFromQuery());
       setRouteKey(location.search);
@@ -111,7 +115,8 @@ export default function App() {
   const openTarget = (href: string, animateNav = false) => {
     const url = new URL(href, location.href);
     if (url.origin !== location.origin || url.pathname !== location.pathname) return;
-    scrollPositions.current[view] = window.scrollY;
+    scrollPositions.current.set(routeKey, window.scrollY);
+    startAtTop.current = url.searchParams.has("tab") || url.searchParams.has("record");
     setAnimateMobileNav(animateNav);
     history.pushState({}, "", url);
     setView(viewFromQuery());
@@ -145,17 +150,17 @@ export default function App() {
       <main className="app-main" id="main-content" tabIndex={-1} ref={mainRef}>
         <SectionBoundary key={view} label={pageName} onHome={() => navigate("today")}>
         <Suspense fallback={<div role="status" className="notice">Loading section…</div>}>
-        {view === "today" && <TodayView hub={state} onNavigate={navigate} onOpenTarget={openTarget} commandOpen={commandOpen} onCommandOpenChange={setCommandOpen} />}
+        {view === "today" && <TodayView key={workerContextKey} hub={state} onNavigate={navigate} onOpenTarget={openTarget} commandOpen={commandOpen} onCommandOpenChange={setCommandOpen} />}
         {view === "inbox" && <InboxView hub={state} />}
         {view === "notifications" && <NotificationsView hub={state} onNavigate={navigate} />}
         {view === "reimbursements" && <ReimbursementsView key={routeKey} hub={state} />}
         {documentKind && <div className="view-stack"><nav className="segment-tabs document-tabs" aria-label="Document sources">{documentViews.map(item => <button type="button" key={item.id} className={documentKind === item.id ? "active" : ""} aria-current={documentKind === item.id ? "page" : undefined} onClick={() => navigate(item.id)}>{item.label}</button>)}</nav><DocumentLibraryView key={documentKind} hub={state} kind={documentKind} /></div>}
         {view === "savings" && <SavingsView key={routeKey} hub={state} onNavigate={navigate} />}
         {view === "projects" && <ProjectsView onNavigate={navigate} />}
-        {view === "vehicle" && <VehicleProjectView key={`${projectContextKey}:${routeKey}`} initialListingId={new URLSearchParams(routeKey).get("record") ?? undefined} config={state.worker} onBack={() => navigate("projects")} />}
-        {view === "property" && <PropertyProjectView key={`${projectContextKey}:${routeKey}`} initialListingId={new URLSearchParams(routeKey).get("record") ?? undefined} config={state.worker} onBack={() => navigate("projects")} />}
+        {view === "vehicle" && <VehicleProjectView key={`${workerContextKey}:${routeKey}`} initialListingId={new URLSearchParams(routeKey).get("record") ?? undefined} config={state.worker} onBack={() => navigate("projects")} />}
+        {view === "property" && <PropertyProjectView key={`${workerContextKey}:${routeKey}`} initialListingId={new URLSearchParams(routeKey).get("record") ?? undefined} config={state.worker} onBack={() => navigate("projects")} />}
         {view === "mortgage" && <MortgageView worker={state.worker} />}
-        {(view === "finances" || view === "contributions") && <FinancesView key={routeKey} hub={state} onNavigate={navigate} initialTab={view === "contributions" ? "contributions" : undefined} />}
+        {(view === "finances" || view === "contributions") && <FinancesView key={`${workerContextKey}:${routeKey}`} hub={state} onNavigate={navigate} onOpenTarget={openTarget} initialTab={view === "contributions" ? "contributions" : undefined} />}
         {view === "groceries" && <CoursesView key={routeKey} config={state.worker} plannerItems={state.planner.GroceryItems} />}
         {view === "other" && <section className="view-stack more-hub"><PageHeader title="More" subtitle="All your tools in one place">{!installed && installPrompt && <button type="button" className="button secondary" onClick={() => void installApp()}><Download size={15} aria-hidden="true" />Install</button>}</PageHeader><div className="other-grid">{otherViews.map(item => { const Icon = item.icon; return <button type="button" key={item.id} className="other-link" onClick={() => navigate(item.id)}><span className="other-icon"><Icon size={22} aria-hidden="true" /></span><span><strong>{item.label}</strong><small>{item.description}</small></span><ChevronRight size={18} aria-hidden="true" /></button>; })}</div></section>}
         {view === "plan" && <PlanView hub={state} />}
