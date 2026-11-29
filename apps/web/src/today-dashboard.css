@@ -1,0 +1,178 @@
+/* Today uses the two personal goals and the next action as one reading sequence. */
+.proactive-shell .today-dashboard {
+  /* Keep the saved route position while paired readings fill in above it. */
+  overflow-anchor: none;
+  --goal-panel: #f0f2e9;
+  --goal-border: #cbd6c8;
+  --goal-ink: #203c34;
+  --goal-muted: #425b4f;
+  --action-panel: #fcf3dc;
+  --action-edge: #ac842e;
+  --action-border: #dbcfaa;
+}
+:root[data-theme="dark"] .proactive-shell .today-dashboard {
+  --goal-panel: #20342f;
+  --goal-border: #4d6960;
+  --goal-ink: #edf5eb;
+  --goal-muted: #bacdc3;
+  --action-panel: #383123;
+  --action-edge: #d5b36a;
+  --action-border: #756544;
+}
+.proactive-shell .today-dashboard h1 {
+  font-family: Georgia, "Times New Roman", serif;
+  color: var(--ink);
+  font-size: clamp(2.18rem, 4.7vw, 3.25rem);
+  font-weight: 400;
+  line-height: 1.02;
+  letter-spacing: -.055em;
+}
+.today-cockpit {
+  display: grid;
+  gap: clamp(14px, 2.4vw, 24px);
+  align-items: start;
+}
+.today-cockpit > *, .today-goals-pair > * { min-width: 0; }
+.today-goals {
+  padding: clamp(12px, 2.2vw, 22px);
+  border: 1px solid var(--goal-border);
+  border-radius: var(--radius-lg);
+  background: var(--goal-panel);
+  color: var(--goal-ink);
+}
+.today-goals-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+}
+.today-dashboard .today-goals-heading h2,
+.today-dashboard .today-weekly-empty h2,
+.today-dashboard .today-additional-actions h2 {
+  margin: 0;
+  font-size: clamp(1rem, 2.1vw, 1.2rem);
+  line-height: 1.22;
+  letter-spacing: -.025em;
+}
+.today-goals-heading > span {
+  font-size: .76rem;
+  line-height: 1.4;
+  color: var(--goal-muted);
+  font-variant-numeric: tabular-nums;
+}
+.today-goals-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 6px 10px;
+  margin-top: 10px;
+}
+.today-goal-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--goal-ink);
+}
+.today-goal-missing small { color: var(--goal-muted); }
+.today-goal-empty-ring {
+  width: clamp(64px, 17vw, 88px);
+  aspect-ratio: 1;
+  margin-bottom: 3px;
+  border: 2px dashed var(--goal-muted);
+  border-radius: 50%;
+}
+.proactive-shell .today-dashboard .opportunity-first {
+  row-gap: 7px;
+  padding: clamp(12px, 2vw, 20px);
+  background: var(--action-panel);
+  border-color: var(--action-border);
+  border-inline-start: 4px solid var(--action-edge);
+  border-radius: 4px var(--radius-lg) var(--radius-lg) 4px;
+}
+.proactive-shell .today-dashboard .opportunity-first .opportunity-description,
+.proactive-shell .today-dashboard .opportunity-first .opportunity-qualification { margin-top: 2px; }
+.proactive-shell .today-dashboard .opportunity-first .opportunity-icon { width: 27px; height: 27px; }
+.proactive-shell .today-dashboard .opportunity-first .opportunity-icon svg { width: 17px; height: 17px; }
+.proactive-shell .today-dashboard .opportunity-first h3 {
+  font-size: clamp(1.08rem, 3.5vw, 1.45rem);
+  text-wrap: pretty;
+}
+.proactive-shell .today-dashboard .today-money { margin-top: 0; }
+.proactive-shell .today-dashboard .today-section-heading { margin-bottom: 5px; }
+.today-weekly-empty {
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+}
+.today-weekly-empty p,
+.today-dashboard-note { margin: 7px 0 0; color: var(--muted); font-size: .83rem; }
+.today-goals .today-dashboard-note { color: var(--goal-muted); }
+@media (min-width: 1050px) {
+  .today-cockpit { grid-template-columns: minmax(0, .95fr) minmax(0, 1.2fr); }
+  .today-weekly-slot { grid-column: 1 / -1; }
+}
+@media (max-width: 859px) {
+  .proactive-shell .today-dashboard .today-intro {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px 10px;
+  }
+  .proactive-shell .today-dashboard .today-source-status { max-width: 100%; }
+  .proactive-shell .today-dashboard .opportunity-first .opportunity-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1px 10px;
+  }
+  .proactive-shell .today-dashboard .opportunity-first .opportunity-details { min-width: 48px; }
+}
+@media (forced-colors: active) {
+  .today-goals, .today-goal-empty-ring, .today-dashboard .opportunity-first { border-color: CanvasText; }
+}
+
+.today-dashboard .today-refresh-result:empty { margin: 0; }
+
+/* Keep the next action and the four dated bars together on a portrait phone. */
+@media (min-width: 360px) and (max-width: 599px) {
+  .proactive-shell .today-dashboard .today-intro .page-heading { padding-inline-end: 0; }
+  .proactive-shell .today-dashboard .today-intro {
+    display: grid;
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 7px;
+    padding-inline-end: 51px;
+  }
+  .proactive-shell .today-dashboard .today-source-status {
+    justify-self: end;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .today-dashboard .today-source-status .source-indicators { gap: 1px; }
+  .today-dashboard .today-source-status .source-dot { width: 3px; height: 10px; flex-basis: 3px; }
+  .today-dashboard .today-source-status > svg { flex-shrink: 0; }
+  .proactive-shell .today-dashboard .opportunity-first .opportunity-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px;
+  }
+  .proactive-shell .today-dashboard .opportunity-first .opportunity-details {
+    gap: 4px;
+    padding-inline: 6px;
+    text-align: left;
+  }
+  .proactive-shell .today-dashboard .opportunity-first { row-gap: 5px; }
+  .today-cockpit { gap: 10px; }
+  .today-dashboard .today-goals { padding-block: 9px; }
+  .today-dashboard .today-goals-pair { margin-top: 5px; }
+  .today-weekly-slot .weekly-preview { padding-block: 9px; }
+  .today-weekly-slot .weekly-preview .weekly-bars { margin-block: 5px; }
+  .today-weekly-slot .weekly-preview .weekly-bar { grid-template-rows: auto 30px auto; row-gap: 3px; }
+}

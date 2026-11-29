@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { contributionMetrics, validateContributions, type ContributionCard, type SourcePersonalGoal } from "../src/contributions";
+import { contributionGoalEvidence, contributionMetrics, validateContributions, type ContributionCard, type SourcePersonalGoal } from "../src/contributions";
 const card: ContributionCard = { kind: "rrsp", currency: "CAD", goalCents: 600000, identifiedCents: 100000, deadline: "2030-03-01", attribution: "confirmed", beneficiary: null, beneficiaryConfirmed: false, weeklyPaid: [{id: "fixture-1", date: "2030-01-01", amountCents: 100000}], oneOffPaid: [], unassigned: [], weeklyForecast: {amountCents: 25000, count: 4, totalCents: 100000, assumption: "Rythme fictif maintenu."}, warnings: [] };
 const snapshot = { schema: "familyhub.contributions-ui.v1" as const, evaluatedOn: "2030-01-01", daysPerMonth: 30, plans: [card] };
 test("forecast reduces remaining effort but never progress or reached status", () => {
@@ -83,4 +83,24 @@ test("source goals validate posted amounts independently for RRSP and RESP", () 
       { status: "unavailable", remainingCents: null }, { status: "partial", payments: [], sentCents: 0, remainingCents: null },
     ]) assert.throws(() => check({ ...complete, ...patch } as SourcePersonalGoal));
   }
+});
+
+test("the shared goal selector separates confirmed, partially identified and unknown values", () => {
+  const dated = { ...card, sourceAsOf: "2030-01-01T08:00:00Z" };
+  const state = (updates: Partial<ContributionCard> = {}) =>
+    contributionGoalEvidence({ ...dated, ...updates }, snapshot.evaluatedOn);
+
+  assert.equal(state(), "confirmed");
+  assert.equal(state({ identifiedCents: 0, weeklyPaid: [] }), "confirmed");
+  assert.equal(state({ warnings: ["coverage-incomplete"] }), "identified");
+  assert.equal(state({ sourceAsOf: null }), "identified");
+  assert.equal(state({ warnings: ["coverage-incomplete"], identifiedCents: 0, weeklyPaid: [] }), "unknown");
+  assert.equal(state({ warnings: ["source-unavailable"] }), "unknown");
+  assert.equal(state({ warnings: ["new-unrecognised-warning"] }), "unknown");
+  assert.equal(state({ sourceAsOf: "2030-01-02T01:00:00Z" }), "unknown");
+  assert.equal(state({ attribution: "unconfirmed" }), "unknown");
+  assert.equal(state({ kind: "resp", beneficiaryConfirmed: false }), "unknown");
+  assert.equal(state({ kind: "resp", beneficiaryConfirmed: true, beneficiary: "Sample" }), "confirmed");
+  assert.equal(state({ inferredCents: 12_345, inferredPayments: [inferredRow] }), "confirmed");
+  assert.equal(contributionMetrics({ ...dated, inferredCents: 12_345 }, snapshot).percent, contributionMetrics(dated, snapshot).percent);
 });

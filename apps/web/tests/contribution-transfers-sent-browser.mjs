@@ -86,6 +86,7 @@ try {
                 await page.keyboard.press("Enter");
                 const sheet = page.getByRole("dialog", { name: "Transfers sent", exact: true });
                 await sheet.waitFor();
+                assert.ok(await sheet.getByText(/Receipt by the plan and tax treatment require separate evidence/).isVisible());
                 const recorded = sheet.locator("section").filter({ has: page.getByRole("heading", { name: "Recorded transfers", exact: true }) });
                 assert.equal(await recorded.getByRole("listitem").count(), sent ? 1 : 0);
                 if (sent) {

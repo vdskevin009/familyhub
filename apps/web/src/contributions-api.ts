@@ -2,9 +2,9 @@ import type { WorkerConfig } from "./types";
 import { workerRequestHeaders } from "./worker-transport";
 import { validateContributions, type ContributionsSnapshot, type InferredContributionPayment } from "./contributions";
 
-export async function fetchContributions(config: WorkerConfig, signal: AbortSignal): Promise<ContributionsSnapshot> {
+export async function fetchContributions(config: WorkerConfig, signal: AbortSignal, options: { sourceGoals?: boolean } = {}): Promise<ContributionsSnapshot> {
   if (!config.Endpoint || !config.ApiKey) throw new Error("Pair your PC in More to view your contributions.");
-  const response = await fetch(config.Endpoint.replace(/\/$/, "") + "/contributions/progress?sourceGoals=1", {
+  const response = await fetch(config.Endpoint.replace(/\/$/, "") + "/contributions/progress" + (options.sourceGoals ? "?sourceGoals=1" : ""), {
     headers: workerRequestHeaders(config, false), cache: "no-store", signal,
   });
   if (!response.ok) throw new Error(response.status === 404 ? "Contributions are unavailable on this PC. Update the worker to continue." : "Contributions are unavailable. Check the connection to your PC, then try again.");
