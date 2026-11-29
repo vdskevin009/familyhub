@@ -37,7 +37,7 @@ function GoalRing({ plan, sentCents, previous, evaluatedOn, identifiedOnly = fal
       </svg>
       <div className="contribution-ring-centre">
         <span className={compact ? "contribution-ring-number compact" : "contribution-ring-number"}>{label}{identifiedOnly && <span className="sr-only"> of personal goal.</span>}</span>
-        {identifiedOnly ? <span className="contribution-ring-certainty">Partial</span> : <span>of goal</span>}
+        {tone === "reached" && percent >= 100 && <span className="goal-reached-check" aria-hidden="true"><Check strokeWidth={3} /></span>}
       </div>
     </div>
     {!identifiedOnly && <progress className="sr-only" max={100} value={clamped} aria-label={`${title(plan.kind)}: progress toward your personal goal`}
@@ -52,7 +52,7 @@ function UnconfirmedGoalRing() {
       <svg viewBox="0 0 120 120" focusable="false">
         <circle className="contribution-ring-dashed" cx="60" cy="60" r="52" pathLength="100" />
       </svg>
-      <div className="contribution-ring-centre"><span>Not<br />established</span></div>
+      <div className="contribution-ring-centre"><span>—</span></div>
     </div>
   </div>;
 }
@@ -65,18 +65,18 @@ function TransferGoalCard({ plan, previous, evaluatedOn, onOpen }: { plan: Contr
   return <article className={`contribution-card${reached ? " reached" : ""}`} aria-labelledby={`contribution-${plan.kind}`} data-goal-tone={tone}>
     <header>
       <div><h2 id={`contribution-${plan.kind}`}>{title(plan.kind)}</h2>{plan.beneficiary && <p>{plan.beneficiary}</p>}</div>
-      {tone !== "neutral" && <span className="goal-tone-caption contribution-achieved">{reached && <span className="goal-reached-check" aria-hidden="true"><Check strokeWidth={3} /></span>}{goalStateLabel[tone]}</span>}
+      {tone !== "neutral" && <span className="goal-tone-caption contribution-achieved">{goalStateLabel[tone]}</span>}
     </header>
     <div className="contribution-figure has-ring">
+      {sentCents === null ? <UnconfirmedGoalRing /> : <GoalRing plan={plan} previous={previous} evaluatedOn={evaluatedOn} sentCents={sentCents} identifiedOnly={status !== "complete"} />}
       <dl className="contribution-summary">
-        <div className="contribution-identified"><dt>Transfers sent</dt><dd>{sentCents === null ? "Not established" : money(sentCents, plan.currency)}</dd></div>
+        <div className="contribution-identified"><dt>{status === "partial" && sentCents !== null ? "Transfers observed" : "Transfers sent"}</dt><dd>{sentCents === null ? "Not established" : money(sentCents, plan.currency)}</dd></div>
         <div><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
         {remainingCents !== null && <div><dt>Remaining to send</dt><dd>{money(remainingCents, plan.currency)}</dd></div>}
       </dl>
-      {sentCents === null ? <UnconfirmedGoalRing /> : <GoalRing plan={plan} previous={previous} evaluatedOn={evaluatedOn} sentCents={sentCents} identifiedOnly={status !== "complete"} />}
     </div>
     {status !== "complete" && <p className="contribution-state"><CircleAlert size={16} aria-hidden="true" />
-      <span>{status === "partial" ? "Partial transfer history." : "Transfer total unavailable."} {goal.warnings.filter(w => ["source-unavailable","sending-evidence-unavailable","owner-rules-unavailable","source-account-unverified","beneficiary-unverified","attribution-incomplete","pending-excluded"].includes(w)).map(transferWarning).join(" ")}</span></p>}
+      <span>{status === "partial" ? "Partial transfer history." : "Transfer total unavailable."}</span></p>}
     <button type="button" className="contribution-open" onClick={onOpen}>View transfers sent<ChevronRight size={18} aria-hidden="true" /></button>
   </article>;
 }
@@ -85,7 +85,7 @@ function TransferGoalDetails({ plan, evaluatedOn }: { plan: ContributionCard; ev
   const goal = plan.sourcePersonalGoal;
   const forecast = plan.weeklyForecast;
   return <div className="contribution-details">
-    <p>This personal goal counts posted transfers sent to {plan.beneficiary ? `the ${title(plan.kind)} for ${plan.beneficiary}` : `this ${title(plan.kind)}`} when the destination is identified.</p>
+    <p>Only posted transfers with an identified destination count toward this goal.</p>
     <dl className="contribution-detail-summary">
       <div><dt>Transfers sent</dt><dd>{goal.sentCents === null ? "Not established" : money(goal.sentCents, plan.currency)}</dd></div>
       <div><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
