@@ -167,20 +167,33 @@ let pairingKey = "";
 let persisted: PersistedState = { watches: [] };
 let schedulerBusy = false;
 
+async function startupFile(path: string): Promise<string | null> {
+  try { return await readFile(path, "utf8"); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
 async function ensureState(): Promise<void> {
   await mkdir(stateDir, { recursive: true });
-  try {
-    pairingKey = (await readFile(keyPath, "utf8")).trim();
-  } catch {
+  const [savedKey, savedState] = await Promise.all([startupFile(keyPath), startupFile(statePath)]);
+  if (savedKey !== null && !savedKey.trim()) throw new Error("Existing pairing key is empty.");
+  if (savedState !== null) {
+    if (savedKey === null) throw new Error("Pairing key missing from an existing installation.");
+    const parsed = JSON.parse(savedState);
+    if (!Array.isArray(parsed?.watches) || !parsed.watches.every((w: unknown) => w !== null && typeof w === "object" && !Array.isArray(w))) {
+      throw new Error("Existing watch state is invalid.");
+    }
+    persisted = parsed;
+  }
+  if (savedKey === null) {
     pairingKey = randomBytes(32).toString("base64url");
-    await writeFile(keyPath, pairingKey + "\n", { encoding: "utf8", mode: 0o600 });
+    await writeFile(keyPath, pairingKey + "\n", { encoding: "utf8", mode: 0o600, flag: "wx" });
+  } else {
+    pairingKey = savedKey.trim();
   }
-  try {
-    const parsed = JSON.parse(await readFile(statePath, "utf8")) as Partial<PersistedState>;
-    persisted = { watches: Array.isArray(parsed.watches) ? parsed.watches : [] };
-  } catch {
-    await saveState();
-  }
+  if (savedState === null) await writeFile(statePath, JSON.stringify(persisted, null, 2), { encoding: "utf8", mode: 0o600, flag: "wx" });
 }
 
 async function saveState(): Promise<void> {
@@ -287,8 +300,8 @@ async function runDueWatches(): Promise<void> {
       const last = watch.LastRunAt ? Date.parse(watch.LastRunAt) : 0;
       if (!last || now - last >= cadenceMs) {
         try { await executeWatch(watch); }
-        catch (error) {
-          console.error("Automatic watch failed:", watch.Query, error);
+        catch {
+          console.error("Automatic watch failed; private request and error details omitted.");
           watch.LastRunAt = new Date().toISOString();
           await saveState();
         }
@@ -305,8 +318,13 @@ function pathParts(urlValue: string | undefined): string[] {
 }
 
 const requestThrottle = new WorkerRequestThrottle();
+let initialized = false;
 const server = createServer(async (request, response) => {
   addWorkerSecurityHeaders(response);
+  if (!initialized) {
+    json(response, 503, { error: "Worker startup is incomplete." });
+    return;
+  }
   const origin = typeof request.headers.origin === "string" ? request.headers.origin : undefined;
   if (request.method === "OPTIONS") {
     if (!requestThrottle.allowed("preflight", request)) {
@@ -737,7 +755,7 @@ const server = createServer(async (request, response) => {
       }
     }
     if (request.method === "GET" && parts.length === 1 && parts[0] === "health") {
-      json(response, 200, { status: "ok", codex: "sdk-ready", version, capabilities: [FINANCE_REGISTER_CAPABILITY, ACCOUNT_HISTORY_CAPABILITY, ACCOUNT_CAPTURES_CAPABILITY, SOURCE_EXPENSES_CAPABILITY, SOURCE_INVENTORY_CAPABILITY, "finance-balance-observations-v1", "contribution-progress-v1", "bluecross-import-jobs-v1", "attachment-preparation-v1", "grocery-purchase-four-retailers-v1", "grocery-purchase-estimates-v1", "grocery-purchase-resolution-v1", "household-events-v1", "opportunity-actions-v1", "notification-lifecycle-v1", "actionable-push-v1", "insurance-reference-v1", "vehicle-project-v1", "property-project-v1", "project-sync-receipts-v1", "mortgage-evidence-v1", "mortgage-contacts-v1", "mortgage-assistant-v1", "grocery-collection-v1", "grocery-source-type-v1", "grocery-fulfillment-v1", "grocery-comparison-evidence-v1", "grocery-source-estimates-v1", "grocery-receipts-v1", "grocery-planning-v1", "grocery-weekly-v1", groceryExpandedListCapability] }, origin);
+      json(response, 200, { status: "ok", codex: "sdk-ready", version, capabilities: ["worker-startup-preservation-v1", FINANCE_REGISTER_CAPABILITY, ACCOUNT_HISTORY_CAPABILITY, ACCOUNT_CAPTURES_CAPABILITY, SOURCE_EXPENSES_CAPABILITY, SOURCE_INVENTORY_CAPABILITY, "finance-balance-observations-v1", "contribution-progress-v1", "bluecross-import-jobs-v1", "attachment-preparation-v1", "grocery-purchase-four-retailers-v1", "grocery-purchase-estimates-v1", "grocery-purchase-resolution-v1", "household-events-v1", "opportunity-actions-v1", "notification-lifecycle-v1", "actionable-push-v1", "insurance-reference-v1", "vehicle-project-v1", "property-project-v1", "project-sync-receipts-v1", "mortgage-evidence-v1", "mortgage-contacts-v1", "mortgage-assistant-v1", "grocery-collection-v1", "grocery-source-type-v1", "grocery-fulfillment-v1", "grocery-comparison-evidence-v1", "grocery-source-estimates-v1", "grocery-receipts-v1", "grocery-planning-v1", "grocery-weekly-v1", groceryExpandedListCapability] }, origin);
       return;
     }
 
@@ -810,22 +828,26 @@ const server = createServer(async (request, response) => {
   }
 });
 
-await ensureState();
-await mkdir(researchDirectory, { recursive: true });
-await savingsResearch.initialize();
-await initializeInvoices();
-await initializeBlueCrossStatus();
-await initializeDesjardinsStatus();
-server.listen(port, host, () => {
-  console.log("");
-  console.log("FamilyHub local worker");
-  console.log("----------------------");
-  console.log("Listening: http://" + host + ":" + port);
-  console.log("Pairing key stored locally at " + keyPath);
-  console.log("Allowed origins: " + [...allowedOrigins].join(", "));
-  console.log("");
-  console.log("Keep this terminal private. The key is stored at " + keyPath);
+// A competing process must lose the socket before it can initialize any store.
+await new Promise<void>((resolve, reject) => {
+  server.once("error", reject);
+  server.listen(port, host, () => { server.off("error", reject); resolve(); });
 });
+try {
+  await ensureState();
+  await mkdir(researchDirectory, { recursive: true });
+  await savingsResearch.initialize();
+  await initializeInvoices();
+  await initializeBlueCrossStatus();
+  await initializeDesjardinsStatus();
+} catch {
+  server.close();
+  throw new Error("Worker startup stopped. Check the existing files locally before retrying.");
+}
+initialized = true;
+console.log("FamilyHub local worker ready on http://" + host + ":" + port);
+console.log("Pairing key stored locally at " + keyPath);
+console.log("Allowed origins: " + [...allowedOrigins].join(", "));
 setInterval(() => void runDueWatches(), 15 * 60_000);
 void runDueWatches();
 setInterval(() => void scanNotifications(), 15 * 60_000);
