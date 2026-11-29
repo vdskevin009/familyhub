@@ -5,7 +5,7 @@ import { weeklySpending, type SpendingWeek, type WeeklySpendingModel } from "../
 import { useWeeklyMotion, useWeeklyReveal } from "../weekly-motion";
 import { useFinanceDialogHistory } from "../use-finance-dialog-history";
 import { Sheet } from "../ui/primitives";
-import { comparison, dateLabel, money, WeekBars } from "./WeeklySpending";
+import { comparison, dateLabel, displayedCents, money, WeekBars } from "./WeeklySpending";
 
 function scopeLabel(model: WeeklySpendingModel, week: SpendingWeek) {
   if (week.cents === null) return "No posted spending is established for this scope.";
@@ -46,7 +46,7 @@ export default function WeeklySpending({ state, register, accountId, currency, s
     {week ? <>
       <div ref={board} className="weekly-board weekly-shared-surface">
         <p className="weekly-period">Week ending {dateLabel(week.to, true)}</p>
-        <strong className="weekly-net"><span aria-hidden="true">{week.cents === null ? "Not established" : money(Math.round(week.cents * progress),currency)}</span><span className="weekly-visually-hidden">{week.cents === null ? "Not established" : money(week.cents,currency)}</span></strong>
+        <strong className="weekly-net"><span aria-hidden="true">{week.cents === null ? "Not established" : money(displayedCents(week.cents, progress),currency)}</span><span className="weekly-visually-hidden">{week.cents === null ? "Not established" : money(week.cents,currency)}</span></strong>
         <p className="weekly-comparison">{change || scopeLabel(model,week)}</p>
         <WeekBars model={model} selected={week.to} onSelect={setSelectedDate} progress={progress}/>
         <p className="weekly-caption">{registerReadFailed && !refreshing && model.through ? "Last available register through " + dateLabel(model.through, true) + ". Refresh failed." : useSeed ? "Showing the last saved register while updating." : change ? scopeLabel(model,week) : "Posted spending less refunds · " + model.accountName}</p>

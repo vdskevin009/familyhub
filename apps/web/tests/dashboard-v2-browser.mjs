@@ -113,7 +113,7 @@ const responses = {
 async function pairThroughSettings(page, endpoint, pairingKey, version) {
   const nav = page.getByRole("navigation", { name: /^(Main|Mobile) navigation$/ });
   await nav.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("button", { name: /Settings and tools/ }).click();
+  await page.locator("main").getByRole("button", { name: /Settings and tools/ }).click();
   await page.getByLabel("Worker endpoint").fill(endpoint);
   await page.getByLabel("Pairing key").fill(pairingKey);
   await page.getByRole("button", { name: "Test connection", exact: true }).click();
@@ -411,7 +411,7 @@ async function collectDashboard(page, mode, width, height, motion) {
   await page.waitForFunction(() => document.querySelector('[data-goal-kind="rrsp"]')?.dataset.goalState === "unknown");
   assert.equal(await goal.locator("[data-goal-percent], [data-goal-amount]").count(), 0);
   assert.equal(await resp.locator("[data-goal-percent], [data-goal-amount]").count(), 0);
-  await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "Finances", exact: true }).click();
+  await page.getByRole("navigation", { name: /^(Main|Mobile) navigation$/ }).getByRole("button", { name: "Finances", exact: true }).click();
   const jump = page.getByRole("link", { name: "Weekly spending", exact: true });
   await jump.waitFor(); await jump.click(); await select.waitFor();
   await page.waitForFunction(() => scrollY === 0);
@@ -508,7 +508,7 @@ try {
         await page.getByText("Source unavailable", { exact: true }).first().waitFor();
         assert.equal(await page.locator("[data-goal-amount]").count(), 0, "Switching the paired source clears the previous amounts");
         assert.doesNotMatch(await page.locator("main").innerText(), /\$3,600|\$1,000|\$120/);
-        await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "Finances", exact: true }).click();
+        await page.getByRole("navigation", { name: /^(Main|Mobile) navigation$/ }).getByRole("button", { name: "Finances", exact: true }).click();
         await page.getByRole("link", {name: "Weekly spending", exact: true}).click();
         await page.getByText(/Weekly spending is not established/).waitFor();
         assert.equal(await page.locator(".weekly-net, [data-goal-amount]").count(), 0);

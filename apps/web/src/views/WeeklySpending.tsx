@@ -19,6 +19,8 @@ export function money(cents: number, currency: string, short = false) {
   }
   return formatter.format(cents / 100);
 }
+export const displayedCents = (cents: number, progress: number) => Math.round(cents * progress) || 0;
+
 export function comparison(week: SpendingWeek, currency: string) {
   if (week.delta === null) return null;
   if (week.delta === 0) return "Same observed net as the previous week";
@@ -32,7 +34,7 @@ export function WeekBars({ model, selected, onSelect, progress = 1 }: { model: W
     {model.weeks.map(week => {
       const value = week.cents;
       const height = value === null ? 0 : Math.abs(value / span) * 100;
-      const drawn = value === null ? null : Math.round(value * progress);
+      const drawn = value === null ? null : displayedCents(value, progress);
       const selectedWeek = selected === week.to;
       const label = dateLabel(week.to, true) + ", " + (value === null ? "not established" : money(value, model.currency) + " " + model.currency + " observed");
       const contents = <><span className="weekly-bar-amount" aria-hidden="true" data-visual-cents={drawn ?? undefined}>{drawn === null ? "—" : money(drawn, model.currency, true)}</span>
@@ -73,7 +75,7 @@ export function WeeklySpendingPreview({ state, status, onOpen }: {
       }
       onOpen();
     }}>
-    <div className="weekly-topline"><h2>Weekly spending</h2><strong aria-hidden="true">{cents !== null && model ? money(Math.round(cents * progress), model.currency) : "Not established"}</strong></div>
+    <div className="weekly-topline"><h2>Weekly spending</h2><strong aria-hidden="true">{cents !== null && model ? money(displayedCents(cents, progress), model.currency) : "Not established"}</strong></div>
     <span className="weekly-visually-hidden" id="today-weekly-description">{last && `Week ending ${dateLabel(last.to, true)}. `}{cents !== null && model ? money(cents, model.currency) : "Not established"}. {caption}.</span>
     {last && model && <><p aria-hidden="true">Week ending {dateLabel(last.to, true)} · {model.currency}</p><WeekBars model={model} selected={last.to} progress={progress}/></>}
     <p className="weekly-preview-note" role={status === "error" ? "status" : undefined}>{caption}</p>
