@@ -1,3 +1,5 @@
+import { gapsInPeriod, validTransactionGaps } from "./finance-import-coverage";
+import type { FinanceImportGap } from "../../worker/src/finance-model";
 /** Read-only private projection. No default household goal or beneficiary. */
 export type ContributionPayment = { id: string; date: string; amountCents: number };
 export type SourcePersonalGoal = {
@@ -28,8 +30,12 @@ export type ContributionsSnapshot = {
   schema: "familyhub.contributions-ui.v1";
   evaluatedOn: string;
   daysPerMonth: number;
+  transactionGaps?: FinanceImportGap[];
   plans: ContributionCard[];
 };
+
+export const contributionGaps = (plan: ContributionCard, snapshot: ContributionsSnapshot) =>
+  gapsInPeriod(snapshot.transactionGaps, plan.from ?? "", plan.deadline < snapshot.evaluatedOn ? plan.deadline : snapshot.evaluatedOn);
 
 const dayTime = (value: string): number => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
@@ -64,6 +70,7 @@ export function validateContributions(value: unknown): ContributionsSnapshot {
   const bad = () => { throw new Error("Contribution data was invalid. No amounts were used."); };
   if (!s || s.schema !== "familyhub.contributions-ui.v1" || !Number.isFinite(dayTime(s.evaluatedOn)) || !Number.isFinite(s.daysPerMonth) || s.daysPerMonth < 1 || s.daysPerMonth > 366 || !Array.isArray(s.plans) || s.plans.length > 2) return bad();
   const kinds = new Set<string>(), assignedTransfers = new Set<string>();
+  if (!validTransactionGaps(s.transactionGaps)) return bad();
   for (const p of s.plans) {
     if (!p || !["rrsp", "resp"].includes(p.kind) || kinds.has(p.kind) || !/^[A-Z]{3}$/.test(p.currency) || !cents(p.goalCents) || p.goalCents <= 0 || !cents(p.identifiedCents) || !Number.isFinite(dayTime(p.deadline)) || !["confirmed", "unconfirmed"].includes(p.attribution) || (p.beneficiary !== null && typeof p.beneficiary !== "string") || typeof p.beneficiaryConfirmed !== "boolean" || !Array.isArray(p.warnings) || p.warnings.some(w => typeof w !== "string")) return bad();
     kinds.add(p.kind);
@@ -97,7 +104,12 @@ export function validateContributions(value: unknown): ContributionsSnapshot {
     const f = p.weeklyForecast;
     if (f !== null && (p.kind !== "rrsp" || !cents(f?.amountCents) || !cents(f?.count) || !cents(f?.totalCents) || f.totalCents !== f.amountCents * f.count || typeof f.assumption !== "string" || !f.assumption.trim())) return bad();
   }
-  return s;
+  if (!s.transactionGaps?.length) return s;
+  // Today, Weekly spending and Contributions use the same scoped coverage warning.
+  const plans = s.plans.map(plan => contributionGaps(plan, s).length && !plan.warnings.includes("coverage-incomplete")
+    ? { ...plan, warnings: [...plan.warnings, "coverage-incomplete"] }
+    : plan);
+  return { ...s, plans };
 }
 
 export function contributionMetrics(plan: ContributionCard, snapshot: Pick<ContributionsSnapshot, "evaluatedOn" | "daysPerMonth">) {

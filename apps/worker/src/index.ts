@@ -47,6 +47,7 @@ import { GroceryPurchaseResolutionStore } from "./grocery-purchase-resolution-st
 import { groceryExpandedListCapability, groceryPlanningMaxBytes } from "./grocery-planning.js";
 import { GroceryResearch } from "./grocery-research.js";
 import { importConnectorMessage, claimPreparation, confirmOwnerAdjudication } from "./invoices.js";
+import { requireClaimUploadConfirmation } from "./claim-preparation.js";
 import { parseLoginRecoveryRequest } from "./portal-login-recovery.js";
 import { portalReconnectStatus, startPortalReconnect } from "./portal-reconnect.js";
 import { diagnoseClaimWindow, claimWindowState, openClaimBrowser, inspectClaimStep, fillClaimStep, claimSessionExpense, closeClaimBrowser, forgetClaimServiceChoices, suggestClaimServiceChoices, verifyClaimStep, prepareCurrentClaimStep, retryCurrentClaimReceipt } from "./claim-browser.js";
@@ -80,7 +81,7 @@ type ResearchWatch = {
 };
 type PersistedState = { watches: ResearchWatch[] };
 
-const version = "2.30.4";
+const version = "2.30.6";
 let claimOperationBusy = false;
 const host = process.env.FAMILYHUB_WORKER_HOST?.trim() || "127.0.0.1";
 const port = Number(process.env.FAMILYHUB_WORKER_PORT || "4713");
@@ -419,8 +420,10 @@ const server = createServer(async (request, response) => {
       if (request.method === "POST") { json(response, 200, await opportunityActions.mutate(await readJson(request, 4_000)), origin); return; }
     }
     if (parts[0] === "notifications" && parts.length === 1) {
-      if (request.method === "GET") { json(response, 200, notificationClientSnapshot(await notifications.read(), new URL(request.url || "/", "http://familyhub.local").searchParams.get("actionAlerts") === "1"), origin); return; }
-      if (request.method === "POST") { json(response, 200, notificationClientSnapshot(await notifications.mutate(await readJson(request, 12_000)), new URL(request.url || "/", "http://familyhub.local").searchParams.get("actionAlerts") === "1"), origin); return; }
+      const params = new URL(request.url || "/", "http://familyhub.local").searchParams;
+      const actionAlerts = params.get("actionAlerts") === "1", projectPrices = params.get("projectPrices") === "1";
+      if (request.method === "GET") { json(response, 200, notificationClientSnapshot(await notifications.read(), actionAlerts, projectPrices), origin); return; }
+      if (request.method === "POST") { json(response, 200, notificationClientSnapshot(await notifications.mutate(await readJson(request, 12_000)), actionAlerts, projectPrices), origin); return; }
     }
     if (parts[0] === "groceries") {
       if (parts.length === 2 && parts[1] === "purchase-resolution") {
@@ -599,7 +602,7 @@ const server = createServer(async (request, response) => {
         const previous = claimSessionExpense(body.sessionId);
         const fresh = claimPreparation(previous.expenseId, previous.insurer);
         if (fresh.blocked || JSON.stringify(fresh.fields) !== JSON.stringify(previous.fields) || JSON.stringify(fresh.conflicts) !== JSON.stringify(previous.conflicts)) throw new Error("The invoice or duplicate evidence changed. Prepare the claim again.");
-        if (body.attachment != null && previous.insurer === "blue-cross" && body.uploadConfirmed !== true) throw new Error("Confirm uploading this original PDF to the permanent Blue Cross claims record.");
+        requireClaimUploadConfirmation(previous.insurer, body.attachment, body.uploadConfirmed);
         json(response, 200, await fillClaimStep(body.sessionId, body.revision, body.values, body.attachment, invoiceAttachment, body.rememberServiceChoices), origin); return;
       }
       throw new Error("Unknown preparation action. Submission is not supported.");
@@ -754,7 +757,7 @@ const server = createServer(async (request, response) => {
       }
     }
     if (request.method === "GET" && parts.length === 1 && parts[0] === "health") {
-      json(response, 200, { status: "ok", codex: "sdk-ready", version, capabilities: ["worker-startup-preservation-v1", FINANCE_REGISTER_CAPABILITY, ACCOUNT_HISTORY_CAPABILITY, ACCOUNT_CAPTURES_CAPABILITY, SOURCE_EXPENSES_CAPABILITY, SOURCE_INVENTORY_CAPABILITY, "finance-balance-observations-v1", "contribution-progress-v1", "bluecross-import-jobs-v1", "attachment-preparation-v1", "grocery-purchase-four-retailers-v1", "grocery-purchase-estimates-v1", "grocery-purchase-resolution-v1", "household-events-v1", "opportunity-actions-v1", "notification-lifecycle-v1", "actionable-push-v1", "insurance-reference-v1", "vehicle-project-v1", "property-project-v1", "project-sync-receipts-v1", "mortgage-evidence-v1", "mortgage-contacts-v1", "mortgage-assistant-v1", "grocery-collection-v1", "grocery-source-type-v1", "grocery-fulfillment-v1", "grocery-comparison-evidence-v1", "grocery-source-estimates-v1", "grocery-receipts-v1", "grocery-planning-v1", "grocery-weekly-v1", groceryExpandedListCapability] }, origin);
+      json(response, 200, { status: "ok", codex: "sdk-ready", version, capabilities: ["finance-transaction-refresh-v1", "worker-startup-preservation-v1", FINANCE_REGISTER_CAPABILITY, ACCOUNT_HISTORY_CAPABILITY, ACCOUNT_CAPTURES_CAPABILITY, SOURCE_EXPENSES_CAPABILITY, SOURCE_INVENTORY_CAPABILITY, "finance-balance-observations-v1", "contribution-progress-v1", "bluecross-import-jobs-v1", "attachment-preparation-v1", "grocery-purchase-four-retailers-v1", "grocery-purchase-estimates-v1", "grocery-purchase-resolution-v1", "household-events-v1", "opportunity-actions-v1", "notification-lifecycle-v1", "actionable-push-v1", "project-price-notices-v1", "insurance-reference-v1", "vehicle-project-v1", "property-project-v1", "project-sync-receipts-v1", "mortgage-evidence-v1", "mortgage-contacts-v1", "mortgage-assistant-v1", "grocery-collection-v1", "grocery-source-type-v1", "grocery-fulfillment-v1", "grocery-comparison-evidence-v1", "grocery-source-estimates-v1", "grocery-receipts-v1", "grocery-planning-v1", "grocery-weekly-v1", groceryExpandedListCapability] }, origin);
       return;
     }
 

@@ -90,7 +90,7 @@ try {
     await open(); await page.locator(".notification-card").first().waitFor(); assert.equal((await page.evaluate(() => window.__notificationCalls)).length, 0);
     assert.equal(await page.locator(".notification-manage[open]").count(), 0, "Reminder controls start collapsed, without changing decisions");
     assert.equal(await page.locator(".notification-evidence[open]").count(), 0, "Source context is available through explicit disclosure");
-    await page.getByText("At most one automatic alert per day", { exact: true }).waitFor();
+    await page.getByText("At most one automatic push notification per day", { exact: true }).waitFor();
     await noOverflow(); await page.screenshot({ path: join(output, `overview-${width}.png`), fullPage: true });
     const policyCard = page.locator(".notification-card").filter({ hasText: "Bank of Canada changed its policy rate" });
     await policyCard.getByText("Policy rate · verify personal impact.", { exact: true }).waitFor();

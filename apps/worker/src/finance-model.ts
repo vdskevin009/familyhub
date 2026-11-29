@@ -157,6 +157,14 @@ export type FinanceData = {
     coverage: FinanceCoverage[];
     limits: string[];
 };
+export type FinanceImportGap = {
+    from: string; through: string; expected: number | null; received: number;
+    added: number; alreadyRecorded: number; pending: number; excluded: number;
+    reasons: ("missing-rows" | "pagination" | "coverage" | "invalid-rows" | "ambiguous-identity")[];
+};
+export type FinanceRefreshReceipt = {
+    sourceKey: string; evidenceHash: string; retrievedAt: string; accountKeys: string[]; run: FinanceImportGap;
+};
 export type FinanceState = {
     schema: 1;
     revision: string;
@@ -165,6 +173,8 @@ export type FinanceState = {
     decisions: Record<string, FinanceDecision>;
     decisionHistory: FinanceAuditEvent[];
     operations?: FinanceOperation[];
+    transactionRefreshes?: FinanceRefreshReceipt[];
+    transactionGaps?: FinanceImportGap[];
     imports: { hash: string; at: string; added: number; collection?: FinanceCollection | null }[];
 };
 export type FinanceAuditEvent = {

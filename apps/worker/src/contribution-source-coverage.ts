@@ -10,7 +10,7 @@ import { financeFeedQueries } from "./finances-full-feed.js";
 import { contributionTransferReference } from "./contribution-inference.js";
 
 type SourceAccount = { accountId: string; sourceKey: string };
-type ArchiveScope = { from: string; through: string; collectedAt: string; keys: string[]; snapshot?: SourceExpensesSnapshot };
+type ArchiveScope = { from: string; through: string; collectedAt: string; keys: string[]; refreshAccountKeys?: Record<string,string>; snapshot?: SourceExpensesSnapshot };
 export type ContributionSourceEvidence = {
     source: SourceExpensesState;
     bindings: FinanceRegisterBindings;
@@ -27,7 +27,8 @@ export function archiveGoalCoverage(bundle: Record<string, any>, now: Date): Arc
     const plan = proof.plan;
     const pairs = Object.keys(plan.accounts).map(k => JSON.parse(k) as [string, string]);
     const keys = pairs.map(([item, account]) => sourceExpenseKey("account", item, account));
-    const scope: ArchiveScope = { from:plan.from, through:plan.through, collectedAt:new Date(proof.retrievedAt).toISOString(), keys };
+    const refreshAccountKeys = Object.fromEntries(pairs.map((pair, index) => [keys[index],hash(pair)]));
+    const scope: ArchiveScope = { from:plan.from, through:plan.through, collectedAt:new Date(proof.retrievedAt).toISOString(), keys, refreshAccountKeys };
     const feed = bundle.pluginFeedEvidence;
     if (feed?.schema !== "familyhub.finances-full-feed.v1" || feed.retrievedAt !== proof.retrievedAt ||
         plan.retrievedAt !== proof.retrievedAt || hash(feed.evidence) !== feed.rawSha256) return scope;
@@ -94,6 +95,9 @@ export async function readContributionSourceEvidence(directory:string, state:Fin
 export function sourceGoalCoverage(state:FinanceState, sources:SourceAccount[], from:string, through:string,
     evidence?:ContributionSourceEvidence): boolean {
     if (!state.data || !evidence || evidence.unavailableArchiveCount || !sources.length) return false;
+    const overlaps = (gap:{from:string;through:string}) => gap.from <= through && gap.through >= from;
+    if (!state.transactionRefreshes && state.transactionGaps?.some(overlaps)) return false;
+    const unresolved = state.transactionRefreshes?.filter(receipt => receipt.run.reasons.length && overlaps(receipt.run)) ?? [];
     const ledger = new Map(state.data.transactions.map(t=>[t.id,t]));
     return sources.every(({accountId,sourceKey}) => {
         if (evidence.bindings.accounts[sourceKey] !== accountId) return false;
@@ -101,6 +105,8 @@ export function sourceGoalCoverage(state:FinanceState, sources:SourceAccount[], 
         const lastFull = relevant.filter(a=>a.snapshot && a.from <= from && a.through >= through && a.collectedAt.slice(0,10) >= through)
             .sort((a,b)=>b.collectedAt.localeCompare(a.collectedAt))[0];
         if (!lastFull) return false;
+        const refreshKey = lastFull.refreshAccountKeys?.[sourceKey];
+        if (unresolved.some(receipt => !refreshKey || !receipt.accountKeys.length || receipt.accountKeys.includes(refreshKey))) return false;
         const current = relevant.filter(a=>a.collectedAt >= lastFull.collectedAt)
             .sort((a,b)=>b.collectedAt.localeCompare(a.collectedAt));
         const seen = new Map<string,string>();

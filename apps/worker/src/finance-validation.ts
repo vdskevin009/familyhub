@@ -5,6 +5,7 @@ import {
     type FinanceState,
 } from "./finance-model.js";
 import { financeTimestamp, financeCollection } from "./finance-observations.js";
+import { isFinanceImportGap } from "./finance-transaction-gaps.js";
 /** Fail closed before serving or editing a damaged private ledger. Never repair it on read. */
 export function validateFinanceState(value: unknown): FinanceState {
     const bad = (): never => {
@@ -37,6 +38,17 @@ export function validateFinanceState(value: unknown): FinanceState {
     const s = object(value),
         d = object(s.data);
     if (s.schema !== 1) bad();
+    if (s.transactionRefreshes !== undefined || s.transactionGaps !== undefined) {
+        const receipts = array(s.transactionRefreshes, 5000);
+        for (const entry of receipts) {
+            const r = object(entry);
+            if (![r.sourceKey, r.evidenceHash].every(k => /^[a-f0-9]{64}$/.test(txt(k, 64))) || !isFinanceImportGap(r.run)) bad();
+            financeTimestamp(r.retrievedAt);
+            if (array(r.accountKeys, 100).some((k: unknown) => typeof k !== "string" || !/^[a-f0-9]{64}$/.test(k)) ||
+                new Set(r.accountKeys).size !== r.accountKeys.length) bad();
+        }
+        if (JSON.stringify(array(s.transactionGaps, 5000)) !== JSON.stringify(receipts.filter(r => r.run.reasons.length).map(r => r.run))) bad();
+    }
     txt(s.revision, 100);
     txt(s.importedAt, 100);
     date(d.collectedOn);

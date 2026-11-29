@@ -82,3 +82,33 @@ test('unconfirmed apply never replays or writes report',()=>fixture(async librar
  await assert.rejects(()=>syncContributionEvidence({pages,mapping:p,contributionPlan:{},reportStore:{save:async()=>{saves++;}},transport:{read:()=>library.read(),preview:bundle=>library.import({bundle,apply:false}),apply:async()=>{writes++; throw new Error('Synthetic lost response');}}}),/unconfirmed/);
  assert.equal(writes,1); assert.equal(saves,0); assert.equal((await library.read()).revision,state.revision);
 }));
+test('native per-page count rejects incomplete terminal materialization and accepts an independently complete refresh exactly once',()=>fixture(async library=>{
+ const before=await library.read(),{row,pages}=evidence();
+ const next={...row,transaction_id:'fiction-tx-terminal',date:'2030-03-03',amount:87,normalized_amount:-87};
+ const base={...pages[0].result,result_count:1};
+ const first={requestCursor:null,result:{...base,has_more:true,next_cursor:'attempt-1-next'}};
+ const missing={requestCursor:'attempt-1-next',result:{...base,items:[]}};
+ const makePlan=(state,retrievedAt)=>{const p=plan(state,row);p.retrievedAt=retrievedAt;p.resolutions[pluginTransactionKey(next)]={kind:'new'};return p;};
+ const p=makePlan(before,'2030-04-01T12:00:00Z');
+ for(const broken of [[first],[first,missing],[first,{...missing,requestCursor:'wrong'}],
+   [first,{...missing,result:{...missing.result,items:[next],result_count:2}}],
+   [{...first,result:{...first.result,result_count:0}},missing]]) {
+   assert.throws(()=>prepareFinancesPluginImport(broken,p,before));
+ }
+ for(const bad of [-1,1.5,'1',null]) assert.throws(()=>prepareFinancesPluginImport([{requestCursor:null,result:{...base,result_count:bad}}],p,before));
+ assert.deepEqual(await library.read(),before);
+ const retryFirst={requestCursor:null,result:{...base,has_more:true,next_cursor:'attempt-2-next'}};
+ const retryLast={requestCursor:'attempt-2-next',result:{...base,items:[next]}};
+ assert.throws(()=>prepareFinancesPluginImport([first,retryLast],p,before));
+ const retry=[retryFirst,retryLast];
+ const prepared=prepareFinancesPluginImport(retry,p,before);
+ assert.equal((await library.import({bundle:prepared.bundle,apply:false})).added,2);
+ assert.deepEqual(await library.read(),before);
+ assert.equal((await library.import({bundle:prepared.bundle,apply:true,expectedRevision:before.revision})).added,2);
+ const after=await library.read(), key='finances:'+pluginTransactionKey(row);
+ assert.equal(after.data.transactions.filter(tx=>tx.id===key).length,1);
+ const repeat=prepareFinancesPluginImport(retry,makePlan(after,'2030-04-02T12:00:00Z'),after);
+ assert.equal((await library.import({bundle:repeat.bundle,apply:false})).added,0);
+ assert.equal((await library.import({bundle:repeat.bundle,apply:true,expectedRevision:after.revision})).added,0);
+ assert.equal((await library.read()).data.transactions.filter(tx=>tx.id===key).length,1);
+}));

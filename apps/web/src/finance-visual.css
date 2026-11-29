@@ -73,3 +73,13 @@
   .finance-view .finance-bars-signed .finance-bar-track { border-left: 1px solid CanvasText; border-right: 1px solid CanvasText; }
   .contributions-view :is(button, summary):focus-visible { outline-color: Highlight; }
 }
+.finance-import-notice .finance-import-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: .5rem;
+}
+.finance-import-counts dd {
+  margin: .15rem 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

@@ -101,6 +101,13 @@ export function prepareClaim(expenseId: string, insurer: Insurer, invoices: Invo
 }
 export type ClaimPreparation = ReturnType<typeof prepareClaim>;
 
+export function requireClaimUploadConfirmation(insurer: Insurer, attachment: unknown, confirmed: unknown) {
+  if (attachment == null || confirmed === true) return;
+  throw new Error(insurer === "blue-cross"
+    ? "Confirm uploading this original PDF to the permanent Blue Cross claims record."
+    : "Confirm sending the selected original PDF to Desjardins before attaching it.");
+}
+
 // Map against options actually present in the chosen insurer's current form.
 // Different clinical designations are never globally aliased.
 export function exactServiceOption(service: string | null, options: { value: string; label: string }[]): string | null {

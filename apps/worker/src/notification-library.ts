@@ -1,4 +1,5 @@
 import { actionCategories, isActionCategory, newProjectActions, openClaimActions } from "./actionable-projects.js";
+import { projectPriceNotices, validateProjectPriceState, type ProjectPriceState } from "./project-price-notices.js";
 import { readFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { atomicJson } from "./private-store.js";
@@ -12,15 +13,18 @@ type Device = { id: string; label: string; subscription: PushSubscriptionData; c
 type StoredEvent = NotificationEvent & { pendingDeviceIds?: string[] };
 type ActionableKind = typeof actionCategories[number];
 type ActionableDiskExtension = { schema: 1; initialized: ActionableKind[]; preferences: Record<ActionableKind, boolean>; events: StoredEvent[] };
+type PriceDiskExtension = { schema: 1; cursors: ProjectPriceState; events: StoredEvent[] };
+const priceKind = "project-price";
+const isStandardEvent = (event: StoredEvent) => event.kind !== priceKind && !isActionCategory(event.kind);
+const isPriceSource = (source: Candidate["source"]) => source === "vehicles" || source === "properties";
 const historyLimit = 500;
-type Stored = { monitoring?: Monitoring[]; insuranceDatesInitialized?: boolean; decisions?: Record<string, NotificationDecision>; lastAutomaticPushAt?: string; schema: 1; revision: string; initialized: Candidate["source"][]; seen: string[]; events: StoredEvent[]; preferences: NotificationPreferences; devices: Device[]; scannedAt?: string; sourceErrors: string[] };
-export type NotificationSnapshot = Omit<Stored, "schema" | "seen" | "initialized" | "devices" | "events"> & { events: NotificationEvent[]; devices: Omit<Device, "subscription" | "publicKey">[]; pushConfigured: boolean; publicKey: string | null; pushSetupError?: string; lifecycleSupported: true; deliveryPolicy: typeof notificationDeliveryPolicy };
+type Stored = { priceCursors?: ProjectPriceState; monitoring?: Monitoring[]; insuranceDatesInitialized?: boolean; decisions?: Record<string, NotificationDecision>; lastAutomaticPushAt?: string; schema: 1; revision: string; initialized: Candidate["source"][]; seen: string[]; events: StoredEvent[]; preferences: NotificationPreferences; devices: Device[]; scannedAt?: string; sourceErrors: string[] };
+export type NotificationSnapshot = Omit<Stored, "schema" | "seen" | "initialized" | "devices" | "events" | "priceCursors"> & { events: NotificationEvent[]; devices: Omit<Device, "subscription" | "publicKey">[]; pushConfigured: boolean; publicKey: string | null; pushSetupError?: string; lifecycleSupported: true; projectPricesSupported?: true; deliveryPolicy: typeof notificationDeliveryPolicy };
 /** Old PWA versions cannot render the additive actionable kinds. */
-export function notificationClientSnapshot(snapshot: NotificationSnapshot, supported: boolean): NotificationSnapshot {
-  const events = supported
-    ? snapshot.events.slice().sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).slice(-historyLimit)
-    : snapshot.events.filter(e => !isActionCategory(e.kind));
-  return { ...snapshot, events };
+export function notificationClientSnapshot(snapshot: NotificationSnapshot, actionAlerts: boolean, projectPrices = false): NotificationSnapshot {
+  const events = snapshot.events.filter(event => (actionAlerts || !isActionCategory(event.kind)) && (projectPrices || event.kind !== priceKind));
+  if (actionAlerts || projectPrices) events.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  return { ...snapshot, events: events.slice(-historyLimit), ...(projectPrices ? {projectPricesSupported: true} : {}) };
 }
 export class NotificationConflict extends Error {}
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -39,14 +43,24 @@ export class NotificationLibrary {
   }
   private async load(): Promise<Stored> {
     try {
-      const { actionableAlerts, ...legacy } = JSON.parse(await readFile(this.path, "utf8")) as Stored & { actionableAlerts?: unknown };
+      const { actionableAlerts, projectPriceAlerts, ...legacy } = JSON.parse(await readFile(this.path, "utf8")) as Stored & { actionableAlerts?: unknown; projectPriceAlerts?: unknown };
       // 2.30.2 validates nested field names strictly but preserves unknown top-level metadata.
       // Keep the original collections readable and writable by that worker during rollback.
       if (!legacy || !Array.isArray(legacy.events) || legacy.events.length > historyLimit
-        || legacy.events.some(event => isActionCategory(event?.kind))
+        || legacy.events.some(event => !event || !isStandardEvent(event)) || Object.hasOwn(legacy, "priceCursors")
         || !Array.isArray(legacy.initialized) || legacy.initialized.some(isActionCategory)
         || !legacy.preferences || Object.keys(legacy.preferences).some(isActionCategory)) throw new Error();
       const data = legacy;
+      // 2.30.3 preserves unknown top-level extensions on its own reads and writes.
+      // Keep events/cursors out of every nested collection that older writers validate.
+      if (projectPriceAlerts !== undefined) {
+        const extension = projectPriceAlerts as Partial<PriceDiskExtension> | null;
+        if (!extension || extension.schema !== 1 || !Array.isArray(extension.events) || extension.events.length > historyLimit
+          || extension.events.some(e => e?.kind !== priceKind || !["vehicle", "property"].includes(e.target?.view)
+            || !text(e.target.recordId, 160) || !e.target.recordId || e.pushState !== "handled" || e.pendingDeviceIds !== undefined)) throw new Error();
+        data.priceCursors = validateProjectPriceState(extension.cursors);
+        data.events = [...data.events, ...extension.events];
+      }
       if (actionableAlerts !== undefined) {
         const a = actionableAlerts as Partial<ActionableDiskExtension> | null;
         if (!a || a.schema !== 1 || !Array.isArray(a.initialized) || a.initialized.some(k => !isActionCategory(k))
@@ -60,7 +74,7 @@ export class NotificationLibrary {
       if (data?.schema === 1 && data.preferences && data.preferences.mortgage === undefined) data.preferences.mortgage = true; // Additive category; existing choices preserved, first evidence remains silent.
       for (const kind of ["policy", "grocery", "claim-deadline"] as const) if (data?.schema === 1 && data.preferences && data.preferences[kind] === undefined) data.preferences[kind] = true;
       for (const kind of actionCategories) if(data?.schema===1 && data.preferences && data.preferences[kind]===undefined)data.preferences[kind]=false;
-      if (!data || data.schema !== 1 || !text(data.revision, 100) || !Array.isArray(data.initialized) || data.initialized.some(s => !sources.includes(s)) || !Array.isArray(data.seen) || data.seen.some(id => typeof id !== "string" || !idPattern.test(id)) || !Array.isArray(data.events) || data.events.length > 2 * historyLimit || !data.preferences || notificationKinds.some(k => typeof data.preferences[k] !== "boolean") || Object.keys(data.preferences).some(k => !notificationKinds.includes(k as typeof notificationKinds[number])) || !Array.isArray(data.devices) || data.devices.length > 20 || !Array.isArray(data.sourceErrors) || data.sourceErrors.some(s => !text(s, 100)) || data.scannedAt !== undefined && !timestamp(data.scannedAt)) throw new Error();
+      if (!data || data.schema !== 1 || !text(data.revision, 100) || !Array.isArray(data.initialized) || data.initialized.some(s => !sources.includes(s)) || !Array.isArray(data.seen) || data.seen.some(id => typeof id !== "string" || !idPattern.test(id)) || !Array.isArray(data.events) || data.events.length > 3 * historyLimit || !data.preferences || notificationKinds.some(k => typeof data.preferences[k] !== "boolean") || Object.keys(data.preferences).some(k => !notificationKinds.includes(k as typeof notificationKinds[number])) || !Array.isArray(data.devices) || data.devices.length > 20 || !Array.isArray(data.sourceErrors) || data.sourceErrors.some(s => !text(s, 100)) || data.scannedAt !== undefined && !timestamp(data.scannedAt)) throw new Error();
       if (new Set(data.events.map(e => e.id)).size !== data.events.length || new Set(data.devices.map(d => d.id)).size !== data.devices.length) throw new Error();
       if (data.lastAutomaticPushAt !== undefined && !timestamp(data.lastAutomaticPushAt) || data.decisions !== undefined && (!data.decisions || typeof data.decisions !== "object" || Array.isArray(data.decisions) || Object.keys(data.decisions).length > 5000 || Object.entries(data.decisions).some(([id, d]) => !idPattern.test(id) || !this.validDecision(d)))) throw new Error();
       if (data.insuranceDatesInitialized !== undefined && typeof data.insuranceDatesInitialized !== "boolean") throw new Error();
@@ -68,7 +82,7 @@ export class NotificationLibrary {
       for (const event of data.events) {
         if (event.pendingDeviceIds !== undefined && (!Array.isArray(event.pendingDeviceIds) || event.pendingDeviceIds.length > 20 || event.pendingDeviceIds.some(id => !idPattern.test(id)))) throw new Error();
         if (event.groupId !== undefined && !idPattern.test(event.groupId) || event.evidenceVersion !== undefined && !idPattern.test(event.evidenceVersion) || event.actionable !== undefined && typeof event.actionable !== "boolean" || event.expiresAt !== undefined && !timestamp(event.expiresAt) || event.priority !== undefined && (!Number.isInteger(event.priority) || event.priority < 0 || event.priority > 3) || event.pushState !== undefined && !["pending", "handled", "expired"].includes(event.pushState)) throw new Error();
-        if (!idPattern.test(event.id) || !notificationKinds.includes(event.kind) || !text(event.title, 1000) || !text(event.detail, 5000) || !timestamp(event.createdAt) || event.readAt !== undefined && !timestamp(event.readAt) || event.sourceDate !== undefined && !timestamp(event.sourceDate) || typeof event.baseline !== "boolean" || typeof event.active !== "boolean" || !["savings", "finances", "reimbursements", "mortgage", "groceries", "property", "vehicle"].includes(event.target?.view)) throw new Error();
+        if (!idPattern.test(event.id) || (event.kind !== priceKind && !notificationKinds.includes(event.kind)) || !text(event.title, 1000) || !text(event.detail, 5000) || !timestamp(event.createdAt) || event.readAt !== undefined && !timestamp(event.readAt) || event.sourceDate !== undefined && !timestamp(event.sourceDate) || typeof event.baseline !== "boolean" || typeof event.active !== "boolean" || !["savings", "finances", "reimbursements", "mortgage", "groceries", "property", "vehicle"].includes(event.target?.view)) throw new Error();
         if (event.links !== undefined && (!Array.isArray(event.links) || event.links.length > 3 || event.links.some(l => { if (!text(l.label, 200) || !text(l.url, 2000)) return true; try { const u = new URL(l.url); return u.protocol !== "https:" || !!u.username || !!u.password; } catch { return true; } }))) throw new Error();
         const target = event.target;
         if (Object.keys(target).some(k => !["view", "recordId", "queue", "tab", "accountId", "from", "to", "currency", "sources"].includes(k)) || [target.recordId, target.accountId, target.from, target.to, target.currency].some(v => v !== undefined && !text(v, 500)) || target.queue !== undefined && target.queue !== "unmatched" || target.tab !== undefined && !["investments", "tickets"].includes(target.tab) || target.sources !== undefined && typeof target.sources !== "boolean") throw new Error();
@@ -90,16 +104,24 @@ export class NotificationLibrary {
     const d = state.decisions?.[event.groupId ?? event.id];
     return d?.evidenceVersion === (event.evidenceVersion ?? event.id) ? d : undefined;
   }
+  private retainedEvents(events: StoredEvent[]) {
+    return [...events.filter(isStandardEvent).slice(-historyLimit),
+      ...events.filter(e => isActionCategory(e.kind)).slice(-historyLimit),
+      ...events.filter(e => e.kind === priceKind).slice(-historyLimit)];
+  }
   private async save(state: Stored) {
     state.revision = randomUUID();
     const initialized = state.initialized.filter((k): k is ActionableKind => isActionCategory(k));
     const preferences = Object.fromEntries(actionCategories.map(k => [k, state.preferences[k]])) as ActionableDiskExtension["preferences"];
     const events = state.events.filter(e => isActionCategory(e.kind)).slice(-historyLimit);
+    const { priceCursors, ...shared } = state;
+    const priceEvents = state.events.filter(e => e.kind === priceKind).slice(-historyLimit);
     await atomicJson(this.path, {
-      ...state,
+      ...shared,
+      ...(priceCursors || priceEvents.length ? { projectPriceAlerts: { schema: 1, cursors: priceCursors ?? {}, events: priceEvents } satisfies PriceDiskExtension } : {}),
       initialized: state.initialized.filter(k => !isActionCategory(k)),
       preferences: Object.fromEntries(Object.entries(state.preferences).filter(([k]) => !isActionCategory(k))),
-      events: state.events.filter(e => !isActionCategory(e.kind)).slice(-historyLimit),
+      events: state.events.filter(isStandardEvent).slice(-historyLimit),
       actionableAlerts: { schema: 1, initialized, preferences, events } satisfies ActionableDiskExtension,
     });
   }
@@ -125,6 +147,16 @@ export class NotificationLibrary {
           }
         } catch { errors.push(domain === "vehicle" ? "projet auto" : "projet immobilier"); }
       }
+      for (const domain of ["vehicle", "property"] as const) {
+        const input = evidence.projects?.[domain];
+        if (!input || input.followingHistory === undefined) continue;
+        try {
+          const result = projectPriceNotices({ [domain]: { observations: input.observations, followingHistory: input.followingHistory } }, state.priceCursors ?? {}, now);
+          state.priceCursors = result.state;
+          ready.push(...result.ready);
+          candidates.push(...result.candidates);
+        } catch { errors.push(domain === "vehicle" ? "Vehicle price history" : "Property price history"); }
+      }
       const aged=openClaimActions(evidence.invoices,now);
       if(aged){ready.push("open-claim");candidates.push(...aged);}
       state.monitoring = monitoring;
@@ -136,6 +168,10 @@ export class NotificationLibrary {
       for (const event of state.events) {
         const candidate = current.get(event.id);
         if (candidate) {
+          if (event.kind === priceKind) {
+            event.active = candidate.sourceDate === event.sourceDate;
+            continue;
+          }
           const groupId = hash(candidate.groupKey ?? candidate.key), evidenceVersion = hash(candidate.evidenceKey ?? candidate.key);
           const legacy = !event.groupId ? state.decisions[event.id] : undefined;
           if (legacy?.evidenceVersion === event.id && !state.decisions[groupId]) state.decisions[groupId] = { ...legacy, evidenceVersion };
@@ -153,7 +189,7 @@ export class NotificationLibrary {
         // Collection reads can succeed independently. A different collector's status,
         // or this collector still running, cannot establish recovery of its old alert.
         } else if ((event.kind !== "collection" || evidence.collections?.some(c => ["idle", "up-to-date", "error", "login-required"].includes(c.state) && event.groupId === hash(`collection:${c.id}`)))
-          && ready.includes(actionCategories.find(k=>k===event.kind) ?? (event.kind === "policy" ? "policy" : event.kind === "grocery" ? "groceries" : event.kind === "claim-deadline" ? "claim-deadlines" : event.kind === "collection" ? "collections" : ["reimbursement", "unmatched"].includes(event.kind) ? "invoices" : event.target.view === "mortgage" ? "mortgage" : event.target.view === "savings" ? "contracts" : "finance"))) {
+          && ready.includes(event.kind === priceKind ? (event.target.view === "vehicle" ? "vehicles" : "properties") : actionCategories.find(k=>k===event.kind) ?? (event.kind === "policy" ? "policy" : event.kind === "grocery" ? "groceries" : event.kind === "claim-deadline" ? "claim-deadlines" : event.kind === "collection" ? "collections" : ["reimbursement", "unmatched"].includes(event.kind) ? "invoices" : event.target.view === "mortgage" ? "mortgage" : event.target.view === "savings" ? "contracts" : "finance"))) {
           event.active = false;
           if (event.pushState === "pending") event.pushState = "expired";
         }
@@ -165,16 +201,15 @@ export class NotificationLibrary {
         // Remember disabled discoveries silently so a later opt-in cannot replay a backlog.
         if (isActionCategory(c.kind) && !state.preferences[c.kind]) continue;
         const { key: _key, source, groupKey, evidenceKey, baselineGroup, pushEligible: _pushEligible, ...content } = c;
-        const baseline = !initial.has(source) || baselineGroup === "insurance-policy" && !state.insuranceDatesInitialized, groupId = hash(groupKey ?? c.key), evidenceVersion = hash(evidenceKey ?? c.key);
+        const baseline = c.kind !== priceKind && !initial.has(source) || baselineGroup === "insurance-policy" && !state.insuranceDatesInitialized, groupId = hash(groupKey ?? c.key), evidenceVersion = hash(evidenceKey ?? c.key);
         state.events.push({ ...content, id, groupId, evidenceVersion,
           createdAt: now.toISOString(), baseline, active: true, pushState: pendingState(c, baseline),
           ...(pendingState(c, baseline) === "pending" ? { pendingDeviceIds: [...pendingDeviceIds] } : {}) });
       }
       state.seen = [...seen];
       // New categories have their own retention and cannot evict legacy history.
-      state.events = [...state.events.filter(e => !isActionCategory(e.kind)).slice(-historyLimit),
-        ...state.events.filter(e => isActionCategory(e.kind)).slice(-historyLimit)];
-      state.initialized = [...new Set([...state.initialized, ...ready])];
+      state.events = this.retainedEvents(state.events);
+      state.initialized = [...new Set([...state.initialized, ...ready.filter(source => !isPriceSource(source))])];
       if (ready.includes("contracts")) state.insuranceDatesInitialized = true;
       state.scannedAt = now.toISOString(); state.sourceErrors = [...errors];
       let actionSnapshot: OpportunityActionsSnapshot | undefined, actionReadFailed = false;
@@ -299,7 +334,7 @@ export class NotificationLibrary {
           if (device.lastDelivery && Date.now() - Date.parse(device.lastDelivery.at) < 60_000) throw new Error("Wait one minute before testing again.");
           const id = hash(randomUUID());
           state.events.push({ id, kind: "collection", title: "Notification test", detail: "A paired device requested this test. Push service acceptance does not prove it arrived on the phone.", target: { view: "reimbursements" }, createdAt: new Date().toISOString(), active: true, baseline: false });
-          state.events = state.events.slice(-500);
+          state.events = this.retainedEvents(state.events);
           await this.deliver(state, [device], id, config, new Date());
         }
       } else throw new Error("Invalid notification action.");

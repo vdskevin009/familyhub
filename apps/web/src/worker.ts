@@ -1,3 +1,4 @@
+import { validTransactionGaps } from "./finance-import-coverage";
 import { ACCOUNT_HISTORY_CAPABILITY, validateFinanceAccountHistory, type FinanceAccountHistory } from "../../worker/src/finance-account-history-model";
 import { validateFinanceAccountCapturesState, type FinanceAccountCapturesState } from "../../worker/src/finance-account-captures-model";
 import { SOURCE_EXPENSES_CAPABILITY, validateSourceExpenses, validateSourceExpensesState, type SourceExpensesState, type SourceExpensesImportResult } from "../../worker/src/finance-source-expenses-model";
@@ -13,9 +14,9 @@ export function fetchSharedResearch(config: WorkerConfig): Promise<SharedResearc
 export async function fetchNotifications(config: WorkerConfig): Promise<import("../../worker/src/notification-library").NotificationSnapshot> {
   const health = await testWorker(config);
   if (!workerVersionAtLeast(health.version, "2.24.0")) throw new Error("Notifications require PC service 2.24.0 or later. Saved data and categories remain available.");
-  return request(config, "/notifications?actionAlerts=1");
+  return request(config, "/notifications?actionAlerts=1&projectPrices=1");
 }
-export const updateNotifications = (config: WorkerConfig, body: object) => request<import("../../worker/src/notification-library").NotificationSnapshot>(config, "/notifications?actionAlerts=1", { method: "POST", body: JSON.stringify(body) });
+export const updateNotifications = (config: WorkerConfig, body: object) => request<import("../../worker/src/notification-library").NotificationSnapshot>(config, "/notifications?actionAlerts=1&projectPrices=1", { method: "POST", body: JSON.stringify(body) });
 export function fetchSharedSavings(config: WorkerConfig): Promise<SharedLibrary> { return request(config, "/savings/contracts"); }
 export function fetchSharedSavingsDocument(config: WorkerConfig, id: string): Promise<SharedDocument> { return request(config, `/savings/documents/${encodeURIComponent(id)}`); }
 async function requireInsuranceSupport(config: WorkerConfig, contracts: SavingsContract[]) {
@@ -146,7 +147,11 @@ async function request<T>(config: WorkerConfig, path: string, init: RequestInit 
   return await response.json() as T;
 }
 
-export const fetchFinances = (config: WorkerConfig) => request<import("../../worker/src/finance-model").FinanceState>(config,"/finances");
+export async function fetchFinances(config: WorkerConfig) {
+    const state = await request<import("../../worker/src/finance-model").FinanceState>(config, "/finances");
+    if (!validTransactionGaps(state.transactionGaps)) throw new Error("Transaction coverage could not be verified.");
+    return state;
+}
 export async function fetchFinanceRegisterBindings(config: WorkerConfig): Promise<import("../../worker/src/finance-register-bindings").FinanceRegisterProof | null> {
   const health = await request<{ capabilities?: string[] }>(config, "/health");
   if (!health.capabilities?.includes("finance-register-bindings-v1")) return null;
