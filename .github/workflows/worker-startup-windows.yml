@@ -27,4 +27,7 @@ jobs:
       - run: npm ci
       - run: npm run build:worker
       - name: Validate isolated Windows worker recovery
+        # Match an ordinary Windows operator invocation: a PowerShell 7 parent
+        # can export its own module path to the child Windows PowerShell host.
+        shell: cmd
         run: node --test tests/worker-security.test.mjs tests/worker-supervisor.test.mjs
