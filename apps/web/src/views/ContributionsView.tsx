@@ -2,9 +2,8 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Check, ChevronRight, CircleAlert } from "lucide-react";
 import type { WorkerConfig } from "../types";
 import { PageHeader, Sheet } from "../ui/primitives";
-import { contributionMetrics, type ContributionCard, type ContributionPayment, type ContributionsSnapshot } from "../contributions";
+import { contributionGaps, contributionGoalEvidence, contributionMetrics, contributionSourceDay as sourceDay, formatContributionPercent as formattedPercent, hasCurrentSourceEvidence, type ContributionCard, type ContributionPayment, type ContributionsSnapshot } from "../contributions";
 import { fetchContributions } from "../contributions-api";
-import { gapsInPeriod } from "../finance-import-coverage";
 import FinanceImportNotice from "./FinanceImportNotice";
 import "../finance-visual.css";
 import "../contributions.css";
@@ -39,45 +38,6 @@ const inferenceRationale = (rationale: string) =>
     ? "The destination reference matches earlier transfers with confirmed allocation. Bank receipt has not been verified."
     : rationale;
 
-const sourceDay = (stamp?: string | null) => {
-  const day = stamp?.slice(0, 10);
-  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
-  const time = Date.parse(day + "T00:00:00Z");
-  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === day ? day : null;
-};
-const hasCurrentSourceEvidence = (plan: ContributionCard, evaluatedOn: string) => {
-  // Same calendar prefix as the detail display; do not shift the source date by timezone.
-  const day = sourceDay(plan.sourceAsOf);
-  return day !== null && day <= evaluatedOn;
-};
-const hasConfirmedAllocation = (plan: ContributionCard) =>
-  plan.attribution === "confirmed" && (plan.kind !== "resp" || plan.beneficiaryConfirmed);
-const planGaps = (plan: ContributionCard, snapshot: ContributionsSnapshot) =>
-  gapsInPeriod(snapshot.transactionGaps, plan.from ?? "", plan.deadline < snapshot.evaluatedOn ? plan.deadline : snapshot.evaluatedOn);
-const canShowGoalProgress = (plan: ContributionCard, snapshot: ContributionsSnapshot) =>
-  Number.isSafeInteger(plan.goalCents) && plan.goalCents > 0
-  && hasCurrentSourceEvidence(plan, snapshot.evaluatedOn) && !planGaps(plan, snapshot).length
-  && plan.warnings.length === 0
-  && hasConfirmedAllocation(plan);
-
-// These warnings describe missing coverage or observations already excluded from the reported amount.
-// Do not infer an identified ratio from an unverified account, misdated source, or unknown warning.
-const identifiedOnlyWarnings = new Set([
-  "source-freshness-unverified", "coverage-unverified", "coverage-incomplete", "source-not-current",
-  "pending-excluded", "excluded-observations", "source-limitations",
-]);
-const canShowIdentifiedRatio = (plan: ContributionCard, evaluatedOn: string) =>
-  plan.identifiedCents > 0 && hasConfirmedAllocation(plan)
-  && (plan.sourceAsOf == null || hasCurrentSourceEvidence(plan, evaluatedOn))
-  && plan.warnings.every(warning => identifiedOnlyWarnings.has(warning));
-
-const percentNumber = new Intl.NumberFormat("en-CA", { maximumFractionDigits: 2 });
-const formattedPercent = (percent: number) => {
-  if (percent > 0 && percent < 0.01) return "< 0.01%";
-  if (percent < 100 && percent >= 99.995) return "< 100%";
-  if (percent > 100 && percent < 100.005) return "> 100%";
-  return percentNumber.format(percent) + "%";
-};
 type RingValue = Pick<ContributionCard, "goalCents" | "beneficiary" | "deadline"> & { percent: number };
 function GoalRing({ plan, percent, previous, identifiedOnly = false }: { plan: ContributionCard; percent: number; previous?: RingValue; identifiedOnly?: boolean }) {
   const clamped = Math.min(100, percent);
@@ -133,7 +93,7 @@ function ContributionDetails({ plan, snapshot }: { plan: ContributionCard; snaps
     <Payments heading={plan.kind === "rrsp" ? "One-time contributions" : "Identified contributions"} rows={plan.kind === "rrsp" ? plan.oneOffPaid : [...plan.weeklyPaid, ...plan.oneOffPaid].sort((a, b) => b.date.localeCompare(a.date))} currency={plan.currency} />
     {inferenceLabel(plan.inferenceStatus) && <p className="contribution-caution">{inferenceLabel(plan.inferenceStatus)} Unknown amounts are not treated as zero.</p>}
     {(plan.inferredPayments?.length ?? 0) > 0 && <section className="contribution-inferred"><h3>Inferred allocation: {money(plan.inferredCents ?? 0, plan.currency)}</h3><p>The destination is inferred from past transfers. The bank has not confirmed receipt. These amounts are separate from identified contributions, progress and the amount remaining.</p><ul>{plan.inferredPayments!.map(row => <li key={row.id}><div><time dateTime={row.date}>{date(row.date)}</time><strong>{money(row.amountCents, plan.currency)}</strong></div><p>{inferenceRationale(row.rationale)}</p><p>{row.evidenceTransactionIds.length} historical reference(s). Collected on: {date(row.collectedAt.slice(0, 10))}, not a date of bank receipt.</p></li>)}</ul></section>}
-    <section><h3>Amount remaining</h3>{canShowGoalProgress(plan, snapshot) ? <><p>{money(m.remainingCents, plan.currency)}{plan.kind === "rrsp" ? " after forecast weekly contributions" : " left to contribute"}.</p><p>{m.monthlyCents === null ? "The deadline has passed. No monthly amount is estimated." : `About ${money(Math.round(m.monthlyCents), plan.currency)} per month.`} Assumption: one month = {snapshot.daysPerMonth} days, to be confirmed.</p></> : <p>The amount remaining cannot be confirmed. Check coverage and allocation.</p>}</section>
+    <section><h3>Amount remaining</h3>{contributionGoalEvidence(plan, snapshot.evaluatedOn) === "confirmed" ? <><p>{money(m.remainingCents, plan.currency)}{plan.kind === "rrsp" ? " after forecast weekly contributions" : " left to contribute"}.</p><p>{m.monthlyCents === null ? "The deadline has passed. No monthly amount is estimated." : `About ${money(Math.round(m.monthlyCents), plan.currency)} per month.`} Assumption: one month = {snapshot.daysPerMonth} days, to be confirmed.</p></> : <p>The amount remaining cannot be confirmed. Check coverage and allocation.</p>}</section>
     <section><h3>Excluded, unallocated transfers</h3><p>These transfers are not included in identified contributions or forecasts.</p>{plan.unassigned.length > 0 && <Payments heading="Needs review" rows={plan.unassigned} currency={plan.currency} />}{!plan.unassigned.length && <p>No unallocated transfers were found in the data received.</p>}</section>
     {plan.warnings.length > 0 && <section><h3>Data limitations</h3><ul>{[...new Set(plan.warnings.map(warningLabel))].map((warning, i) => <li key={i}>{warning}</li>)}</ul></section>}
   </div>;
@@ -155,7 +115,7 @@ export default function ContributionsView({ worker, embedded = false }: { worker
       if (controller.signal.aborted) return;
       const values: Partial<Record<ContributionCard["kind"], RingValue>> = {};
       for (const plan of result.plans) {
-        if (canShowGoalProgress(plan, result)) values[plan.kind] = { goalCents: plan.goalCents, deadline: plan.deadline, beneficiary: plan.beneficiary, percent: contributionMetrics(plan, result).percent };
+        if (contributionGoalEvidence(plan, result.evaluatedOn) === "confirmed") values[plan.kind] = { goalCents: plan.goalCents, deadline: plan.deadline, beneficiary: plan.beneficiary, percent: contributionMetrics(plan, result).percent };
       }
       setPrevious(lastVerified.current);
       lastVerified.current = values;
@@ -170,15 +130,16 @@ export default function ContributionsView({ worker, embedded = false }: { worker
   return <section className="view-stack contributions-view">
     {embedded ? <div className="compact-heading"><h2>Contributions</h2><button type="button" className="button secondary" aria-disabled={loading} onClick={() => { if (!loading) setAttempt(n => n + 1); }}>Refresh contributions</button></div> : <PageHeader title="Contributions"><button type="button" className="button secondary" aria-disabled={loading} onClick={() => { if (!loading) setAttempt(n => n + 1); }}>Refresh</button></PageHeader>}
     <div role="status" className={loading || error ? "notice" : "sr-only"}>{loading ? "Loading contributions…" : error || "Contributions loaded."}</div>
-    {snapshot && <FinanceImportNotice gaps={[...new Set(snapshot.plans.flatMap(plan => planGaps(plan, snapshot)))]} />}
+    {snapshot && <FinanceImportNotice gaps={[...new Set(snapshot.plans.flatMap(plan => contributionGaps(plan, snapshot)))]} />}
     <div className="contribution-cards">{(["rrsp", "resp"] as const).map(kind => {
       const plan = snapshot?.plans.find(p => p.kind === kind);
       if (plan?.warnings.includes("source-unavailable")) return <article className="contribution-card unavailable" key={kind}><h2>{title(kind)}</h2><p>Financial source unavailable</p><span>No amount assumed</span></article>;
       if (!plan || !snapshot) return <article className="contribution-card unavailable" key={kind}><h2>{title(kind)}</h2><p>{loading ? "Loading…" : error ? "Data unavailable" : "Private goal not configured"}</p><span>No amount assumed</span></article>;
       const m = contributionMetrics(plan, snapshot);
-      const partialImport = planGaps(plan, snapshot).length > 0;
-      const reliable = canShowGoalProgress(plan, snapshot);
-      const identifiedOnly = !reliable && canShowIdentifiedRatio(plan, snapshot.evaluatedOn);
+      const partialImport = contributionGaps(plan, snapshot).length > 0;
+      const evidence = contributionGoalEvidence(plan, snapshot.evaluatedOn);
+      const reliable = evidence === "confirmed";
+      const identifiedOnly = evidence === "identified";
       const reached = reliable && m.reached;
       const gap = Math.max(0, plan.goalCents - plan.identifiedCents);
       const coverage = partialImport || plan.warnings.length > 0 || !hasCurrentSourceEvidence(plan, snapshot.evaluatedOn);

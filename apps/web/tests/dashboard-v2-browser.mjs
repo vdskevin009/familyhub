@@ -1,0 +1,387 @@
+/** Built FamilyHub PWA, real settings/navigation, temporary contexts, fictional read-only worker. */
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { extname, resolve, sep } from "node:path";
+import { chromium } from "playwright";
+import { emptyPlan } from "../../worker/dist/grocery-planning.js";
+import { emptyMortgage } from "../../worker/dist/mortgage-model.js";
+import { parseFinancePreparation } from "../../worker/dist/finance-import.js";
+import { financeFixture } from "../../../tests/finance-fixture.mjs";
+import { contributionRingFixture } from "./contribution-ring-fixtures.mjs";
+
+const root = resolve(process.env.FAMILYHUB_BROWSER_DIST || "apps/web/dist");
+const output = resolve(process.env.FAMILYHUB_DASHBOARD_EVIDENCE || "output/playwright/dashboard-v2");
+const sourceDay = "2026-11-28";
+const now = new Date(sourceDay + "T18:00:00Z");
+const worker = "https://dashboard-fixture.invalid";
+const weeklyReads = ["/finances", "/finance/source-expenses", "/finances/register-bindings"];
+const otherWorker = "https://dashboard-second-fixture.invalid";
+const staticTypes = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
+const server = createServer(async (req, res) => {
+  const pathname = new URL(req.url, "http://localhost").pathname;
+  if (!pathname.startsWith("/familyhub/")) return res.writeHead(404).end();
+  const file = resolve(root, pathname.slice("/familyhub/".length) || "index.html");
+  if (!file.startsWith(root + sep)) return res.writeHead(403).end();
+  try {
+    const bytes = await readFile(file);
+    res.writeHead(200, { "content-type": staticTypes[extname(file)] || "application/octet-stream" }).end(bytes);
+  } catch { res.writeHead(404).end(); }
+});
+
+function goalsResponse(mode) {
+  const snapshot = contributionRingFixture();
+  snapshot.evaluatedOn = sourceDay;
+  if (mode === "gap") snapshot.transactionGaps = [{
+    from: "2026-11-07", through: "2026-11-08", expected: null, received: 0, added: 0,
+    alreadyRecorded: 0, pending: 0, excluded: 0, reasons: ["missing-rows"],
+  }];
+  for (const plan of snapshot.plans) {
+    const rrsp = plan.kind === "rrsp";
+    plan.sourceAsOf = sourceDay;
+    plan.retrievedAt = now.toISOString();
+    plan.deadline = "2026-12-31";
+    plan.personalGoalCents = rrsp ? 600000 : 250000;
+    plan.identifiedCents = mode === "previous" ? (rrsp ? 300000 : 80000) : (rrsp ? 360000 : 100000);
+    if (mode === "zero" || mode === "gap") plan.identifiedCents = 0;
+    if (mode === "gap") plan.from = rrsp ? "2026-11-01" : "2026-11-09";
+    plan.payments = plan.identifiedCents ? [{ id: "fixture-" + plan.kind, amountCents: plan.identifiedCents, kind: "one-off", date: sourceDay }] : [];
+    plan.inferredPayments = [];
+    plan.inferredCents = 0;
+    plan.weeklyProjection = null;
+    plan.unassigned = [];
+    if (mode === "partial") {
+      plan.status = "partial";
+      plan.warnings = ["coverage-incomplete"];
+      if (!rrsp) plan.beneficiaryConfirmed = false;
+    }
+  }
+  return snapshot;
+}
+
+function financeResponse() {
+  const data = parseFinancePreparation(financeFixture());
+  const account = data.accounts.find(x => x.id === "card");
+  const example = data.transactions.find(x => x.accountId === "card");
+  const values = [42000, 39000, 46000, 36000];
+  const transactions = values.map((cents, index) => {
+    const id = "week-" + index;
+    const day = sourceDay.slice(0, 8) + String((index + 1) * 7).padStart(2, "0");
+    return { ...example, id, accountId: account.id, date: day, outflowCents: cents,
+      description: "Fictional purchase " + day, status: "posted" };
+  });
+  const decisions = Object.fromEntries(transactions.map(row => [row.id,
+    { nature: "expense", category: "groceries", note: "Fictional purchase", updatedAt: now.toISOString() }]));
+  return { schema: 1, revision: "synthetic-weekly", importedAt: now.toISOString(), imports: [], decisionHistory: [], decisions,
+    data: { ...data, scope: { from: "2026-11-01", to: sourceDay }, collectedOn: sourceDay, accounts: [account, { ...account, id: "unobserved-usd", name: "Fictional USD account", currency: "USD" }], transactions,
+      coverage: [{ accountId: account.id, earliest: "2026-11-01", latest: sourceDay, warning: null }],
+      activities: [], holdings: [], performance: [], gics: [], feeReports: [], pendingCount: 0, limits: [] } };
+}
+
+const claim = { Id: "fictional-receipt", Member: "unknown", Provider: "Example clinic", ServiceDate: sourceDay,
+  OriginalAmount: 120, ReimbursedAmount: 0, PotentialRemaining: 120, Currency: "CAD", NextInsurer: "Desjardins",
+  Action: "submit-secondary", Summary: "Fictional receipt to review", Confidence: .95, DocumentIds: [], WorkflowStatus: "open" };
+const responses = {
+  "/health": { status: "ok", version: "dashboard-fixture", codex: "synthetic", capabilities: ["finance-register-bindings-v1", "finance-source-expenses-v1"] },
+  "/invoices": { items: [], reconciliations: [claim], busy: false, setupRequired: false, cleanupSuggestions: [],
+    importantMail: [], unmatchedReimbursements: [], ignoredUnmatchedReimbursements: [], learning: { decisions: 0, undoable: [] },
+    accounts: [], progress: {}, lastSuccess: now.toISOString(), coverage: { since: sourceDay, complete: false, heldMessages: 1 } },
+  "/savings/contracts": { schema: 1, records: [], documents: [] },
+  "/savings/research": { jobs: [], schedule: null, daily: null },
+  "/finances/register-bindings": { capability: "finance-register-bindings-v1", ledgerRevision: "synthetic-weekly", bindings: { accounts: {}, transactions: {} }, unavailableArchiveCount: 0 },
+  "/finance/source-expenses": { capability: "finance-source-expenses-v1", state: { revision: "empty", snapshots: [] } },
+  "/finances": financeResponse(), "/groceries/planning": emptyPlan(), "/mortgage": emptyMortgage(),
+  "/groceries": { schema: 1, revision: "fictional", records: [] },
+  "/opportunity-actions": { schema: 1, revision: "fictional", decisions: {}, history: [] },
+  "/notifications": { schema: 1, revision: "fictional", events: [], preferences: {}, devices: [], sourceErrors: [], scannedAt: null, pushConfigured: false, publicKey: null },
+};
+
+async function pairThroughSettings(page, endpoint, pairingKey, version) {
+  const nav = page.getByRole("navigation", { name: "Mobile navigation" });
+  await nav.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: /Settings and tools/ }).click();
+  await page.getByLabel("Worker endpoint").fill(endpoint);
+  await page.getByLabel("Pairing key").fill(pairingKey);
+  await page.getByRole("button", { name: "Test connection", exact: true }).click();
+  await page.getByText("Connected · worker " + version, { exact: false }).waitFor();
+  await nav.getByRole("button", { name: "Today", exact: true }).click();
+  await page.getByRole("heading", { name: "Today", exact: true }).waitFor();
+}
+
+async function viewportEvidence(page, width, height, name) {
+  await page.evaluate(() => document.fonts.ready);
+  const box = await page.evaluate(() => ({
+    width: innerWidth, height: innerHeight, y: scrollY,
+    overflow: document.documentElement.scrollWidth > innerWidth + 1,
+    navigationTop: document.querySelector(".bottom-nav").getBoundingClientRect().top,
+    chartDates: [...document.querySelectorAll(".weekly-bar-date")].map(node => ({date: node.textContent.trim(), bottom: node.getBoundingClientRect().bottom})),
+    headings: [...document.querySelectorAll("main h1, main h2, main h3")].filter(node => {
+      const rect = node.getBoundingClientRect();
+      return rect.height && rect.bottom <= innerHeight && rect.top >= 0;
+    }).map(node => node.textContent.trim()),
+  }));
+  assert.equal(box.width, width); assert.equal(box.height, height); assert.equal(box.y, 0); assert.equal(box.overflow, false);
+  console.log("VIEWPORT", name, width, "navigation top", box.navigationTop, "date bottoms", box.chartDates.map(date => date.bottom));
+  await page.screenshot({ path: resolve(output, name + "-" + width + "x" + height + ".png"), animations: "disabled" });
+  return box;
+}
+
+async function checkGoalSheet(page, kind) {
+  const opener = page.locator('button[data-goal-kind="' + kind + '"]');
+  await opener.focus(); await page.keyboard.press("Enter");
+  const sheet = page.getByRole("dialog", { name: kind.toUpperCase() + " personal goal" });
+  await sheet.waitFor().catch(async error => { throw new Error(error.message + "\nOpen dialogs: " + JSON.stringify(await page.locator("dialog[open] h2").allTextContents()) + "\nRoute: " + page.url()); });
+  assert.ok(await sheet.evaluate(el => el.contains(document.activeElement)));
+  await sheet.getByRole("button", { name: "Open all contributions" }).waitFor();
+  assert.match(await sheet.innerText(), /Source date/);
+  await page.keyboard.press("Escape"); await sheet.waitFor({ state: "hidden" });
+  assert.ok(await opener.evaluate(el => el === document.activeElement));
+}
+
+async function checkWeeklyReload(page, mode) {
+  const select = page.getByRole("combobox", { name: "Week ending" });
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  const net = page.locator(".weekly-net");
+  const comparison = page.locator(".weekly-comparison");
+  const chart = page.locator(".weekly-bars .weekly-bar-amount");
+  const assertRetained = async () => {
+    assert.equal(await select.inputValue(), "2026-11-21");
+    assert.equal(await net.innerText(), "$460");
+    assert.deepEqual(await chart.allTextContents(), ["$420", "$390", "$460", "$360"]);
+  };
+  await select.selectOption("2026-11-21");
+  await comparison.filter({ hasText: /\$70 more/ }).waitFor();
+  const hold = () => {
+    let release;
+    mode.weeklyPending = new Promise(resolve => { release = resolve; });
+    return () => { mode.weeklyPending = null; release(); };
+  };
+  const received = () => Promise.all(weeklyReads.map(path =>
+    page.waitForRequest(request => request.url() === worker + path && request.method() === "GET")));
+  let release = hold();
+  try {
+    const requests = received();
+    await refresh.click(); await requests;
+    await page.locator(".weekly-domain-head [role=status]").filter({hasText: "Updating"}).waitFor();
+    await assertRetained();
+    assert.match(await comparison.innerText(), /\$70 more/);
+    mode.weeklyFail = true;
+  } finally { release(); }
+  await comparison.filter({hasText: /Partial observations/}).waitFor();
+  await assertRetained();
+  assert.doesNotMatch(await comparison.innerText(), /\$70/);
+  await page.locator(".weekly-caption").filter({hasText: /Last available register through Nov\.? 28, 2026\. Refresh failed/}).waitFor();
+  mode.weeklyFail = false;
+  await refresh.click();
+  await comparison.filter({hasText: /\$70 more/}).waitFor();
+
+  release = hold();
+  try {
+    const requests = received();
+    await refresh.click(); await requests;
+    await page.getByRole("button", {name: "Filters", exact: true}).click();
+    const filters = page.getByRole("dialog", {name: "Finance filters"});
+    await filters.getByRole("combobox", {name: "Currency"}).selectOption("USD");
+    await filters.getByRole("button", {name: "View results"}).click();
+    await net.filter({hasText: "Not established"}).waitFor();
+    assert.equal(await chart.count(), 4);
+    assert.equal(await page.locator('.weekly-bars li[data-known="false"]').count(), 4);
+    assert.doesNotMatch((await chart.allTextContents()).join(" "), /[0-9]/, "Unknown values must expose no numeral in any bar");
+  } finally { release(); }
+  await refresh.waitFor();
+  await page.getByRole("button", {name: "Filters", exact: true}).click();
+  const filters = page.getByRole("dialog", {name: "Finance filters"});
+  await filters.getByRole("combobox", {name: "Currency"}).selectOption("CAD");
+  await filters.getByRole("button", {name: "View results"}).click();
+  await comparison.filter({hasText: /\$70 more/}).waitFor();
+}
+
+async function collectDashboard(page, mode, width, height, motion) {
+  const goal = page.locator('button[data-goal-kind="rrsp"]');
+  const resp = page.locator('button[data-goal-kind="resp"]');
+  const refresh = page.getByRole("button", { name: "Refresh priorities", exact: true });
+  const awaitPercent = (kind, percent) => page.waitForFunction(({ kind, percent }) =>
+    parseFloat(document.querySelector('button[data-goal-kind="' + kind + '"] [data-goal-percent]')?.textContent) === percent,
+    { kind, percent });
+  assert.equal(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches), motion === "reduce");
+  await awaitPercent("rrsp", 50);
+  assert.equal(await page.evaluate(() => scrollY), 0, "Today enters at the top");
+  await awaitPercent("resp", 32);
+  await page.getByRole("link", { name: "Check evidence", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /Replay confirmed update/ }).count(), 0);
+
+  await page.evaluate(() => {
+    window.dashboardFrames = [];
+    window.dashboardSampling = true;
+    const sample = (time) => {
+      if (!window.dashboardSampling) return;
+      const frame = [...document.querySelectorAll("button[data-goal-kind]")].map(button => {
+        const arc = button.querySelector("[data-goal-arc]");
+        const length = arc?.pathLength.baseVal;
+        const offset = length && parseFloat(getComputedStyle(arc).strokeDashoffset);
+        const number = selector => Number(button.querySelector(selector)?.textContent.replace(/[^0-9.-]/g, ""));
+        return { kind: button.dataset.goalKind, state: button.dataset.goalState, label: number("[data-goal-percent]"),
+          sweep: length ? 100 * (1 - offset / length) : null, amount: number("[data-goal-amount]"), target: number("[data-goal-target]") };
+      });
+      window.dashboardFrames.push({ time, frame });
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  const previousReads = mode.goalReads;
+  mode.name = "updated";
+  const received = page.waitForRequest(r => r.url() === worker + "/contributions/progress" && r.method() === "GET");
+  let release;
+  mode.pending = new Promise(resolve => { release = resolve; });
+  await refresh.focus(); await page.keyboard.press("Enter"); await received;
+  await refresh.and(page.locator('[aria-disabled="true"]')).waitFor();
+  await page.keyboard.press("Enter");
+  assert.equal(mode.goalReads, previousReads + 1);
+  assert.equal(await goal.locator("[data-goal-percent]").innerText(), "50%");
+  assert.equal(await resp.locator("[data-goal-percent]").innerText(), "32%");
+  assert.ok(await page.getByRole("link", { name: "Check evidence", exact: true }).isVisible());
+  release(); mode.pending = null;
+  await awaitPercent("rrsp", 60);
+  await awaitPercent("resp", 40);
+  const frames = await page.evaluate(() => { window.dashboardSampling = false; return window.dashboardFrames; });
+  for (const sample of frames) for (const item of sample.frame) {
+    assert.equal(item.state, "confirmed");
+    assert.ok(Math.abs(item.sweep - item.label) <= .12, "SVG and visible label diverged: " + JSON.stringify(item));
+    assert.ok(Math.abs(100 * item.amount / item.target - item.label) <= .12, "Amount and target diverged: " + JSON.stringify(item));
+  }
+  const intermediate = frames.filter(({ frame }) => frame.some(row => row.kind === "rrsp" && row.label > 50 && row.label < 60));
+  assert.equal(intermediate.length > 0, motion !== "reduce", "Only a confirmed update with motion allowed should interpolate");
+  const maxSweepGap = Math.max(...frames.flatMap(({frame}) => frame.map(row => Math.abs(row.sweep - row.label))));
+  const maxAmountGap = Math.max(...frames.flatMap(({frame}) => frame.map(row => Math.abs(100 * row.amount / row.target - row.label))));
+  const startFrame = intermediate.length ? frames[Math.max(0, frames.indexOf(intermediate[0]) - 1)] : null;
+  const endFrame = intermediate.length ? frames[Math.min(frames.length - 1, frames.indexOf(intermediate.at(-1)) + 1)] : null;
+  const picks = startFrame && endFrame ? [0.25, 0.5, 0.75].map(fraction => {
+    const desired = startFrame.time + fraction * (endFrame.time - startFrame.time);
+    const chosen = intermediate.reduce((best, next) => Math.abs(next.time - desired) < Math.abs(best.time - desired) ? next : best);
+    return { fraction, elapsedMs: Math.round(chosen.time - startFrame.time), frame: chosen.frame };
+  }) : [];
+  let today, weekly;
+  await page.goto(origin + "/familyhub/");
+  await awaitPercent("rrsp", 60);
+  await page.getByRole("link", { name: /Explore weekly spending/ }).waitFor();
+  if (motion === "no-preference") today = await viewportEvidence(page, width, height, "today-goals");
+  await checkGoalSheet(page, "rrsp");
+  const preview = page.getByRole("link", { name: /Explore weekly spending/ });
+  assert.match(await preview.innerText(), /\$360/);
+  assert.match(await preview.innerText(), /Nov\.? 28/);
+  await preview.scrollIntoViewIfNeeded();
+  await preview.evaluate(el => el.addEventListener("click", () => { window.dashboardOriginScroll = scrollY; }, {capture: true, once: true}));
+  await preview.click();
+  await page.getByRole("heading", { name: "Weekly spending", exact: true }).waitFor();
+  const select = page.getByRole("combobox", { name: "Week ending" });
+  await select.waitFor();
+  await page.getByText(/\$100 less than the previous week/).first().waitFor();
+  await page.waitForFunction(() => scrollY === 0);
+  if (motion === "no-preference") weekly = await viewportEvidence(page, width, height, "finance-weekly");
+  const originScroll = await page.evaluate(() => window.dashboardOriginScroll);
+  await checkWeeklyReload(page, mode);
+  await select.selectOption("2026-11-07");
+  await page.getByText("$420", { exact: true }).first().waitFor();
+  await select.selectOption(sourceDay);
+  await checkGoalSheet(page, "resp");
+  const details = page.getByRole("button", { name: "Week details" });
+  await details.focus(); await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Weekly spending details" });
+  await dialog.waitFor(); assert.ok(await dialog.evaluate(el => el.contains(document.activeElement)));
+  assert.deepEqual(await dialog.locator("tbody td").allTextContents(), ["$420", "$390", "$460", "$360"]);
+  assert.match(await dialog.innerText(), /\$360 CAD/);
+  await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" });
+  assert.ok(await details.evaluate(el => el === document.activeElement));
+  await page.waitForFunction(() => !history.state?.financeDialog);
+  await page.goBack(); await goal.waitFor(); await awaitPercent("rrsp", 60);
+  await preview.waitFor();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.waitForFunction(y => Math.abs(scrollY - y) <= 2, originScroll).catch(async () => {
+    throw new Error("Back to Today scroll at " + width + " px: expected " + originScroll + ", got " + await page.evaluate(() => scrollY));
+  });
+
+  mode.name = "error";
+  const failedReading = page.waitForResponse(r => r.url() === worker + "/contributions/progress" && r.status() === 503);
+  await refresh.click(); await failedReading;
+  await page.getByText(/Could not refresh.+last contribution read/).waitFor();
+  assert.ok(await goal.isVisible(), "Retain the last goal after a failed refresh");
+  assert.equal(await goal.locator("[data-goal-amount]").innerText(), "$3,600");
+  mode.name = "zero"; await refresh.click(); await awaitPercent("rrsp", 0);
+  assert.equal(await goal.getAttribute("data-goal-state"), "confirmed");
+  mode.name = "gap"; await refresh.click();
+  await page.waitForFunction(() => document.querySelector('[data-goal-kind="rrsp"]')?.dataset.goalState === "unknown");
+  assert.equal(await goal.locator("[data-goal-percent], [data-goal-amount]").count(), 0);
+  assert.equal(await resp.getAttribute("data-goal-state"), "confirmed");
+  mode.name = "partial"; await refresh.click();
+  await page.waitForFunction(() => document.querySelector('[data-goal-kind="rrsp"]')?.dataset.goalState === "identified");
+  assert.equal(await resp.getAttribute("data-goal-state"), "unknown");
+  await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "Finances", exact: true }).click();
+  const jump = page.getByRole("link", { name: "Weekly spending", exact: true });
+  await jump.waitFor(); await jump.click(); await select.waitFor();
+  await page.waitForFunction(() => scrollY === 0);
+  return { width, height, motion, today, weekly, intermediateFrames: intermediate.length, maxSweepGap, maxAmountGap, samples: picks };
+}
+
+await mkdir(output, { recursive: true });
+server.listen(0, "127.0.0.1"); await once(server, "listening");
+const origin = "http://127.0.0.1:" + server.address().port;
+let browser;
+try {
+  browser = await chromium.launch({ channel: process.env.FAMILYHUB_TEST_BROWSER_CHANNEL || (process.platform === "win32" ? "chrome" : undefined), headless: true });
+  const evidence = [];
+  for (const [width, height] of [[390, 844], [320, 700]]) for (const motion of ["no-preference", "reduce"]) {
+    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, colorScheme: "light", locale: "en-CA", timezoneId: "UTC", reducedMotion: motion, serviceWorkers: "block" });
+    try {
+      const page = await context.newPage(); page.setDefaultTimeout(10000);
+      const errors = [], forbidden = [];
+      const pairingKey = randomUUID(), secondKey = randomUUID();
+      const mode = { name: "previous", pending: null, goalReads: 0, weeklyPending: null, weeklyFail: false };
+      const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "content-type,x-familyhub-key", "access-control-allow-methods": "GET, OPTIONS" };
+      await page.clock.setFixedTime(now);
+      page.on("pageerror", e => errors.push(e.message));
+      await context.route("**/*", async route => {
+        const request = route.request(), url = new URL(request.url());
+        if (url.origin === origin) return route.continue();
+        if (url.origin !== worker && url.origin !== otherWorker) { forbidden.push(url.origin); return route.abort(); }
+        if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+        if (request.method() !== "GET" || request.headers()["x-familyhub-key"] !== (url.origin === worker ? pairingKey : secondKey)) {
+          forbidden.push(request.method() + " " + url.pathname); return route.abort();
+        }
+        if (url.origin === otherWorker) {
+          if (url.pathname === "/health") return route.fulfill({ headers, json: { ...responses["/health"], version: "scope-b" } });
+          return route.fulfill({ status: 503, headers, json: { error: "Second fixture has no available source" } });
+        }
+        if (weeklyReads.includes(url.pathname) && mode.weeklyPending) await mode.weeklyPending;
+        if (weeklyReads.includes(url.pathname) && mode.weeklyFail) return route.fulfill({ status: 503, headers, json: { error: "Fictional weekly source unavailable" } });
+        if (url.pathname === "/contributions/progress") mode.goalReads++;
+        if (url.pathname === "/contributions/progress" && mode.pending) await mode.pending;
+        if (url.pathname === "/contributions/progress" && mode.name === "error") return route.fulfill({ status: 503, headers, json: { error: "Fictional unavailable source" } });
+        const body = url.pathname === "/contributions/progress" ? goalsResponse(mode.name) : responses[url.pathname];
+        return route.fulfill({ status: body ? 200 : 404, headers, json: body ?? { error: "No synthetic fixture for this path" } });
+      });
+      await page.goto(origin + "/familyhub/");
+      await pairThroughSettings(page, worker, pairingKey, "dashboard-fixture");
+      evidence.push(await collectDashboard(page, mode, width, height, motion));
+      if (width === 390 && motion === "no-preference") {
+        const plan = page.locator('button[data-goal-kind="rrsp"]');
+        await plan.click();
+        await page.getByRole("dialog", {name: "RRSP personal goal"}).getByRole("button", {name: "Open all contributions"}).click();
+        await page.waitForURL(url => url.searchParams.get("view") === "contributions");
+        await page.getByRole("heading", {name: "Contributions", exact: true}).waitFor();
+        await pairThroughSettings(page, otherWorker, secondKey, "scope-b");
+        await page.getByText("Source unavailable", { exact: true }).first().waitFor();
+        assert.equal(await page.locator("[data-goal-amount]").count(), 0, "Switching the paired source clears the previous amounts");
+        assert.doesNotMatch(await page.locator("main").innerText(), /\$3,600|\$1,000|\$120/);
+        await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "Finances", exact: true }).click();
+        await page.getByRole("link", {name: "Weekly spending", exact: true}).click();
+        await page.getByText(/Weekly spending is not established/).waitFor();
+        assert.equal(await page.locator(".weekly-net, [data-goal-amount]").count(), 0);
+      }
+      assert.deepEqual(errors, []); assert.deepEqual(forbidden, []);
+      console.log("PASS", width, height, motion, "paired dashboard, refresh, states, motion, weekly detail and keyboard return");
+    } finally { await context.close(); }
+  }
+  await writeFile(resolve(output, "measurements.json"), JSON.stringify(evidence, null, 2) + "\n");
+} finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }

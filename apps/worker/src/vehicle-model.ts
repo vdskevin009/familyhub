@@ -1,6 +1,7 @@
-import { date, text, type Evidence } from './property-model.js';
+import { date, text, listingPublication, type Evidence, type ListedOn } from './property-model.js';
 export { date, text }; export type { Evidence };
 export type VehicleObservation = {
+ listedOn?: ListedOn;
  id:string; listingId:string; observedAt:string; title:string; url:string;
  status:'active'|'sold'|'withdrawn'|'unavailable'|'unknown'; statusEvidence:Evidence<string>;
  primaryPhoto?:{url:string;sourceUrl:string;attribution:string;checkedAt:string}|null;
@@ -26,7 +27,7 @@ export function validateVehicle(input:unknown):VehicleObservation {
  if(p.priceCad.value!==null&&p.priceCad.value<=0||p.year.value!==null&&(!Number.isInteger(p.year.value)||p.year.value<1900||p.year.value>new Date(p.observedAt).getUTCFullYear()+2)||p.mileageKm.value!==null&&!Number.isInteger(p.mileageKm.value))throw Error('Invalid vehicle amount/year/kilometres');
  if(p.primaryPhoto!=null&&(!url(p.primaryPhoto.url)||!url(p.primaryPhoto.sourceUrl)||!text(p.primaryPhoto.attribution,300)||!date(p.primaryPhoto.checkedAt)||Date.parse(p.primaryPhoto.checkedAt)>Date.parse(p.observedAt)))throw Error('Invalid attributed vehicle photo');
  const fact=<T>(e:Evidence<T>):Evidence<T>=>({value:e.value,sourceUrl:e.sourceUrl,checkedAt:e.checkedAt,note:e.note});
- return {id:p.id,listingId:p.listingId,observedAt:p.observedAt,title:p.title,url:p.url,status:p.status,statusEvidence:fact(p.statusEvidence),priceBasis:p.priceBasis,primaryPhoto:p.primaryPhoto==null?null:{url:p.primaryPhoto.url,sourceUrl:p.primaryPhoto.sourceUrl,attribution:p.primaryPhoto.attribution,checkedAt:p.primaryPhoto.checkedAt},priceCad:fact(p.priceCad),year:fact(p.year),mileageKm:fact(p.mileageKm),make:fact(p.make),model:fact(p.model),trim:fact(p.trim),location:fact(p.location),familySuv:fact(p.familySuv),used:fact(p.used),greaterVancouver:fact(p.greaterVancouver),awd:fact(p.awd),accidentHistory:fact(p.accidentHistory)};
+ return {...listingPublication(p.listedOn,p.url,p.observedAt),id:p.id,listingId:p.listingId,observedAt:p.observedAt,title:p.title,url:p.url,status:p.status,statusEvidence:fact(p.statusEvidence),priceBasis:p.priceBasis,primaryPhoto:p.primaryPhoto==null?null:{url:p.primaryPhoto.url,sourceUrl:p.primaryPhoto.sourceUrl,attribution:p.primaryPhoto.attribution,checkedAt:p.primaryPhoto.checkedAt},priceCad:fact(p.priceCad),year:fact(p.year),mileageKm:fact(p.mileageKm),make:fact(p.make),model:fact(p.model),trim:fact(p.trim),location:fact(p.location),familySuv:fact(p.familySuv),used:fact(p.used),greaterVancouver:fact(p.greaterVancouver),awd:fact(p.awd),accidentHistory:fact(p.accidentHistory)};
 }
 export function vehicleCard(input:unknown,now=new Date()){
  const p=validateVehicle(input);const checks=[

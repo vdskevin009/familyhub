@@ -23,3 +23,24 @@
 :root[data-theme="dark"] .property-airbnb-detail { background: var(--warning-soft); border-color: var(--warning); }
 :root[data-theme="dark"] .property-error { background: var(--danger-soft); color: var(--danger); }
 :root[data-theme="dark"] .property-badges .incomplete { background: var(--warning-soft); color: var(--warning); }
+
+.project-sync {
+  border-inline-start: 3px solid var(--line);
+  padding-inline-start: 12px;
+  margin-block: 14px;
+  overflow-wrap: anywhere;
+}
+.project-sync[data-outcome="success"] { border-color: var(--success); }
+.project-sync:is([data-outcome="partial"], [data-outcome="failed"]) { border-color: var(--warning); }
+.project-sync h2 { font-size: 1rem; line-height: 1.35; margin: 0; }
+.project-sync :is(p, dl), .project-listing-dates {
+  color: var(--muted);
+  font-size: .8125rem;
+  line-height: 1.5;
+  margin: 3px 0 0;
+}
+.project-sync dl > div { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.project-sync dt { min-width: 6.2em; }
+.project-sync dd { margin: 0; font-variant-numeric: tabular-nums; }
+.project-sync .project-sync-age { color: var(--warning); }
+.project-listing-dates { display: grid; gap: 1px; margin: -8px 0 12px; }

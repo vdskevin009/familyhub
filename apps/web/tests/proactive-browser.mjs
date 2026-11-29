@@ -1,3 +1,4 @@
+import { verifyTodaySnooze } from "./today-snooze-browser.mjs";
 /** Built app, synthetic private API, disposable browser contexts. No real service or household data. */
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
@@ -11,6 +12,7 @@ import { emptyMortgage } from "../../worker/dist/mortgage-model.js";
 import { emptyPlan } from "../../worker/dist/grocery-planning.js";
 import { newContract } from "../../worker/dist/savings-model.js";
 import { prepareClaim } from "../../worker/dist/claim-preparation.js";
+import { contributionRingFixture } from "./contribution-ring-fixtures.mjs";
 import { addPreparableClaim } from "./fixtures/preparable-claim.mjs";
 
 const root = resolve("apps/web/dist"), output = resolve("artifacts/proactive");
@@ -27,6 +29,8 @@ const server = createServer(async (request, response) => {
 });
 server.listen(0, "127.0.0.1"); await once(server, "listening");
 const base = "http://127.0.0.1:" + server.address().port + "/familyhub/";
+const activeActionRegions = ":is(.today-priorities, .today-additional-actions)";
+const activeCards = activeActionRegions + " .opportunity-card";
 const apiOrigin = "https://opportunity-fixture.invalid";
 let browser, diagnostic;
 const allErrors = [], external = [], mutations = [], metrics = [];
@@ -38,7 +42,7 @@ async function noOverflow(page, label) {
 async function waitReady(page) {
   await page.getByRole("heading", { name: "Today", exact: true }).waitFor();
   await page.locator(".today-source-status").filter({ hasText: "7 sources reachable" }).waitFor();
-  await page.waitForFunction(() => document.querySelectorAll(".today-priorities .opportunity-card").length >= 3);
+  await page.waitForFunction(selector => document.querySelectorAll(selector).length >= 3, activeCards);
 }
 async function setup(width, paired = true, scenario = "") {
   const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", serviceWorkers: "block" });
@@ -88,6 +92,7 @@ async function setup(width, paired = true, scenario = "") {
       if (state.rejectNext) { state.rejectNext = false; return reply({ error: "Synthetic revision conflict" }, 409); }
       try { return reply(await actions.mutate(request.postDataJSON())); } catch (error) { return reply({ error: error.message }, 409); }
     }
+    if (url.pathname === "/contributions/progress") return reply(contributionRingFixture("ready"));
     if (url.pathname === "/invoices") return reply(state.snapshot);
     if (url.pathname === "/savings/contracts") return reply(contracts);
     if (url.pathname === "/savings/research") return reply({ jobs: [], schedule: null, daily: null });
@@ -106,6 +111,7 @@ async function setup(width, paired = true, scenario = "") {
 }
 
 try {
+  await verifyTodaySnooze();
   await mkdir(output, { recursive: true });
   browser = await chromium.launch({ headless: true, channel: process.env.FAMILYHUB_TEST_BROWSER_CHANNEL || undefined });
   for (const width of [320, 360, 384, 390, 412, 1280]) {
@@ -114,12 +120,19 @@ try {
     assert.equal(await page.locator(".bottom-nav button").count(), 5);
     const nav = page.locator(".bottom-nav:visible, .app-rail nav:visible");
     assert.equal(await nav.locator('button[aria-current="page"]' ).getAttribute("aria-label") ?? await nav.locator('button[aria-current="page"]' ).innerText(), "Today");
-    assert.equal(await page.locator(".today-priorities .opportunity-card").count(), 3);
+    assert.equal(await page.locator(activeCards).count(), 3);
     assert.equal(await page.getByText("LOCAL_ONLY_STALE_CARD", { exact: false }).count(), 0);
     assert.equal(await page.locator(".benefit-tile").count(), 3);
     assert.equal(await page.locator(".source-indicators .source-dot.ready").count(), 7, "Source bars show availability only, beside the explicit source label");
-    const leadingAction = page.locator(".today-priorities .opportunity-card").first();
-    const summaryOrder = await page.evaluate(() => ({ action: document.querySelector(".today-priorities .opportunity-card").getBoundingClientRect().bottom, summary: document.querySelector(".today-benefits").getBoundingClientRect().top }));
+    const leadingAction = page.locator(activeCards).first();
+    const summaryOrder = await page.evaluate(() => ({
+      action: document.querySelector(".today-priorities .opportunity-card").getBoundingClientRect().bottom,
+      weekly: document.querySelector(".today-weekly-slot").getBoundingClientRect().top,
+      weeklyEnd: document.querySelector(".today-weekly-slot").getBoundingClientRect().bottom,
+      more: document.querySelector(".today-additional-actions").getBoundingClientRect().top,
+      summary: document.querySelector(".today-benefits").getBoundingClientRect().top
+    }));
+    assert.ok(summaryOrder.action <= summaryOrder.weekly && summaryOrder.weeklyEnd <= summaryOrder.more, "Weekly spending sits between the first action and the remaining actions");
     assert.ok(summaryOrder.action <= summaryOrder.summary, "The first complete useful action remains ahead of the money summary");
     assert.equal(await leadingAction.locator(".opportunity-icon svg").count(), 1);
     await page.locator(".benefit-tile").nth(1).getByText("No estimate", { exact: true }).waitFor();
@@ -135,7 +148,7 @@ try {
     await noOverflow(page, "Amounts " + width); await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: /^View all \d+ actions$/ }).click();
-    const claimCard = page.locator(".today-priorities .opportunity-card").filter({ has: page.locator('a[href*="view=reimbursements"]') }).first();
+    const claimCard = page.locator(activeCards).filter({ has: page.locator('a[href*="view=reimbursements"]') }).first();
     const claimHref = await claimCard.getByRole("link").getAttribute("href");
     const claimId = new URL(claimHref, base).searchParams.get("record");
     assert.ok(state.snapshot.reconciliations.some(record => record.Id === claimId), "The exact target is an authoritative case");
@@ -152,7 +165,7 @@ try {
     await page.goBack(); await waitReady(page);
 
     // Persisted lifecycle survives a full page reload; failed writes never disappear optimistically.
-    const target = page.locator(".today-priorities .opportunity-card").first();
+    const target = page.locator(activeCards).first();
     const targetHref = await target.getByRole("link").getAttribute("href");
     const targetUrl = new URL(targetHref, base);
     assert.equal(targetUrl.searchParams.get("view"), "savings");
@@ -174,14 +187,14 @@ try {
         await page.locator(".today-source-status").click();
         await page.waitForFunction(() => [...document.querySelectorAll(".today-source-list .opportunity-status")].filter(element => element.textContent === "Reachable").length === 7);
         assert.equal(await page.locator(".today-priorities").getAttribute("aria-busy"), "true");
-        assert.equal(await page.locator(".today-priorities .opportunity-card").count(), 0, "A pending decision read must not flash a previously snoozed card");
+        assert.equal(await page.locator(activeCards).count(), 0, "A pending decision read must not flash a previously snoozed card");
         await page.keyboard.press("Escape");
       } finally { releaseActions(); state.actionReadGate = null; }
       await waitReady(page);
     } else { await page.reload(); await waitReady(page); }
     assert.deepEqual(Object.values((await actions.read()).decisions)[0].context, renewalContext);
 
-    assert.equal(await page.locator(".today-priorities").locator("a").evaluateAll((elements, href) => elements.filter(element => element.getAttribute("href") === href).length, targetHref), 0);
+    assert.equal(await page.locator(activeActionRegions).locator("a").evaluateAll((elements, href) => elements.filter(element => element.getAttribute("href") === href).length, targetHref), 0);
     await page.getByRole("button", { name: /^Managed items/ }).click();
     await page.locator(".opportunity-managed").getByRole("button", { name: /^Sources and options/ }).click();
     dialog = page.locator("dialog[open]");
@@ -191,11 +204,11 @@ try {
     assert.deepEqual(state.lifecycleRequests.at(-1).context, renewalContext);
     assert.equal(Object.keys((await actions.read()).decisions).length, 0);
     await page.reload(); await waitReady(page);
-    assert.equal(await page.locator(".today-priorities a").evaluateAll((elements, href) => elements.filter(element => element.getAttribute("href") === href).length, targetHref), 1, "Restored renewal reappears after reload");
+    assert.equal(await page.locator(activeActionRegions).locator("a").evaluateAll((elements, href) => elements.filter(element => element.getAttribute("href") === href).length, targetHref), 1, "Restored renewal reappears after reload");
     assert.equal(Object.keys((await actions.read()).decisions).length, 0, "Restoration survives a fresh worker-state read");
 
     if (width === 384) {
-      await page.locator(".today-priorities .opportunity-card").first().getByRole("button", { name: /^Sources and options/ }).click();
+      await page.locator(activeCards).first().getByRole("button", { name: /^Sources and options/ }).click();
       state.rejectNext = true;
       await page.locator("dialog[open]").getByRole("button", { name: "Hide this item", exact: true }).click();
       await page.locator("dialog[open]").getByText(/The list changed on another device/).waitFor();
@@ -203,7 +216,7 @@ try {
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Refresh priorities", exact: true }).click(); await waitReady(page);
 
-      await page.locator(".today-priorities .opportunity-card").first().getByRole("button", { name: /^Sources and options/ }).click();
+      await page.locator(activeCards).first().getByRole("button", { name: /^Sources and options/ }).click();
       await page.locator("dialog[open]").getByText("Marking this as handled does not confirm savings or a submission.", { exact: true }).waitFor();
       await page.locator("dialog[open]").getByRole("button", { name: "Mark as handled", exact: true }).click();
       await page.getByText(/Marked as handled/).waitFor();
@@ -213,7 +226,7 @@ try {
       assert.equal(resolved.length, 1); assert.equal(resolved[0].state, "resolved");
       assert.deepEqual(resolved[0].context, renewalContext);
       await page.reload(); await waitReady(page);
-      assert.equal(await page.locator(".today-priorities a").evaluateAll((elements, href) => elements.filter(element => element.getAttribute("href") === href).length, targetHref), 0, "Treated renewal stays managed after reload");
+      assert.equal(await page.locator(activeActionRegions).locator("a").evaluateAll((elements, href) => elements.filter(element => element.getAttribute("href") === href).length, targetHref), 0, "Treated renewal stays managed after reload");
       await page.locator(".benefit-tile").nth(2).getByText("Not measured", { exact: true }).waitFor();
       await page.getByRole("button", { name: /^Managed items/ }).click();
       await page.locator(".opportunity-managed").getByRole("button", { name: /^Sources and options/ }).click();
@@ -223,7 +236,7 @@ try {
       assert.deepEqual(state.lifecycleRequests.at(-1).context, renewalContext);
       await page.reload(); await waitReady(page);
       assert.equal(Object.keys((await actions.read()).decisions).length, 0);
-      assert.equal(await page.locator(".today-priorities a").evaluateAll((elements, href) => elements.filter(element => element.getAttribute("href") === href).length, targetHref), 1);
+      assert.equal(await page.locator(activeActionRegions).locator("a").evaluateAll((elements, href) => elements.filter(element => element.getAttribute("href") === href).length, targetHref), 1);
 
       state.failed = true;
       await page.getByRole("button", { name: "Refresh priorities", exact: true }).click();
@@ -287,7 +300,7 @@ try {
     contract.insuranceReference.records.push({ ...contract.insuranceReference.records[0], id: "synthetic-request", kind: "quote-request", status: "awaiting_quote", effectiveFrom: null, effectiveTo: null, requestedOn: new Date().toISOString().slice(0, 10) });
     const ledgerBefore = JSON.stringify(state.snapshot);
     await page.goto(base); await waitReady(page);
-    const first = page.locator(".today-priorities .opportunity-card").first();
+    const first = page.locator(activeCards).first();
     assert.equal(new URL(await first.getByRole("link").getAttribute("href"), base).searchParams.get("view"), "reimbursements");
     await page.getByRole("heading", { name: "In progress", exact: true }).waitFor();
     assert.equal(await page.locator(".today-follow-up").count(), 1);
@@ -299,7 +312,7 @@ try {
     await page.getByRole("button", { name: /^Jasmine/ }).click();
     await page.locator(".workflow-tabs").getByRole("button", { name: /^Closed/ }).click();
     await nav.getByRole("button", { name: "Today", exact: true }).click(); await waitReady(page);
-    await page.locator(".today-priorities .opportunity-card").filter({ has: page.locator('a[href*="view=reimbursements"]') }).first().getByRole("link").click();
+    await page.locator(activeCards).filter({ has: page.locator('a[href*="view=reimbursements"]') }).first().getByRole("link").click();
     await page.locator(".claim-dossier-facts").waitFor();
     assert.equal(await page.locator(".reimbursement-family-scopes:visible").count(), 0);
     await page.getByRole("button", { name: "Back to list", exact: true }).click();

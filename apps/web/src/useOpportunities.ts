@@ -3,6 +3,7 @@ import type { WorkerConfig, SavingsState } from "./types";
 import { workerRequestHeaders } from "./worker-transport";
 import { fetchInvoices, fetchFinances, fetchSharedSavings, fetchSharedResearch } from "./worker";
 import { fetchMortgage } from "./mortgage-api";
+import { useDashboardContributions } from "./useDashboardContributions";
 import { groceryRequest, loadGroceries } from "./grocery-api";
 import type { GroceryPlan } from "../../worker/src/grocery-planning";
 import type { OpportunityActionsSnapshot } from "../../worker/src/opportunity-actions";
@@ -65,25 +66,52 @@ export function useOpportunities(config: WorkerConfig, reviews: SavingsState["Re
   const [actions, setActions] = useState<OpportunityActionsSnapshot | null>(null), [actionError, setActionError] = useState(""), [actionBusy, setActionBusy] = useState(false);
   const [actionsLoading, setActionsLoading] = useState(configured);
   const [refreshId, setRefreshId] = useState(0), [clock, setClock] = useState(() => new Date().toISOString());
+  const contributionRead = useDashboardContributions(config, refreshId);
+  const [refreshing, setRefreshing] = useState(false);
+  const [trackingAvailable, setTrackingAvailable] = useState(false);
+  const completedRead = useRef(false);
   const active = useRef(0), actionLock = useRef(false), currentActions = useRef(actions);
   currentActions.current = actions;
-  const refresh = useCallback(() => setRefreshId(id => id + 1), []);
+  const refresh = useCallback(() => {
+    if (!actionLock.current) setRefreshId(id => id + 1);
+  }, []);
   useEffect(() => {
     const generation = ++active.current;
-    setInputs(emptyOpportunityInputs(configured ? "loading" : "unpaired"));
-    setFeed({ opportunities: [], recoverable: { amount: null, currency: "CAD", known: 0, unknown: 0 } });
-    setActions(null); setActionsLoading(configured); setActionError(""); setClock(new Date().toISOString());
     if (!configured) return;
+    const background = completedRead.current;
+    setRefreshing(background);
+    setActionError("");
     const loaders: OpportunityLoaders = {
       claims: () => fetchInvoices(config), contracts: () => fetchSharedSavings(config), research: () => fetchSharedResearch(config), finances: () => fetchFinances(config),
       groceries: () => groceryRequest<GroceryPlan>(config, "/groceries/planning"), purchases: () => loadGroceries(config), mortgage: () => fetchMortgage(config, AbortSignal.timeout(30_000))
     };
-    void collectOpportunitySources(loaders, source => {
-      if (active.current === generation) setInputs(previous => ({ ...previous, [source.id]: source }) as OpportunityInputs);
+    const nextInputs = emptyOpportunityInputs();
+    const readSources = collectOpportunitySources(loaders, source => {
+      if (active.current !== generation) return;
+      Object.assign(nextInputs, { [source.id]: source });
+      if (!background) setInputs(previous => ({ ...previous, [source.id]: source }) as OpportunityInputs);
     });
-    void actionRequest(config).then(snapshot => { if (active.current === generation) setActions(snapshot); }).catch(error => {
-      if (active.current === generation) setActionError(error instanceof Error ? error.message : "Action tracking is unavailable.");
+    const actionsBeforeRead = currentActions.current;
+    const readActions = actionRequest(config).then(snapshot => {
+      if (active.current === generation && currentActions.current === actionsBeforeRead) { setActions(snapshot); setTrackingAvailable(true); }
+    }).catch(error => {
+      if (active.current !== generation || currentActions.current !== actionsBeforeRead) return;
+      setTrackingAvailable(false);
+      setActionError(error instanceof Error ? error.message : "Action tracking is unavailable.");
     }).finally(() => { if (active.current === generation) setActionsLoading(false); });
+    void Promise.all([readSources, readActions]).then(() => {
+      if (active.current !== generation) return;
+      if (background) setInputs(previous => {
+        // A failed ledger refresh keeps its last read available to the chart with an explicit error status.
+        const finances = nextInputs.finances.status === "error" && previous.finances.data
+          ? { ...nextInputs.finances, data: previous.finances.data, sourceDate: previous.finances.sourceDate }
+          : nextInputs.finances;
+        return { ...nextInputs, finances };
+      });
+      completedRead.current = true;
+      setClock(new Date().toISOString());
+      setRefreshing(false);
+    });
     return () => { if (active.current === generation) active.current++; };
   }, [config.Endpoint, config.ApiKey, configured, refreshId]);
   useEffect(() => {
@@ -104,7 +132,7 @@ export function useOpportunities(config: WorkerConfig, reviews: SavingsState["Re
   const setAction = useCallback(async (opportunity: Opportunity, action: OpportunityAction, options: { snoozedUntil?: string; reason?: string } = {}) => {
     if (actionLock.current) return false;
     const snapshot = currentActions.current;
-    if (!snapshot || !configured) { setActionError("Reconnect your PC to save this action."); return false; }
+    if (!snapshot || !configured || !trackingAvailable) { setActionError("Reconnect your PC to save this action."); return false; }
     actionLock.current = true; setActionBusy(true); setActionError("");
     const generation = active.current;
     try {
@@ -118,9 +146,9 @@ export function useOpportunities(config: WorkerConfig, reviews: SavingsState["Re
       // A refresh/config change discards the response, but must still release the single in-flight action.
       actionLock.current = false; setActionBusy(false);
     }
-  }, [config.Endpoint, config.ApiKey, configured]);
+  }, [config.Endpoint, config.ApiKey, configured, trackingAvailable]);
   const sources: SourceHealth[] = sourceIds.map(id => { const { data: _data, ...source } = inputs[id]; return source; });
   const visible = useMemo(() => actionsLoading ? { opportunities: [], allOpportunities: [] } : applyOpportunityDecisions(feed.opportunities, actions?.decisions ?? {}, clock), [feed.opportunities, actions, actionsLoading, clock]);
-  return { ...visible, sources, loading: actionsLoading || sources.some(s => s.status === "loading"), refresh, configured, connected: sources.some(s => s.status === "ready"), recoverable: feed.recoverable,
-    observedAt: null, actions, setAction, actionBusy, actionError, actionsAvailable: actions !== null };
+  return { ...visible, ...contributionRead, finances: inputs.finances.data, refreshing: refreshing || contributionRead.contributionsRefreshing, sources, loading: actionsLoading || sources.some(s => s.status === "loading"), refresh, configured, connected: sources.some(s => s.status === "ready"), recoverable: feed.recoverable,
+    observedAt: null, actions, setAction, actionBusy, actionError, actionsAvailable: trackingAvailable };
 }

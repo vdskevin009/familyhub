@@ -1,0 +1,296 @@
+[
+  {
+    "width": 390,
+    "height": 844,
+    "motion": "no-preference",
+    "today": {
+      "width": 390,
+      "height": 844,
+      "y": 0,
+      "overflow": false,
+      "navigationTop": 777,
+      "chartDates": [
+        {
+          "date": "Nov 7",
+          "bottom": 712.390625
+        },
+        {
+          "date": "Nov 14",
+          "bottom": 712.390625
+        },
+        {
+          "date": "Nov 21",
+          "bottom": 712.390625
+        },
+        {
+          "date": "Nov 28",
+          "bottom": 712.390625
+        }
+      ],
+      "headings": [
+        "Today",
+        "Contribution goals",
+        "Your next actions2",
+        "Review this reimbursement",
+        "Weekly spending",
+        "More actions"
+      ]
+    },
+    "weekly": {
+      "width": 390,
+      "height": 844,
+      "y": 0,
+      "overflow": false,
+      "navigationTop": 777,
+      "chartDates": [
+        {
+          "date": "Nov 7",
+          "bottom": 469.875
+        },
+        {
+          "date": "Nov 14",
+          "bottom": 469.875
+        },
+        {
+          "date": "Nov 21",
+          "bottom": 469.875
+        },
+        {
+          "date": "Nov 28",
+          "bottom": 469.875
+        }
+      ],
+      "headings": [
+        "Finances",
+        "Weekly spending",
+        "Contribution goals"
+      ]
+    },
+    "intermediateFrames": 19,
+    "maxSweepGap": 0.005000000000002558,
+    "maxAmountGap": 0.005000000000002558,
+    "samples": [
+      {
+        "fraction": 0.25,
+        "elapsedMs": 83,
+        "frame": [
+          {
+            "kind": "rrsp",
+            "state": "confirmed",
+            "label": 55.35,
+            "sweep": 55.345200000000006,
+            "amount": 3320.71,
+            "target": 6000
+          },
+          {
+            "kind": "resp",
+            "state": "confirmed",
+            "label": 36.28,
+            "sweep": 36.27600000000001,
+            "amount": 906.9,
+            "target": 2500
+          }
+        ]
+      },
+      {
+        "fraction": 0.5,
+        "elapsedMs": 160,
+        "frame": [
+          {
+            "kind": "rrsp",
+            "state": "confirmed",
+            "label": 58.5,
+            "sweep": 58.50070000000001,
+            "amount": 3510.04,
+            "target": 6000
+          },
+          {
+            "kind": "resp",
+            "state": "confirmed",
+            "label": 38.78,
+            "sweep": 38.7792,
+            "amount": 969.48,
+            "target": 2500
+          }
+        ]
+      },
+      {
+        "fraction": 0.75,
+        "elapsedMs": 240,
+        "frame": [
+          {
+            "kind": "rrsp",
+            "state": "confirmed",
+            "label": 59.78,
+            "sweep": 59.78479999999999,
+            "amount": 3587.09,
+            "target": 6000
+          },
+          {
+            "kind": "resp",
+            "state": "confirmed",
+            "label": 39.82,
+            "sweep": 39.822,
+            "amount": 995.55,
+            "target": 2500
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "motion": "reduce",
+    "intermediateFrames": 0,
+    "maxSweepGap": 3.552713678800501e-15,
+    "maxAmountGap": 0,
+    "samples": []
+  },
+  {
+    "width": 320,
+    "height": 700,
+    "motion": "no-preference",
+    "today": {
+      "width": 320,
+      "height": 700,
+      "y": 0,
+      "overflow": false,
+      "navigationTop": 633,
+      "chartDates": [
+        {
+          "date": "Nov 7",
+          "bottom": 853.984375
+        },
+        {
+          "date": "Nov 14",
+          "bottom": 853.984375
+        },
+        {
+          "date": "Nov 21",
+          "bottom": 853.984375
+        },
+        {
+          "date": "Nov 28",
+          "bottom": 853.984375
+        }
+      ],
+      "headings": [
+        "Today",
+        "Contribution goals",
+        "Your next actions2",
+        "Review this reimbursement"
+      ]
+    },
+    "weekly": {
+      "width": 320,
+      "height": 700,
+      "y": 0,
+      "overflow": false,
+      "navigationTop": 633,
+      "chartDates": [
+        {
+          "date": "Nov 7",
+          "bottom": 488.015625
+        },
+        {
+          "date": "Nov 14",
+          "bottom": 488.015625
+        },
+        {
+          "date": "Nov 21",
+          "bottom": 488.015625
+        },
+        {
+          "date": "Nov 28",
+          "bottom": 488.015625
+        }
+      ],
+      "headings": [
+        "Finances",
+        "Weekly spending",
+        "Contribution goals"
+      ]
+    },
+    "intermediateFrames": 18,
+    "maxSweepGap": 0.004799999999995919,
+    "maxAmountGap": 0.0048333333333303585,
+    "samples": [
+      {
+        "fraction": 0.25,
+        "elapsedMs": 81,
+        "frame": [
+          {
+            "kind": "rrsp",
+            "state": "confirmed",
+            "label": 55.29,
+            "sweep": 55.28869999999999,
+            "amount": 3317.32,
+            "target": 6000
+          },
+          {
+            "kind": "resp",
+            "state": "confirmed",
+            "label": 36.19,
+            "sweep": 36.18520000000001,
+            "amount": 904.63,
+            "target": 2500
+          }
+        ]
+      },
+      {
+        "fraction": 0.5,
+        "elapsedMs": 147,
+        "frame": [
+          {
+            "kind": "rrsp",
+            "state": "confirmed",
+            "label": 58.13,
+            "sweep": 58.12969999999999,
+            "amount": 3487.78,
+            "target": 6000
+          },
+          {
+            "kind": "resp",
+            "state": "confirmed",
+            "label": 38.48,
+            "sweep": 38.479200000000006,
+            "amount": 961.98,
+            "target": 2500
+          }
+        ]
+      },
+      {
+        "fraction": 0.75,
+        "elapsedMs": 225,
+        "frame": [
+          {
+            "kind": "rrsp",
+            "state": "confirmed",
+            "label": 59.65,
+            "sweep": 59.64670000000001,
+            "amount": 3578.8,
+            "target": 6000
+          },
+          {
+            "kind": "resp",
+            "state": "confirmed",
+            "label": 39.71,
+            "sweep": 39.7092,
+            "amount": 992.73,
+            "target": 2500
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "width": 320,
+    "height": 700,
+    "motion": "reduce",
+    "intermediateFrames": 0,
+    "maxSweepGap": 3.552713678800501e-15,
+    "maxAmountGap": 0,
+    "samples": []
+  }
+]

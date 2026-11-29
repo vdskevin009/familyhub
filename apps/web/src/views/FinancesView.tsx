@@ -4,6 +4,10 @@ import FinanceMonthlyAccounts from "./FinanceMonthlyAccounts";
 import { useFinanceAccountCaptures } from "../use-finance-account-captures";
 import { initialAccountSelection, type MonthlyAccountSelection } from "../finance-monthly-accounts";
 import ContributionsView from "./ContributionsView";
+import WeeklySpending from "./WeeklySpendingDetail";
+import { weeklySpendingHref } from "../finance-weekly-spending";
+import { useDashboardContributions } from "../useDashboardContributions";
+import { GoalProgressSummary } from "../ui/GoalProgressSummary";
 import FinanceRegisterSources, { RegisterProvenance } from "./FinanceRegisterSources";
 import { reconcileFinanceRegister, filterFinanceRegister } from "../finance-register";
 import { useFinanceRegisterBindings } from "../use-finance-register-bindings";
@@ -260,11 +264,13 @@ function Benchmarks({
 export default function FinancesView({
     hub,
     onNavigate,
+    onOpenTarget,
     initialTab,
 }: {
     hub: HubState;
     initialTab?: "contributions";
     onNavigate: (view: AppView) => void;
+    onOpenTarget?: (href: string) => void;
 }) {
     const sourceInventory = useFinanceSourceInventory(hub.worker);
     const accountCaptures = useFinanceAccountCaptures(hub.worker);
@@ -274,7 +280,18 @@ export default function FinancesView({
     const [historicalAccountsOpen, setHistoricalAccountsOpen] = useState<boolean | null>(null);
     const sourceExpenses = useSourceExpenses(hub.worker);
     const [state, setState] = useState<FinanceState | null>(null),
-        [tab, setTab] = useState<"expenses" | "investments" | "trends" | "contributions">(() => initialTab ?? (new URLSearchParams(location.search).get("tab") === "expenses" || new URLSearchParams(location.search).has("record") || new URLSearchParams(location.search).has("from") ? "expenses" : "investments"));
+        [tab, setTab] = useState<"expenses" | "investments" | "trends" | "contributions" | "weekly">(() => {
+            const query = new URLSearchParams(location.search);
+            if (query.has("record")) return "expenses";
+            if (initialTab) return initialTab;
+            const linked = query.get("tab");
+            if (linked === "weekly" || linked === "trends" || linked === "contributions" || linked === "investments" || linked === "expenses") return linked;
+            return query.has("from") ? "expenses" : "investments";
+        });
+    const [weeklyRefresh, setWeeklyRefresh] = useState(0);
+    const [registerReadFailed, setRegisterReadFailed] = useState(false);
+    const goals = useDashboardContributions(hub.worker, weeklyRefresh, tab === "weekly");
+    const goalScope = useMemo(() => ({}), [hub.worker.Endpoint, hub.worker.ApiKey]);
     const [trendMonth, setTrendMonth] = useState(trendEntryMonth);
     const [operationsOpen, setOperationsOpen] = useState(false);
     const [operationSort, setOperationSort] = useState<"date" | "amount">("date");
@@ -342,6 +359,7 @@ export default function FinancesView({
     const paired = Boolean(hub.worker.Endpoint && hub.worker.ApiKey);
     const openedLink = useRef(false);
     const initialize = (s: FinanceState) => {
+        setRegisterReadFailed(false);
         setState(s);
         if (s.data && !from) {
             const observed = transactionPeriod(s, localToday())!;
@@ -356,9 +374,7 @@ export default function FinancesView({
                 if (row) { const period = calendarPeriod(Number(row.date.slice(0, 4)), Number(row.date.slice(5, 7))); setFrom(period.from); setTo(period.to); setCurrency(row.currency); openDecision(record, s); }
                 else setMessage("The linked transaction is not in the loaded sources.");
             }
-            if (query.get("tab") === "trends") setTab("trends");
-            if (query.get("tab") === "contributions") setTab("contributions");
-            if (query.get("tab") === "investments") { setTab("investments"); setInvestmentAccount(query.get("account") ?? ""); setInvestmentDetail(Boolean(query.get("account"))); }
+            if (!record && query.get("tab") === "investments") { setInvestmentAccount(query.get("account") ?? ""); setInvestmentDetail(Boolean(query.get("account"))); }
             const start = query.get("from"), end = query.get("to");
             if (start && end && /^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end) && start <= end && Date.parse(end) - Date.parse(start) < 366 * 86400000) { setFrom(start); setTo(end); setTrendMonth(start.slice(0,7)); }
             const linkedCurrency = query.get("currency");
@@ -368,6 +384,7 @@ export default function FinancesView({
     useEffect(() => {
         let cancelled = false;
         openedLink.current = false;
+        setRegisterReadFailed(false);
         setState(null);
         setError("");
         if (!paired) return;
@@ -377,7 +394,7 @@ export default function FinancesView({
                 if (!cancelled) initialize(s);
             })
             .catch((e) => {
-                if (!cancelled) setError(displayFinanceError(e.message));
+                if (!cancelled) { setRegisterReadFailed(true); setError(displayFinanceError(e.message)); }
             })
             .finally(() => {
                 if (!cancelled) setLoading(false);
@@ -391,6 +408,8 @@ export default function FinancesView({
         [from, to, account, currency, category, search, reviewOnly, operationScope, operationSort],
     );
     async function refresh() {
+        if (tab === "weekly") setWeeklyRefresh(id => id + 1);
+        setMessage("");
         setLoading(true);
         setError("");
         void sourceInventory.reload();
@@ -402,6 +421,7 @@ export default function FinancesView({
             initialize(await fetchFinances(hub.worker));
             setMessage("Saved data was reloaded from the PC. No new bank connection was made.");
         } catch (e) {
+            setRegisterReadFailed(true);
             setError(displayFinanceError((e as Error).message));
         } finally {
             setLoading(false);
@@ -673,8 +693,23 @@ export default function FinancesView({
                 </button>}
             </PageHeader>
             <nav className="segment-tabs finance-tabs" aria-label="Finances">
-                {([["investments", "Accounts"], ["expenses", "Spending"], ["trends", "Trends"], ["contributions", "Contributions"]] as const).map(([id,label]) => <button type="button" key={id} aria-current={tab===id ? "page" : undefined} className={tab===id ? "active" : ""} onClick={()=>{if(id==="trends" && tab==="expenses" && from)setTrendMonth(from.slice(0,7));setTab(id);setOperationsOpen(false);setCategoryPayments(null);}}>{label}</button>)}
+                {([["investments", "Accounts"], ["expenses", "Spending"], ["trends", "Trends"], ["contributions", "Contributions"]] as const).map(([id,label]) => {
+                    const active = tab === id || (tab === "weekly" && id === "expenses");
+                    return <button type="button" key={id} aria-current={active ? "page" : undefined} className={active ? "active" : ""} onClick={() => {
+                        if (tab === "weekly") {
+                            const href = "?view=finances&tab=" + id;
+                            if (onOpenTarget) onOpenTarget(href); else location.assign(href);
+                            return;
+                        }
+                        if (id === "trends" && tab === "expenses" && from) setTrendMonth(from.slice(0,7));
+                        setTab(id); setOperationsOpen(false); setCategoryPayments(null);
+                    }}>{label}</button>;
+                })}
             </nav>
+            {((tab === "investments" && !investmentDetail) || (tab === "expenses" && !operationsOpen)) && <a className="weekly-jump" href={weeklySpendingHref} onClick={event => {
+                if (!onOpenTarget || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault(); onOpenTarget(weeklySpendingHref);
+            }}>Weekly spending</a>}
             {tab === "contributions" && <ContributionsView worker={hub.worker} embedded />}
             {paired && tab === "expenses" && <FinanceImportNotice gaps={expenseGaps} />}
             {paired && tab === "trends" && !trend && <FinanceImportNotice gaps={state?.transactionGaps ?? []} />}
@@ -698,7 +733,7 @@ export default function FinancesView({
                     </button>
                 </div>
             )}
-            {paired && tab !== "contributions" && tab !== "investments" && !loading && !data && !error && (
+            {paired && tab !== "contributions" && tab !== "investments" && tab !== "weekly" && !loading && !data && !error && (
                 <div className="surface">
                     <h2>No imported history</h2>
                     <p>
@@ -716,7 +751,26 @@ export default function FinancesView({
             </div>}
             {paired && tab === "expenses" && !data && sourceExpenses.snapshots.length>0 && <section className="surface view-stack"><h2>Transaction register</h2><p>No subtotal is available: the historical register has no reconciled transactions.</p><FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={{from,to}} onPeriod={range=>{setFrom(range.from);setTo(range.to);}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency}/><label>Search for a transaction<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label><FinanceRegisterSources result={unifiedResult}/></section>}
             {paired && tab === "investments" && !investmentDetail && <FinanceMonthlyAccounts read={accountCaptures} history={accountHistory} historicalAccountIds={data?.accounts.filter(a => a.type !== "credit-card").map(a => a.id) ?? []} selection={accountSelection} onSelection={setAccountSelection} onOpenHistorical={openInvestment} legacy={<FinanceReceivedAccounts data={data ?? null} inventory={sourceInventory} onOpen={openInvestment} historicalOpen={historicalAccountsOpen} onHistoricalOpen={setHistoricalAccountsOpen} />} />}
-            {tab !== "contributions" && data && state && summary && (
+            {tab === "weekly" && <>
+                {paired && data && <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s => s.rows.map(r => r.currency))}
+                    account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} onPeriod={range => { setFrom(range.from); setTo(range.to); }} />}
+                    <WeeklySpending loading={loading && !state} state={state ?? emptyState} accountId={account} currency={currency} register={unified}
+                        scopeKey={goalScope} refreshing={loading || sourceExpenses.status === "loading" || bindingRead.status === "loading"}
+                        registerReadFailed={registerReadFailed} sourcesUnavailable={registerReadFailed || sourceExpenses.status !== "ready" || bindingRead.status !== "ready" || Boolean(bindingRead.value?.unavailableArchiveCount)}>
+                        {paired && <section className="weekly-context" aria-label="Contribution goals"><h3>Contribution goals</h3>
+                            {goals.contributions?.plans.map(plan => <GoalProgressSummary key={plan.kind} variant="compact" plan={plan}
+                                evaluatedOn={goals.contributions!.evaluatedOn} scopeKey={goalScope} onOpen={() => onNavigate("contributions")} />)}
+                            {goals.contributionsStatus === "error" && <p role="status">{goals.contributions ? "Could not refresh the goals. Showing the last received values." : "Contribution goals are unavailable."}</p>}
+                            {goals.contributionsStatus === "loading" && !goals.contributions && <p role="status">Loading contribution goals…</p>}
+                            {goals.contributionsStatus === "ready" && goals.contributions?.plans.length === 0 && <p>No contribution goals were returned.</p>}
+                        </section>}
+                        <nav aria-label="Related household areas" className="weekly-destinations">
+                            <button type="button" onClick={() => onNavigate("reimbursements")}>Reimbursements</button>
+                            <button type="button" onClick={() => onNavigate("projects")}>Projects</button>
+                        </nav>
+                    </WeeklySpending>
+            </>}
+            {tab !== "weekly" && tab !== "contributions" && data && state && summary && (
                 <>
                     {tab === "investments" ? investmentDetail && <details className="finance-journey-controls"><summary>Activity period: {from} au {to}</summary><PeriodNavigator range={{ from, to }} scope={data.scope} onChange={range => { setFrom(range.from); setTo(range.to); }} /></details> :
                         <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={tab === "expenses" ? { from, to } : undefined} onPeriod={range => { setFrom(range.from); setTo(range.to); }} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} />}
@@ -1292,13 +1346,13 @@ export default function FinancesView({
                 </>
             )}
             <CategoryPayments category={categoryPayments} open={Boolean(categoryPayments) && !editing} summary={tab === "trends" ? trend?.summary ?? null : summary} state={state} onSave={saveInline} onReload={reloadInline} onUndo={id => undoChange(id, true)} accounts={data?.accounts ?? []} account={account} currency={currency} from={tab === "trends" ? trend?.from ?? "" : from} to={tab === "trends" ? trend?.to ?? "" : to} onClose={closeCategory} onEdit={(id, queueIds) => openDecision(id, state, queueIds)} />
-            {paired && tab !== "contributions" && tab !== "trends" && state && data && !(tab === "investments" && !investmentDetail) && <FinanceCollectionNote state={state} />}
-            {paired && tab !== "contributions" && tab !== "trends" && !(tab === "investments" && !investmentDetail) && <details className="surface finance-source-panel">
+            {paired && tab !== "weekly" && tab !== "contributions" && tab !== "trends" && state && data && !(tab === "investments" && !investmentDetail) && <FinanceCollectionNote state={state} />}
+            {paired && tab !== "weekly" && tab !== "contributions" && tab !== "trends" && !(tab === "investments" && !investmentDetail) && <details className="surface finance-source-panel">
                 <summary>{sourceInventory.status === "ready" && sourceInventory.snapshot ? `${sourceInventory.snapshot.accounts.length} unreconciled accounts and other data` : "Accounts and other source data"}</summary>
                 <div role="status">{sourceInventory.status === "loading" ? "Loading the inventory saved on your PC…" : sourceInventory.status === "unsupported" ? "Update the worker on your PC to view the source inventory. The register is still available." : sourceInventory.status === "error" ? "Source inventory unavailable. Refresh to reload from your PC. The existing register was kept." : ""}</div>
                 {sourceInventory.status === "ready" && <FinanceSourceInventory snapshot={sourceInventory.snapshot} />}
             </details>}
-            {paired && tab !== "contributions" && (tab !== "trends" || !data) && (
+            {paired && tab !== "weekly" && tab !== "contributions" && (tab !== "trends" || !data) && (
                 <details id="finance-source-details" className="surface finance-import">
                     <summary>
                         Sources and private import{" "}

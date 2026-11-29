@@ -190,6 +190,25 @@ function startNode(args, env) {
     return { child, done, started: () => stdout.includes("Listening:") };
 }
 
+test("an original query missing from the handoff stops the owner before preview or apply", async () => {
+    const root = await mkdtemp(join(tmpdir(), "familyhub-owner-original-query-"));
+    try {
+        const library = new FinanceLibrary(join(root, "finances"));
+        const before = await seed(library, rows.slice(0, 2));
+        const retrievedAt = "2026-11-03T01:00:00.000Z", source = linked(retrievedAt);
+        const cycleId = transactionPageCycle(source);
+        const collection = { from, through, retrievedAt, cycleId, linkedAccounts: scope,
+            linked: { ...source, cycleId }, pages: [{ query, cycleId, collectedAt: retrievedAt,
+                requestCursor: null, result: nativePage([rows[2]]) }] };
+        const posts = [];
+        const transport = { health: async () => ({ capabilities: ["finance-transaction-refresh-v1"] }),
+            read: () => library.read(), post: async body => { posts.push(body.apply); return library.import(body); } };
+        await assert.rejects(handoffFinanceTransactions(collection, transport, before.revision), /evidence is invalid/);
+        assert.deepEqual(posts, []);
+        assert.deepEqual(await library.read(), before);
+    } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("the owner rejects a preview falsely upgrading a native partial result to complete before applying", async () => {
     const root = await mkdtemp(join(tmpdir(), "familyhub-owner-preview-"));
     try {

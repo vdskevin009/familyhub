@@ -1,0 +1,70 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { FinanceState } from "../../../worker/src/finance-model";
+import type { reconcileFinanceRegister } from "../finance-register";
+import { weeklySpending, type SpendingWeek, type WeeklySpendingModel } from "../finance-weekly-spending";
+import { useFinanceDialogHistory } from "../use-finance-dialog-history";
+import { Sheet } from "../ui/primitives";
+import { comparison, dateLabel, money, WeekBars } from "./WeeklySpending";
+
+function scopeLabel(model: WeeklySpendingModel, week: SpendingWeek) {
+  if (week.cents === null) return "No posted spending is established for this scope.";
+  return (week.limited ? "Partial observations" : "Observed in the register") + " · " +
+    (model.accountName === "All accounts" ? week.observedAccounts.length + (week.observedAccounts.length === 1 ? " observed account" : " observed accounts") : model.accountName) + " · " + model.currency;
+}
+
+type WeeklyProps = {
+  state: FinanceState; accountId: string; currency: string; register: ReturnType<typeof reconcileFinanceRegister>;
+  sourcesUnavailable: boolean; registerReadFailed: boolean; refreshing: boolean; scopeKey: object; loading?: boolean; children?: ReactNode;
+};
+export default function WeeklySpending({ state, register, accountId, currency, sourcesUnavailable, registerReadFailed, refreshing, scopeKey, loading, children }: WeeklyProps) {
+  const current = useMemo(() => weeklySpending(state, {register, accountId, currency, sourcesUnavailable}), [state, register, accountId, currency, sourcesUnavailable]);
+  const lastRead = useRef<{scopeKey: object; accountId: string; currency: string; model: WeeklySpendingModel} | null>(null);
+  const cached = lastRead.current;
+  const sameScope = cached?.scopeKey === scopeKey && cached.accountId === accountId && cached.currency === currency;
+  const model = refreshing && sameScope && cached.model.weeks.length > 0 ? cached.model : current;
+  useEffect(() => {
+    if (!refreshing) lastRead.current = {scopeKey, accountId, currency, model: current};
+    else if (!sameScope) lastRead.current = null;
+  }, [accountId, currency, current, refreshing, sameScope, scopeKey]);
+  const [selectedDate, setSelectedDate] = useState("");
+  const [detail, setDetail] = useState(false);
+  const [showRows, setShowRows] = useState(false);
+  const close = () => { setShowRows(false); setDetail(false); };
+  useFinanceDialogHistory(detail, close);
+  const week = model.weeks.find(item => item.to === selectedDate) ?? model.weeks.at(-1);
+  const change = week ? comparison(week, currency) : null;
+  const orderedRows = useMemo(() => detail && showRows && week ? [...week.included].sort((a,b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id)) : [], [detail,showRows,week]);
+  return <section className="weekly-domain" aria-labelledby="weekly-title">
+    <div className="weekly-domain-head"><h2 id="weekly-title" tabIndex={-1}>Weekly spending</h2><span role="status">{refreshing && model.weeks.length > 0 ? "Updating · " : ""}{currency}</span></div>
+    {week ? <>
+      <div className="weekly-board">
+        <p className="weekly-period">Week ending {dateLabel(week.to, true)}</p>
+        <strong className="weekly-net">{week.cents === null ? "Not established" : money(week.cents,currency)}</strong>
+        <p className="weekly-comparison">{change || scopeLabel(model,week)}</p>
+        <WeekBars model={model} selected={week.to} onSelect={setSelectedDate}/>
+        <p className="weekly-caption">{registerReadFailed && !refreshing && model.through ? "Last available register through " + dateLabel(model.through, true) + ". Refresh failed." : change ? scopeLabel(model,week) : "Posted spending less refunds · " + model.accountName}</p>
+      </div>
+      <div className="weekly-controls"><label>Week ending<select value={week.to} onChange={e => setSelectedDate(e.target.value)}>{model.weeks.map(w =>
+        <option key={w.to} value={w.to}>{dateLabel(w.to, true)}</option>)}</select></label>
+        <button type="button" className="button secondary" aria-haspopup="dialog" onClick={() => setDetail(true)}>Week details</button></div>
+      <Sheet open={detail} onClose={close} title="Weekly spending details" resetScrollOnOpen>
+        {detail && <div className="weekly-detail"><p className="weekly-period">{dateLabel(week.from, true)} – {dateLabel(week.to, true)}</p>
+          <strong>{week.cents === null ? "Not established" : money(week.cents, currency) + " " + currency}</strong><p>{scopeLabel(model,week)}</p>
+          <p>Source: saved transaction register. Imported through {dateLabel(model.through!,true)}. Posted spending and refunds use their transaction dates. Pending items, transfers, income and investments are excluded.</p>
+          {!week.bounded && <p>The imported date ranges do not cover every account across this week.</p>}
+          {week.unresolved > 0 && <p>{week.unresolved} source transaction(s) awaiting reconciliation are excluded.</p>}
+          {week.hasPending && <p>Pending observations are excluded from this week.</p>}
+          {week.needsReview && <p>Some transactions still require a spending decision.</p>}
+          {week.sourcesUnavailable && <p>Some register or matching evidence could not be verified.</p>}
+          <p>Imported dates do not establish complete account history. Amounts use the register’s current classifications.</p>
+          <table><caption>Observed net by week · {currency}</caption><thead><tr><th scope="col">Week ending</th><th scope="col">Observed net</th></tr></thead><tbody>
+            {model.weeks.map(w => <tr key={w.to}><th scope="row">{dateLabel(w.to,true)}</th><td>{w.cents === null ? "Not established" : money(w.cents,currency)}</td></tr>)}
+          </tbody></table>
+          {week.included.length > 0 && <details onToggle={event => setShowRows(event.currentTarget.open)}><summary>Included transactions ({week.included.length})</summary><ul>{orderedRows.map(row =>
+            <li key={row.id}><span>{row.description} · {dateLabel(row.date)}</span><strong>{money(row.outflowCents,currency)}</strong></li>)}</ul></details>}
+        </div>}
+      </Sheet>
+    </> : <p className="weekly-unavailable" role="status">{loading ? "Loading the saved spending register…" : "Weekly spending is not established. A dated register of posted transactions is needed."}</p>}
+    {children}
+  </section>;
+}
