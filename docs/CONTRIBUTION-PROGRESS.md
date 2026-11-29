@@ -56,6 +56,10 @@ Activation blocker: the pinned scheduled readback currently compares the complet
 
 ## Plaid transaction evidence
 
+Open **Finances → Contributions** to see the recorded transfers. Each section shows the currency and the period covered by its details. An RRSP or RESP transfer whose product is known can appear above the personal goal ring even when its beneficiary or plan assignment is unknown. Select **View unassigned transfers** to review those dates and amounts. TFSA provides **View transfers sent** and an observed amount. No personal target has been configured for this product.
+
+These mobile screenshots use fictional records. [RRSP](reviews/owner-classified-goals/rrsp-observed-390.png) · [RESP](reviews/owner-classified-goals/resp-observed-390.png) · [TFSA](reviews/owner-classified-goals/tfsa-observed-390.png)
+
 For the owner-rules request, a register with active Plaid IDs uses a read-only operator attestation. The operator verifies the authenticated issuer, maps source accounts to canonical account identities and seals the exact posted rows against the original response pages. The service reads bounded `contributions/plaid-owner-proof.json` and its SHA-256 file in the same owner-controlled directory. The digest detects file drift. The local operator establishes provenance. No API creates these files or returns the account crosswalk, labels, or original pages.
 
 The worker verifies account identity, currency, posted status, source locator, fingerprint, original label digest and signed cents against the active register. An incomplete or changed attestation yields unknown. A transfer can enter a personal goal only with verified ownership and applicable beneficiary evidence. The other verified transfers appear by registered product for the calendar year. The TFSA section tracks observed transfers without a target. These amounts describe outgoing transfers in the available history. A partial history never establishes zero or remaining room.
@@ -69,3 +73,5 @@ A future producer must publish a completed private receipt with the authenticate
 The renewal operation would read the committed register and that receipt, verify every active Plaid row for the selected accounts against its unique original ID and page/record, check dates, signed cents, original label and completeness of pages, then recheck the live revision before publishing the derived document. The old seal remains in place on failure. A partially published pair must remain unreadable. A successful receipt certifies the observed rows only. The operation must keep the register and user settings read-only.
 
 The synthetic renewal regression exercises a committed new debit, rejection of the obsolete pair, acceptance of a separately attested fixture, repeated reads, rejection of the old pair after restoration, and byte-for-byte preservation of the register.
+
+Version 1 binds positions within one set of original pages. A later import can start again at page 1. Combining independent captures requires identifying the archive as well as its original page and record. Preserve original coordinates and verify every archive before renewing that evidence.
