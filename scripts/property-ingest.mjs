@@ -1,11 +1,13 @@
 /** Existing daily research bridge: preview first, paired apply once, independent readback. No scraper/scheduler. */
+import {ingestProjectRun} from './project-run-ingest.mjs';
 import {readFile} from 'node:fs/promises';
 import {validateProperty} from '../apps/worker/dist/property-project.js';
 const args=process.argv.slice(2),option=k=>{const i=args.indexOf(k);return i<0?undefined:args[i+1];};
 function canonical(v){if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';if(v&&typeof v==='object')return '{'+Object.entries(v).sort(([a],[b])=>a.localeCompare(b)).map(([k,x])=>JSON.stringify(k)+':'+canonical(x)).join(',')+'}';return JSON.stringify(v);}
 async function main(){
  const path=option('--file');if(!path)throw Error('Provide --file private-observations.json [--apply --endpoint URL --key-file PATH]');
- const input=JSON.parse(await readFile(path,'utf8'));if(!Array.isArray(input)||input.length>100)throw Error('Expected at most 100 sourced observations');
+ const input=JSON.parse(await readFile(path,'utf8'));if(input && !Array.isArray(input) && typeof input==='object')return ingestProjectRun('property',input,validateProperty,args,option);
+ if(!Array.isArray(input)||input.length>100)throw Error('Expected at most 100 sourced observations');
  const records=input.map(validateProperty);if(new Set(records.map(r=>r.id)).size!==records.length)throw Error('Duplicate observation IDs in input');
  if(records.some(r=>Buffer.byteLength(JSON.stringify(r))>32000))throw Error('An observation exceeds intake size');
  if(!args.includes('--apply')){console.log(JSON.stringify({preview:true,observations:records.length,writes:0}));return;}

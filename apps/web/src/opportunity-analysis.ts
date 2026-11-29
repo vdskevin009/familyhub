@@ -12,9 +12,35 @@ export function currentFact(fact: Fact, at: number) {
   return fact.value !== null && !!fact.sourceUrl && age >= 0 && age <= offerWindow;
 }
 
-export function activeOffer(card: Card, at: number) {
+type OfferStatus = Pick<Card, 'observedAt' | 'status' | 'statusEvidence'>;
+
+export function activeOffer(card: OfferStatus, at: number) {
   const age = at - Date.parse(card.observedAt);
   return age >= 0 && age <= offerWindow && card.status === 'active' && currentFact(card.statusEvidence, at);
+}
+
+export function listingStatus(card: OfferStatus, at: number): string {
+  if (card.status === 'active') return activeOffer(card, at) ? 'For sale' : 'Recheck availability';
+  return {sold: 'Sold', withdrawn: 'Removed', unavailable: 'Unavailable', unknown: 'Status unconfirmed'}[card.status];
+}
+
+/** Historical amounts remain visible with the date of the original price evidence. */
+export function priceQualification(price: Fact, at: number): string | null {
+  if (price.value === null || currentFact(price, at)) return null;
+  const checked = Date.parse(price.checkedAt ?? '');
+  if (!Number.isFinite(checked) || checked > at) return 'Price date unconfirmed';
+  return 'Price observed ' + localDay(checked);
+}
+
+export function criteriaLabel(card: Card, at: number) {
+  const checks = card.criteria.map(c => c.id === 'budget' && !currentFact(card.priceCad, at) ? null : c.pass);
+  const matched = checks.filter(pass => pass === true).length;
+  const failed = checks.filter(pass => pass === false).length;
+  const missing = checks.length - matched - failed;
+  const parts = [`Criteria ${matched}/${checks.length}`];
+  if (failed) parts.push(`${failed} unmet`);
+  if (missing) parts.push(`${missing} to verify`);
+  return {text: parts.join(' · '), complete: matched === checks.length};
 }
 
 export function projectDecision(card: Card, at: number) {
