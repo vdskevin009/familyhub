@@ -26,6 +26,12 @@ export async function compareProperties(config:WorkerConfig,listingIds:string[])
  const r=await fetch(endpoint(config)+'/comparison',{method:'POST',headers:workerRequestHeaders(config),body:JSON.stringify({listingIds}),signal:AbortSignal.timeout(12000)});
  if(!r.ok)throw Error('Comparison unavailable. Refresh properties.');
  const body=await r.json();if(!Array.isArray(body.items)||body.items.length<2||body.items.length>3)throw Error('Invalid comparison response.');
+ const requested = new Set(listingIds);
+ const returned = body.items.map((item: {listingId?: unknown} | null) => item?.listingId);
+ if (requested.size !== listingIds.length || returned.length !== requested.size ||
+     new Set(returned).size !== requested.size || returned.some((id: unknown) => typeof id !== 'string' || !requested.has(id))) {
+   throw Error('The comparison did not return the selected properties. Refresh and try again.');
+ }
  return body.items.map((raw:unknown)=>{
   const p=validateProperty(raw),v=raw as Record<string,unknown>;
   for(const key of ['budgetHeadroomCad','askingPriceReductionCad'])if(v[key]!==null&&(typeof v[key]!=='number'||!Number.isFinite(v[key])))throw Error('Invalid comparison amount.');

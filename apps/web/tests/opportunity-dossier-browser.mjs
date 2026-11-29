@@ -32,6 +32,8 @@ try {
   for(const width of [320,390,1440]) for(const kind of ['property','vehicle']) {
     const ctx=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block',timezoneId:'America/Vancouver'});
     const page=await ctx.newPage(),errors=[],unexpected=[];let releaseImage;
+    const rows = [0,1,2].map(i=>listing(kind,i));
+    let comparisonIds = [1,0];
     const imageAllowed=new Promise(done=>{releaseImage=done;});
     await page.clock.install({time:new Date(at)});
     page.on('pageerror',e=>errors.push(e.message));
@@ -43,7 +45,11 @@ try {
         if(url.pathname==='/1') return route.fulfill({status:404,body:''});
         await imageAllowed;return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="280" height="120"><rect width="280" height="120" fill="#dce7ec"/><text x="140" y="64" text-anchor="middle">Image de test</text></svg>'});
       }
-      if(url.origin==='https://fixture.invalid' && req.method()==='GET') return route.fulfill({json:url.pathname==='/'+kind+'-project'?{cards:[0,1,2].map(i=>listing(kind,i)),followingRevision:0}:{items:[],records:[],jobs:[],state:'idle'}});
+      if(url.origin==='https://fixture.invalid' && url.pathname==='/'+kind+'-project/comparison' && req.method()==='POST') {
+        assert.deepEqual(req.postDataJSON().listingIds,rows.slice(0,2).map(row=>row.listingId));
+        return route.fulfill({json:{items:comparisonIds.map(i=>({...rows[i],budgetHeadroomCad:100,askingPriceReductionCad:20}))}});
+      }
+      if(url.origin==='https://fixture.invalid' && req.method()==='GET') return route.fulfill({json:url.pathname==='/'+kind+'-project'?{cards:rows,followingRevision:0}:{items:[],records:[],jobs:[],state:'idle'}});
       unexpected.push(req.method()+' '+url.origin);return route.abort();
     });
     await page.goto(base+'?view=projects');
@@ -67,6 +73,9 @@ try {
     await opener.focus();await page.keyboard.press('Enter');
     const dialog=page.getByRole('dialog'), analysis=dialog.getByRole('region',{name:'Opportunity analysis'});
     await analysis.getByRole('heading',{name:'Plan a viewing'}).waitFor();
+    const bounds = await dialog.boundingBox();
+    await page.mouse.click(bounds.x + 6, bounds.y + 6);
+    assert.ok(await dialog.isVisible(),'A tap within the dialog padding keeps the dossier open');
     const photo=analysis.getByRole('img',{name:/Listing photo/});
     await photo.waitFor();
     await analysis.getByText('Loading photo…').waitFor({state:'hidden'});
@@ -118,6 +127,7 @@ try {
       assert.equal(await analysis.getByRole('link',{name:/Asking price/}).count(),2);
     }
     await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
+    assert.ok(await opener.evaluate(el=>el===document.activeElement),'Escape restores focus to the original listing');
     await opener.click();await analysis.waitFor();assert.equal(await analysis.locator('fieldset').count(),0);
     await page.keyboard.press('Escape');
     for (const [index,label] of [[1,'Listing photo unavailable'],[2,'No photo available']]) {
@@ -126,6 +136,40 @@ try {
       assert.equal(await analysis.getByRole('img').count(),0);
       await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
     }
+    const previous = '2026-11-24T20:00:00Z';
+    rows[0].priceCad.checkedAt = previous;
+    rows[1].statusEvidence.checkedAt = previous;
+    rows[2].priceCad.value = 9999999;
+    await page.getByRole('button',{name:kind==='property'?'Refresh properties':'Refresh vehicles'}).click();
+    await cards.nth(0).getByText('Price observed 2026-11-24').waitFor();
+    await cards.nth(0).getByRole('button',{name:'Criteria 3/4 · 1 to verify'}).waitFor();
+    await cards.nth(2).getByRole('button',{name:'Criteria 3/4 · 1 unmet'}).waitFor();
+    await cards.nth(1).getByText(/Recheck availability/).waitFor();
+    if (width===390) await cards.nth(0).screenshot({path:out+'/'+kind+'-dated-390.png'});
+    await cards.nth(0).getByRole('checkbox').check();
+    await cards.nth(1).getByRole('checkbox').check();
+    const compare = page.getByRole('button',{name:'Compare (2/3)',exact:true});
+    for (const invalid of [[0,2],[0,0]]) {
+      comparisonIds = invalid;
+      await compare.click();
+      await page.getByRole('alert').waitFor();
+      assert.equal(await dialog.count(),0);
+    }
+    comparisonIds = [1,0];
+    await compare.click(); await dialog.waitFor();
+    await dialog.getByRole('cell',{name:/Price observed 2026-11-24/}).waitFor();
+    await dialog.getByRole('cell',{name:'Recheck availability'}).waitFor();
+    const budgetRow = dialog.getByRole('row',{name:kind==='property'?/Below budget/:/Room below/});
+    assert.equal(await budgetRow.getByRole('cell',{name:'Needs review'}).count(),1);
+    assert.equal(await budgetRow.getByRole('cell',{name:/100/}).count(),1);
+    if (width===390) {
+      await page.keyboard.press('Escape'); await dialog.waitFor({state:'hidden'});
+      comparisonIds = [0,1];
+      await compare.click();
+      await dialog.getByRole('cell',{name:/Price observed 2026-11-24/}).waitFor();
+      await dialog.screenshot({path:out+'/'+kind+'-comparison-390.png'});
+    }
+    await page.keyboard.press('Escape'); await dialog.waitFor({state:'hidden'});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
     console.log('PASS projects → '+kind+' '+width+'px, photo states, evidence, keyboard, recovery');await ctx.close();

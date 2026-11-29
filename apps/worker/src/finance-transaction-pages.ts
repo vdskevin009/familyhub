@@ -45,10 +45,12 @@ function verifyLinked(linked: Native, expected: string[]) {
   if (body.institutions.some((i: Native) => i.item_id != null && i.accounts.some((a: Native) => a?.item_id !== i.item_id))) return fail();
   if (!isDeepStrictEqual(accountUniverse(accounts), expected)) return fail();
   const transactionCoverage = Array.isArray(body.coverage) ? body.coverage.filter((c: Native) => c?.dataset === 'transactions') : [];
-  return body.institutions.every((institution: Native) => {
+  const accountsVerified = body.institutions.every((institution: Native) => {
     const c = institution.account_coverage;
     return institution.status === 'linked' && !institution.is_reset_tombstone && c?.dataset === 'accounts' && fullCoverage(c);
-  }) && transactionCoverage.length === 1 && fullCoverage(transactionCoverage[0]);
+  });
+  if (!accountsVerified) return fail();
+  return transactionCoverage.length === 1 && fullCoverage(transactionCoverage[0]);
 }
 
 const fullCoverage = (c: Native) => ['complete','full_history'].includes(c.state) && c.is_complete_for_query === true &&
@@ -61,25 +63,24 @@ export function transactionPageCycle(linked: Native): string {
 }
 
 function verifyChronology(c: TransactionCollection): boolean {
-  let previous = c.linked ? Date.parse(c.linked.collectedAt) : undefined;
-  const cycleId = c.linked ? transactionPageCycle(c.linked) : undefined;
-  if (cycleId && ((c.cycleId !== undefined && c.cycleId !== cycleId) ||
-      (c.linked?.cycleId !== undefined && c.linked.cycleId !== cycleId))) return fail();
-  let bound = !!cycleId && c.cycleId === cycleId && c.linked?.cycleId === cycleId;
+  if (!c.linked) return fail();
+  let previous = Date.parse(c.linked.collectedAt);
+  const cycleId = transactionPageCycle(c.linked);
+  if (c.cycleId !== cycleId || c.linked.cycleId !== cycleId) return fail();
+  let bound = true;
   for (const [index, page] of c.pages.entries()) {
     if (!object(page) || !object(page.result)) return fail();
-    if (page.cycleId !== undefined && c.cycleId !== undefined && page.cycleId !== c.cycleId) {
+    if (page.cycleId !== cycleId) {
       bound = false;
       continue;
     }
     const saved = page.result.at;
     if (saved !== undefined && page.collectedAt !== undefined && saved !== page.collectedAt) return fail();
     const when = page.collectedAt ?? saved;
-    if (cycleId === undefined || page.cycleId !== cycleId) bound = false;
     if (when === undefined) { bound = false; continue; }
     if (!stamp(when)) return fail();
     const time = Date.parse(when);
-    if (previous !== undefined && time < previous) return fail();
+    if (time < previous) return fail();
     if (time > Date.parse(c.retrievedAt) || (index === c.pages.length - 1 && time !== Date.parse(c.retrievedAt))) return fail();
     previous = time;
   }
@@ -102,23 +103,18 @@ function queryFields(query: Native) {
   if (!object(query)) return fail();
   return Object.fromEntries(Object.entries(query).filter(([key, value]) => !(value === null && nullableInputs.has(key))));
 }
-function checkQuery(query: Native, c: TransactionCollection, accountIds: string[], historical: boolean) {
+function checkQuery(query: Native, c: TransactionCollection, accountIds: string[]) {
   if (!object(query) || query.include_transfers !== true) return fail();
-  if (historical) {
-    if (!Object.keys(query).every(k => ['from','to','include_transfers','limit'].includes(k)) ||
-        query.from !== c.from || query.to !== c.through) return fail();
-  } else {
-    const allowed = ['query_type','date','include_transfers','account_id','limit','order_by_field','order_by_direction','select_fields','cursor'];
-    if (!Object.keys(query).every(k => allowed.includes(k)) || query.query_type !== 'transactions' ||
-        query.date?.op !== 'between' || !isDeepStrictEqual(query.date.val, [c.from,c.through])) return fail();
-    if (query.account_id !== undefined && (query.account_id?.op !== 'in' || !Array.isArray(query.account_id.val) ||
-        !isDeepStrictEqual([...query.account_id.val].sort(), accountIds))) return fail();
-    if (query.order_by_field !== undefined && !id(query.order_by_field)) return fail();
-    if (query.order_by_direction !== undefined && !['asc','desc'].includes(query.order_by_direction)) return fail();
-    if (query.select_fields !== undefined && (!Array.isArray(query.select_fields) ||
-        !sourceColumns.every(k => query.select_fields.includes(k)) ||
-        !['name','merchant_name'].some(k => query.select_fields.includes(k)))) return fail();
-  }
+  const allowed = ['query_type','date','include_transfers','account_id','limit','order_by_field','order_by_direction','select_fields','cursor'];
+  if (!Object.keys(query).every(k => allowed.includes(k)) || query.query_type !== 'transactions' ||
+      query.date?.op !== 'between' || !isDeepStrictEqual(query.date.val, [c.from,c.through])) return fail();
+  if (query.account_id !== undefined && (query.account_id?.op !== 'in' || !Array.isArray(query.account_id.val) ||
+      !isDeepStrictEqual([...query.account_id.val].sort(), accountIds))) return fail();
+  if (query.order_by_field !== undefined && !id(query.order_by_field)) return fail();
+  if (query.order_by_direction !== undefined && !['asc','desc'].includes(query.order_by_direction)) return fail();
+  if (query.select_fields !== undefined && (!Array.isArray(query.select_fields) ||
+      !sourceColumns.every(k => query.select_fields.includes(k)) ||
+      !['name','merchant_name'].some(k => query.select_fields.includes(k)))) return fail();
   if (query.limit !== undefined && (!count(query.limit) || query.limit === 0)) return fail();
 }
 
@@ -168,13 +164,14 @@ export function normalizeTransactionPages(collection: TransactionCollection) {
       !Array.isArray(collection.pages) || collection.pages.length > maxRows + 1) return fail();
   const scopeKeys = accountUniverse(collection.linkedAccounts), accountKeys = new Set(scopeKeys);
   const accountIds = [...new Set(collection.linkedAccounts.map(a => a.account_id))].sort();
-  const rootQuery = queryFields(collection.query), historical = rootQuery.query_type === undefined;
-  checkQuery(rootQuery, collection, accountIds, historical);
+  const rootQuery = queryFields(collection.query);
+  checkQuery(rootQuery, collection, accountIds);
   if (rootQuery.cursor != null) return fail();
   const reasons = new Set<TransactionPageReason>();
-  if (!collection.linked || !verifyLinked(collection.linked, scopeKeys)) reasons.add('coverage');
+  if (!collection.linked) return fail();
+  const sourceComplete = verifyLinked(collection.linked, scopeKeys);
+  if (!sourceComplete) reasons.add('coverage');
   if (!verifyChronology(collection)) reasons.add('coverage');
-  if (historical) reasons.add('pagination');
   const accepted: {page: Page; cursor: string | null; slots: RecordSlot[]}[] = [];
   const pageReceived: (number | null)[] = collection.pages.map(() => null);
   const identities = new Map<string, number>(), nextCursors = new Set<string>();
@@ -185,33 +182,27 @@ export function normalizeTransactionPages(collection: TransactionCollection) {
       files.add(result.file_id);
     }
   }
-  let previousNext: string | null | undefined = null, received = 0, advertised = 0, knownCount = true, ended = false;
+  let previousNext: string | null | undefined = null, received = 0, advertised = 0, knownCount = sourceComplete, ended = false;
   let brokenChain = false;
   for (const [index, page] of collection.pages.entries()) {
     if (!object(page) || !object(page.result)) return fail();
     const result = page.result, coverage = result.coverage;
     if (ended || brokenChain) { knownCount = false; reasons.add('pagination'); continue; }
-    if (page.cycleId !== undefined && collection.cycleId !== undefined && page.cycleId !== collection.cycleId) {
-      reasons.add('coverage'); reasons.add('pagination'); knownCount = false; previousNext = undefined; continue;
+    if (page.cycleId !== collection.cycleId || !page.query || !(page.collectedAt ?? result.at) ||
+        (index > 0 && previousNext === undefined)) {
+      reasons.add('coverage'); reasons.add('pagination'); knownCount = false; brokenChain = true; continue;
     }
-    const hasQuery = page.query !== undefined;
-    let cursor = page.requestCursor;
-    if (hasQuery) {
-      let filters: Native;
-      try { filters = queryFields(page.query!); checkQuery(filters, collection, accountIds, false); }
-      catch { reasons.add('coverage'); knownCount = false; brokenChain = true; continue; }
-      const {cursor: requestCursor = null, ...pageFilters} = filters;
-      if (!historical && !isDeepStrictEqual(pageFilters, rootQuery)) {
-        reasons.add('coverage'); knownCount = false; brokenChain = true; continue;
-      }
-      if (cursor !== undefined && cursor !== requestCursor) { brokenChain = true; knownCount = false; reasons.add('pagination'); continue; }
-      cursor = requestCursor;
-    } else reasons.add('pagination');
-    if (cursor !== undefined && cursor !== null && !id(cursor)) return fail();
-    if (cursor !== undefined && previousNext !== undefined && cursor !== previousNext) {
+    let filters: Native;
+    try { filters = queryFields(page.query); checkQuery(filters, collection, accountIds); }
+    catch { reasons.add('coverage'); knownCount = false; brokenChain = true; continue; }
+    const {cursor = null, ...pageFilters} = filters;
+    if (!isDeepStrictEqual(pageFilters, rootQuery)) {
+      reasons.add('coverage'); knownCount = false; brokenChain = true; continue;
+    }
+    if (cursor !== null && !id(cursor)) return fail();
+    if ((page.requestCursor !== undefined && page.requestCursor !== cursor) || cursor !== previousNext) {
       reasons.add('pagination'); knownCount = false; brokenChain = true; continue;
     }
-    if (cursor === undefined || (index > 0 && previousNext === undefined)) reasons.add('pagination');
     if (result.has_more === true) {
       previousNext = id(result.next_cursor) ? result.next_cursor : undefined;
       if (!previousNext) reasons.add('pagination');
@@ -225,7 +216,7 @@ export function normalizeTransactionPages(collection: TransactionCollection) {
         result.is_error === true || (result.query_type != null && result.query_type !== 'transactions')) {
       reasons.add('coverage'); knownCount = false; continue;
     }
-    if (!fullCoverage(coverage)) reasons.add('coverage');
+    if (!fullCoverage(coverage)) { reasons.add('coverage'); knownCount = false; }
     const pageLimit = page.query?.limit ?? rootQuery.limit ?? 400;
     if (count(result.result_count) && result.result_count > pageLimit) reasons.add('coverage');
     if (result.has_more === true && result.result_count === 0) reasons.add('pagination');
@@ -234,7 +225,7 @@ export function normalizeTransactionPages(collection: TransactionCollection) {
       if (advertised > maxRows) return fail();
     } else knownCount = false;
     const slots = repeatedFiles.has(result.file_id) ? null : pageBody(page);
-    if (!slots || (historical && !hasQuery && !page.csv)) { reasons.add('missing-rows'); continue; }
+    if (!slots) { reasons.add('missing-rows'); continue; }
     if (!count(result.result_count)) reasons.add('coverage');
     else if (slots.length !== result.result_count) reasons.add('missing-rows');
     received += slots.length;

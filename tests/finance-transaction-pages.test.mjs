@@ -40,16 +40,29 @@ test('CSV and inline records share one path across linked institutions and exact
   assert.deepEqual(result.rows.map(r=>[r.transaction_id,r.account_id,r.name,r.amount]), [first,second].map(r=>[r.transaction_id,r.account_id,r.name,r.amount]));
   assert.deepEqual(result.pages.flatMap(p=>p.result.items),result.rows);
 });
-test('archived file bindings with a terminal metadata-only page preserve the honest gap', () => {
+test('a historical CSV and summary without a bound original query cannot supply a refresh', () => {
   const p = exported(Buffer.from(csvText([row(1)])),1), source = collection([
     {result:{...p.result,has_more:true},csv:p.csv}, {result:{coverage,has_more:false,result_count:9}}
   ]);
   source.query={from,to:through,include_transfers:true,limit:400};
   delete source.cycleId; delete source.linked.cycleId;
   for(const p of source.pages) { delete p.cycleId; p.result.at=p.collectedAt; delete p.collectedAt; }
-  const result = normalizeTransactionPages(source);
-  assert.equal(result.expected,10); assert.equal(result.received,1); assert.equal(result.rows.length,1);
-  assert.deepEqual(new Set(result.reasons),new Set(['coverage','pagination','missing-rows'])); assert.equal(result.pages.length,1);
+  assert.throws(()=>normalizeTransactionPages(source), /evidence is invalid/);
+});
+test('a broken request, receipt time, cycle or continuation retains only the bound prefix', () => {
+  for (const change of [
+    c => { delete c.pages[1].query; },
+    c => { delete c.pages[1].collectedAt; },
+    c => { delete c.pages[1].cycleId; },
+    c => { delete c.pages[0].result.next_cursor; },
+  ]) {
+    const c = collection(chain(page([row(1)]), page([row(2)]), page([row(3)])));
+    change(c);
+    const result = normalizeTransactionPages(c);
+    assert.deepEqual(result.rows.map(r => r.transaction_id), ['fiction-1']);
+    assert.equal(result.expected, null);
+    assert.ok(result.reasons.includes('pagination'));
+  }
 });
 test('zero is certified only with a complete in-scope body, including valid header-only original CSV', () => {
   for(const complete of [page([]), exported(Buffer.from(csvText([])),0)]){
@@ -131,10 +144,12 @@ test('two different files cannot use one immutable native export ID', () => {
 });
 test('connector coverage, linked account inventory and terminal chain independently gate completion', () => {
   const p=page([row(1)]); const partial=parse([{...p,result:{...p.result,coverage:{...coverage,is_complete_for_query:false}}}]);
-  assert.equal(partial.rows.length,1); assert.ok(partial.reasons.includes('coverage'));
+  assert.equal(partial.rows.length,1); assert.equal(partial.expected,null); assert.ok(partial.reasons.includes('coverage'));
   const unready=parse([{...p,result:{...p.result,coverage:{...coverage,availability:'unavailable'}}}]); assert.equal(unready.rows.length,0);
   const unfinished=parse([{...p,result:{...p.result,has_more:true,next_cursor:'next'}}]); assert.equal(unfinished.expected,null);
-  const c=collection([p]); delete c.linked; assert.ok(normalizeTransactionPages(c).reasons.includes('coverage'));
+  const c=collection([p]); delete c.linked; assert.throws(()=>normalizeTransactionPages(c), /evidence is invalid/);
+  const noCycle=collection([p]); delete noCycle.linked.cycleId;
+  assert.throws(()=>normalizeTransactionPages(noCycle), /evidence is invalid/);
   const inconsistent=collection([p]); inconsistent.linkedAccounts=[accounts[0]];
   assert.throws(()=>normalizeTransactionPages(inconsistent),/evidence is invalid/);
   const repeated=chain(page([row(1)]),page([row(2)]),page([row(3)]));

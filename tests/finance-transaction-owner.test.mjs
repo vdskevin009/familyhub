@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -119,6 +119,15 @@ test("one owner hands off four native CSVs, records the terminal gap, then recov
     try {
         const directory = join(root, "finances"), library = new FinanceLibrary(directory);
         const before = await seed(library, rows.slice(0, 1586));
+        const backup = join(root, "fixture-backup");
+        await cp(directory, backup, { recursive: true, errorOnExist: true, force: false });
+        async function fileDigests(dir) {
+            const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+            const files = entries.filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
+            return Promise.all(files.sort().map(async file => [file.slice(dir.length), sha256(await readFile(file))]));
+        }
+        const originalDigests = await fileDigests(directory);
+        assert.deepEqual(await fileDigests(backup), originalDigests);
         for (const [attempt, stamp] of ["2026-11-02T01:00:00.000Z", "2026-11-02T02:00:00.000Z", "2026-11-02T02:00:00.000Z"].entries()) {
             const cycleDir = join(root, "test-cycle-" + attempt);
             await mkdir(cycleDir);
@@ -169,6 +178,11 @@ test("one owner hands off four native CSVs, records the terminal gap, then recov
         assert.deepEqual(protectedAfter, protectedBefore);
         assert.deepEqual(current.slice(0, previous.length), previous);
         assert.equal(saved.imports.length, before.imports.length + 2);
+        // Rehearse rollback into a fresh fixture directory, with no other writer.
+        const restored = join(root, "fixture-restored");
+        await cp(backup, restored, { recursive: true, errorOnExist: true, force: false });
+        assert.deepEqual(await fileDigests(restored), originalDigests);
+        assert.deepEqual(await new FinanceLibrary(restored).read(), before);
     } finally { await rm(root, { recursive: true, force: true }); }
 });
 
