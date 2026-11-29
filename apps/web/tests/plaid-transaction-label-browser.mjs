@@ -5,7 +5,8 @@ import { dirname, join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { classifiedRows } from "../../worker/src/finance-model.ts";
 import { contributionsView } from "../../worker/src/contributions-view.ts";
-import { sentGoalPlanIdentity } from "../../worker/src/contribution-sent-goal.ts";
+import { ownerClassifiedGoalDebits, sentGoalPlanIdentity } from "../../worker/src/contribution-sent-goal.ts";
+import { sourceExpenseKey } from "../../worker/src/finance-source-expenses-store.ts";
 import { plaidIntakeFixture } from "../../../tests/plaid-exact-intake-fixture.mjs";
 import { financeSite, openOfflineFinancePage } from "./offline-finance-page.mjs";
 import { openFinanceFilters, openFinanceRegister } from "./finance-filter-helpers.mjs";
@@ -31,13 +32,28 @@ try {
             identityFingerprint: before.data.accounts.find(a => a.id === "card").identity, ownershipEvidenceSha256: "b".repeat(64) }],
         transfers: [{ id: "subscription", outcome: "sent", evidenceSha256: "c".repeat(64) }], references: [],
     }] };
-    const projection = state => contributionsView(state, config, today, true);
+    // Synthetic source evidence for the existing, independently identified debit. No
+    // coverage receipt is supplied, so changing a display label cannot establish a total.
+    const sourceKey = sourceExpenseKey("account", "fiction-item", "fiction-card");
+    const evidence = { source: { revision: "empty", snapshots: [] }, archives: [],
+        bindings: { accounts: { [sourceKey]: "card" }, transactions: { "fiction-subscription": "subscription" } },
+        ownerEvidence: { accounts: new Map([["card",sourceKey]]), pending: [],
+            originals: new Map([["subscription", { sourceKey, kind: "rrsp", reference: null }]]) } };
+    const rules = { version: 1, institution: "FICTION BANK", rules: [
+        {source:"owner-confirmed", plan:"REER", labelEquals:updatedLabels.groceries.toUpperCase()},
+        {source:"owner-confirmed", plan:"CELI", labelEquals:"SYNTHETIC SAVINGS TRANSFER"},
+        {source:"owner-confirmed", plan:"REER", labelSuffix:"QX01"},
+        {source:"owner-confirmed", plan:"REEE", labelSuffix:"QX02"},
+    ] };
+    const projection = state => contributionsView(state, config, today, true, evidence,
+        ownerClassifiedGoalDebits(state, config.plans, config.sourcePersonalGoals, rules, evidence, today), true);
     browser = await chromium.launch({ headless: true,
         channel: process.env.FAMILYHUB_TEST_BROWSER_CHANNEL || (process.platform === "win32" ? "chrome" : undefined) });
     const { context, page, errors, unexpected } = await openOfflineFinancePage(browser, async (path, query) => {
         if (path === "/finances") return library.read();
         if (path === "/contributions/progress") {
             assert.equal(query.get("sourceGoals"), "1");
+            assert.equal(query.get("ownerRules"), "1");
             return projection(await library.read());
         }
     }, today + "T12:00:00Z");
