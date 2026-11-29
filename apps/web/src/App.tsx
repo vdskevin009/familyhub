@@ -74,8 +74,28 @@ export default function App() {
     document.title = `${pageName} · FamilyHub`;
     const top = startAtTop.current ? 0 : scrollPositions.current.get(routeKey) ?? 0;
     startAtTop.current = false;
-    const frame = requestAnimationFrame(() => window.scrollTo({ top, behavior: "instant" }));
-    return () => cancelAnimationFrame(frame);
+    let observer: ResizeObserver | undefined;
+    let timer = 0;
+    function stopRestore() {
+      observer?.disconnect();
+      window.clearTimeout(timer);
+      for (const event of ["wheel", "touchstart", "pointerdown", "keydown"]) window.removeEventListener(event, stopRestore);
+    }
+    function restore() {
+      window.scrollTo({ top, behavior: "instant" });
+      if (Math.abs(window.scrollY - top) <= 2) stopRestore();
+    }
+    const frame = requestAnimationFrame(() => {
+      // Cold Today placeholders may not yet allow the previously saved offset.
+      if (view === "today" && top > 0 && mainRef.current && document.documentElement.scrollHeight - window.innerHeight < top) {
+        observer = new ResizeObserver(restore);
+        observer.observe(mainRef.current);
+        for (const event of ["wheel", "touchstart", "pointerdown", "keydown"]) window.addEventListener(event, stopRestore, { passive: true });
+        timer = window.setTimeout(stopRestore, 3000);
+      }
+      restore();
+    });
+    return () => { cancelAnimationFrame(frame); stopRestore(); };
   }, [view, pageName, routeKey]);
   useEffect(() => {
     const onBack = () => {

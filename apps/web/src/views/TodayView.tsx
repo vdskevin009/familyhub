@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronRight, CircleDollarSign, Clock3, FileCheck2, HeartHandshake, Home, Info, MessageCircle, RefreshCw, Settings2, ShieldCheck, ShoppingBasket, TrendingDown, WifiOff } from "lucide-react";
-import { Notice, PageHeader, Sheet, SkeletonList } from "../ui/primitives";
+import { CardSkeleton } from "../ui/CardSkeleton";
+import { Notice, PageHeader, Sheet } from "../ui/primitives";
 import { TodayContributionGoals } from "./TodayGoalsDashboard";
 import { WeeklySpendingPreview } from "./WeeklySpending";
 import { weeklySpendingHref } from "../finance-weekly-spending";
@@ -175,13 +176,13 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
             <button type="button" className="icon-button" onClick={refreshSources} aria-disabled={!canRefresh}
               aria-label="Refresh priorities" title="Refresh"><RefreshCw size={19} aria-hidden="true" /></button>
           </div>
-          {visible.length ? <div className="opportunity-list">{opportunityCard(visible[0], 0)}</div> : feed.loading ? <SkeletonList label="Reading sources for your priorities" /> : <div className="today-empty"><CheckCircle2 size={25} aria-hidden="true" /><h3>{managed.length ? "Your opportunities are set aside" : sourceErrors.length ? "Priorities are incomplete" : "No actionable items found"}</h3><p>{sourceErrors.length ? "Some sources did not respond. Check their status before assuming everything is up to date." : managed.length ? "Find your snoozed, hidden or handled items below." : "This result covers only the sources checked. No savings are assumed."}</p><button type="button" className="button secondary" onClick={() => setSourceOpen(true)}>View sources</button></div>}
+          {visible.length ? <div className="opportunity-list">{opportunityCard(visible[0], 0)}</div> : feed.loading ? <CardSkeleton layout="lines" /> : <div className="today-empty"><CheckCircle2 size={25} aria-hidden="true" /><h3>{managed.length ? "Your opportunities are set aside" : sourceErrors.length ? "Priorities are incomplete" : "No actionable items found"}</h3><p>{sourceErrors.length ? "Some sources did not respond. Check their status before assuming everything is up to date." : managed.length ? "Find your snoozed, hidden or handled items below." : "This result covers only the sources checked. No savings are assumed."}</p><button type="button" className="button secondary" onClick={() => setSourceOpen(true)}>View sources</button></div>}
         </section>
         <div className="today-weekly-slot">
           {feed.finances ? <WeeklySpendingPreview state={feed.finances} onOpen={() => onOpenTarget(weeklySpendingHref)} /> :
-            <section className="today-weekly-empty" aria-labelledby="today-weekly-title">
+            <section className="today-weekly-empty" aria-labelledby="today-weekly-title" aria-busy={financeSource?.status === "loading"}>
               <h2 id="today-weekly-title">Weekly spending</h2>
-              <p>{financeSource?.status === "loading" ? "Reading spending records from your PC." : "Spending records are unavailable."}</p>
+              {financeSource?.status === "loading" ? <CardSkeleton layout="lines" /> : <p>Spending records are unavailable.</p>}
               <button type="button" className="text-action" onClick={() => onOpenTarget(weeklySpendingHref)}>Open weekly spending</button>
             </section>}
           {feed.finances && financeSource?.status === "error" && <p className="today-dashboard-note" role="status">Could not refresh. Showing the last spending read.</p>}

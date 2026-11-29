@@ -50,6 +50,7 @@ try {
       requested.push(mode);
       if (releaseRequest) await releaseRequest;
       const fixture = contributionRingFixture(mode);
+      if (["ready", "increase"].includes(mode)) { fixture.plans[0].from = "2029-05-01"; fixture.plans[1].from = "2030-01-01"; }
       // Simulate an unchanged older worker serving its known French display rationale.
       if (mode === "ready") fixture.plans[0].inferredPayments[0].rationale = "Même référence de destination que des virements antérieurs explicitement attribués. Réception bancaire non vérifiée.";
       return route.fulfill({ status: mode === "offline" ? 503 : 200, json: fixture, headers });
@@ -93,8 +94,19 @@ try {
       assert.equal(inFlight.length > 0, motion === "no-preference" && from < final);
       return inFlight.length;
     }
+    let releaseCold;
+    releaseRequest = new Promise(resolve => { releaseCold = resolve; });
     await page.goto(base + "?view=contributions");
+    const busyCards = page.locator(".contribution-card[aria-busy=true]");
+    await busyCards.first().waitFor();
+    assert.equal(await busyCards.locator(".card-skeleton").count(), 3);
+    assert.equal(await busyCards.first().locator(".card-skeleton").evaluate(e => e.getAnimations().length), motion === "reduce" ? 0 : 1);
+    assert.doesNotMatch(await busyCards.first().innerText(), /loading/i);
+    releaseCold(); releaseRequest = null;
     await show.waitFor();
+    assert.equal(await busyCards.count(), 0);
+    assert.equal(await rrsp.getByText("Behind pace", { exact: true }).count(), 1);
+    assert.equal(await resp.getByText("On track", { exact: true }).count(), 1);
     await sampleRing(37.5);
     assert.equal(await page.locator("html").getAttribute("lang"), "en-CA", "System/browsing language must not override the product language");
     assert.equal(await page.getByRole("heading", { name: "RRSP", exact: true }).count(), 1);
@@ -166,7 +178,11 @@ try {
         await page.waitForFunction(re => new RegExp(re).test(document.querySelector(".contribution-card progress")?.getAttribute("aria-valuetext") || ""), label.source);
         assert.match(await progress.getAttribute("aria-valuetext"), label);
         if (state === "near-target") assert.doesNotMatch(await words(rrsp), /goal reached|goal exceeded/i);
-        if (state === "at-target") assert.match(await words(rrsp), /goal reached/i);
+        if (state === "at-target") {
+          assert.match(await words(rrsp), /goal reached/i);
+          assert.equal(await rrsp.locator(".goal-reached-check").count(), 1);
+          assert.equal(await rrsp.locator("[data-contribution-ring]").getAttribute("data-goal-tone"), "reached");
+        }
         if (state === "exceeded") {
           assert.equal(await progress.getAttribute("value"), "100", "The ring saturates, while the text still reports 125%");
           assert.match(await words(rrsp), /goal (?:reached|exceeded)/i);

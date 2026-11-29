@@ -2,8 +2,8 @@
 .proactive-shell .today-dashboard {
   /* Keep the saved route position while paired readings fill in above it. */
   overflow-anchor: none;
-  --goal-panel: #f0f2e9;
-  --goal-border: #cbd6c8;
+  --goal-panel: var(--surface);
+  --goal-border: var(--line);
   --goal-ink: #203c34;
   --goal-muted: #425b4f;
   --action-panel: #fcf3dc;
@@ -11,21 +11,13 @@
   --action-border: #dbcfaa;
 }
 :root[data-theme="dark"] .proactive-shell .today-dashboard {
-  --goal-panel: #20342f;
-  --goal-border: #4d6960;
+  --goal-panel: var(--surface);
+  --goal-border: var(--line);
   --goal-ink: #edf5eb;
   --goal-muted: #bacdc3;
   --action-panel: #383123;
   --action-edge: #d5b36a;
   --action-border: #756544;
-}
-.proactive-shell .today-dashboard h1 {
-  font-family: Georgia, "Times New Roman", serif;
-  color: var(--ink);
-  font-size: clamp(2.18rem, 4.7vw, 3.25rem);
-  font-weight: 400;
-  line-height: 1.02;
-  letter-spacing: -.055em;
 }
 .today-cockpit {
   display: grid;

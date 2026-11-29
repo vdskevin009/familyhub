@@ -1,0 +1,16 @@
+.card-skeleton { display:grid; gap:10px; justify-items:center; min-width:0; }
+.card-skeleton-circle, .card-skeleton-lines i { background:color-mix(in srgb, var(--muted) 19%, var(--surface)); display:block; }
+.card-skeleton-circle { border-radius:50%; width:clamp(54px,18vw,100px); max-width:100%; aspect-ratio:1; }
+.card-skeleton-lines { width:85%; display:grid; gap:6px; }
+.card-skeleton-lines i { height:.52rem; border-radius:99px; }
+.card-skeleton-lines i:first-child { width:62%; }
+.card-skeleton-lines i:last-child { width:75%; }
+.card-skeleton-details { grid-template-columns:minmax(0,1fr) clamp(90px,30vw,124px); align-items:center; margin-block:12px 8px; min-height:clamp(90px,30vw,124px); }
+.card-skeleton-details .card-skeleton-circle { order:2; width:100%; }
+.card-skeleton-details .card-skeleton-lines { width:92%; order:1; justify-self:start; }
+.card-skeleton-lines.card-skeleton { min-height:62px; width:100%; align-items:center; justify-items:start; margin-block:12px; }
+.card-skeleton.card-skeleton-lines > .card-skeleton-lines { width:min(90%, 28rem); }
+@media (prefers-reduced-motion:no-preference) {
+  .card-skeleton { animation:card-skeleton-pulse 1.7s ease-in-out infinite; }
+  @keyframes card-skeleton-pulse { 50% { opacity:.6 } }
+}

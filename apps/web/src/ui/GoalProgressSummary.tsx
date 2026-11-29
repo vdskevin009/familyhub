@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   transferWarning,
@@ -6,6 +7,8 @@ import {
 } from "../contributions";
 import { Sheet, noteSheetActivation } from "./primitives";
 import "./goal-progress-summary.css";
+import "./goal-ring-state.css";
+import { goalStateLabel, goalVisualState } from "./goal-visual-state";
 import { useAnimatedGoalCents } from "./useAnimatedGoalCents";
 
 type Props = {
@@ -59,6 +62,7 @@ function ConfirmedFigures({ plan, sentCents, evaluatedOn, scope, variant, animat
 export function GoalProgressSummary({ plan, evaluatedOn, scopeKey, hasImportGap, variant = "cockpit", onOpen, animate = true }: Props) {
   const goal = plan.sourcePersonalGoal;
   const { sentCents, status } = goal;
+  const tone = goalVisualState(plan, evaluatedOn, animate);
   const evidence = status === "complete" ? "confirmed" : sentCents !== null ? "identified" : "unknown";
   const name = plan.kind.toUpperCase();
   const target = formatMoney(plan.goalCents, plan.currency);
@@ -72,7 +76,7 @@ export function GoalProgressSummary({ plan, evaluatedOn, scopeKey, hasImportGap,
     ? `${name}: ${formatContributionPercent(sentCents / plan.goalCents * 100)} of personal goal. ${observed} sent of ${target}.`
     : `${name}: ${sentCents === null ? "Amount sent not established." : observed + " sent."} ${explanation} Personal goal ${target}.`;
   return <><button type="button" aria-haspopup="dialog" className={"goal-summary goal-summary-" + variant} data-goal-kind={plan.kind}
-    data-goal-state={evidence} aria-label={description + " Personal goal due " + deadline + ". View goal details."}
+    data-goal-state={evidence} data-goal-tone={tone} aria-label={description + (goalStateLabel[tone] ? " " + goalStateLabel[tone] + "." : "") + " Personal goal due " + deadline + ". View goal details."}
     onClick={event => { noteSheetActivation(event.nativeEvent); setOpenedScope(goalScope); }}>
     {evidence === "confirmed" && sentCents !== null ? <ConfirmedFigures plan={plan} sentCents={sentCents} evaluatedOn={evaluatedOn} scope={goalScope} variant={variant} animate={animate} /> : <>
       <span className="goal-summary-dial goal-summary-no-value" aria-hidden="true">-</span>
@@ -82,6 +86,9 @@ export function GoalProgressSummary({ plan, evaluatedOn, scopeKey, hasImportGap,
         <span>{status === "partial" ? "Partial transfer history" : "Not established"}</span>
       </span>
     </>}
+    {variant === "cockpit" && tone !== "neutral" && <span className="goal-tone-caption">
+      {tone === "reached" ? <span className="goal-reached-check" aria-hidden="true"><Check strokeWidth={3} /></span> : goalStateLabel[tone]}
+    </span>}
     {variant === "cockpit" && <span className="goal-summary-deadline">Goal due <time dateTime={plan.deadline}>{deadline}</time></span>}
   </button>
     <Sheet open={openedScope === goalScope} onClose={() => setOpenedScope(null)} title={name + " personal goal"}
