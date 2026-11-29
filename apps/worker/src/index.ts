@@ -47,6 +47,7 @@ import { GroceryPurchaseResolutionStore } from "./grocery-purchase-resolution-st
 import { groceryExpandedListCapability, groceryPlanningMaxBytes } from "./grocery-planning.js";
 import { GroceryResearch } from "./grocery-research.js";
 import { importConnectorMessage, claimPreparation, confirmOwnerAdjudication } from "./invoices.js";
+import { requireClaimUploadConfirmation } from "./claim-preparation.js";
 import { parseLoginRecoveryRequest } from "./portal-login-recovery.js";
 import { portalReconnectStatus, startPortalReconnect } from "./portal-reconnect.js";
 import { diagnoseClaimWindow, claimWindowState, openClaimBrowser, inspectClaimStep, fillClaimStep, claimSessionExpense, closeClaimBrowser, forgetClaimServiceChoices, suggestClaimServiceChoices, verifyClaimStep, prepareCurrentClaimStep, retryCurrentClaimReceipt } from "./claim-browser.js";
@@ -580,7 +581,7 @@ const server = createServer(async (request, response) => {
         const previous = claimSessionExpense(body.sessionId);
         const fresh = claimPreparation(previous.expenseId, previous.insurer);
         if (fresh.blocked || JSON.stringify(fresh.fields) !== JSON.stringify(previous.fields) || JSON.stringify(fresh.conflicts) !== JSON.stringify(previous.conflicts)) throw new Error("The invoice or duplicate evidence changed. Prepare the claim again.");
-        if (body.attachment != null && previous.insurer === "blue-cross" && body.uploadConfirmed !== true) throw new Error("Confirm uploading this original PDF to the permanent Blue Cross claims record.");
+        requireClaimUploadConfirmation(previous.insurer, body.attachment, body.uploadConfirmed);
         json(response, 200, await fillClaimStep(body.sessionId, body.revision, body.values, body.attachment, invoiceAttachment, body.rememberServiceChoices), origin); return;
       }
       throw new Error("Unknown preparation action. Submission is not supported.");
