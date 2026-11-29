@@ -1,6 +1,8 @@
 param(
   [Parameter(Mandatory=$true)][string]$DataDirectory,
   [Parameter(Mandatory=$true)][string]$NodePath,
+  [Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$WorkerSha256,
+  [Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$RequestSecuritySha256,
   [ValidateRange(1,65535)][int]$Port = 4713,
   [string]$AllowedOrigins = 'https://vdskevin009.github.io'
 )
@@ -9,6 +11,15 @@ $data = [IO.Path]::GetFullPath($DataDirectory)
 $entry = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../apps/worker/dist/index.js'))
 $node = (Get-Command $NodePath -ErrorAction Stop).Source
 if (-not (Test-Path -LiteralPath $entry -PathType Leaf)) { throw 'Installed worker build is missing.' }
+function Assert-VerifiedBuild {
+  $security = Join-Path (Split-Path $entry) 'request-security.js'
+  if ((Get-FileHash -LiteralPath $entry -Algorithm SHA256).Hash -ne $WorkerSha256 -or
+      (Get-FileHash -LiteralPath $security -Algorithm SHA256).Hash -ne $RequestSecuritySha256 -or
+      -not (Select-String -LiteralPath $entry -Pattern 'worker-startup-preservation-v1' -SimpleMatch -Quiet)) {
+    throw 'Worker build does not match the reviewed startup-safe release.'
+  }
+}
+Assert-VerifiedBuild
 if (-not (Test-Path -LiteralPath (Join-Path $data 'pairing-key.txt') -PathType Leaf)) { throw 'Existing pairing key is required; supervisor never initializes a new installation.' }
 $key = [IO.File]::ReadAllText((Join-Path $data 'pairing-key.txt')).Trim()
 if (-not $key) { throw 'Existing pairing key is empty; no worker started.' }
@@ -23,10 +34,18 @@ try {
   $env:FAMILYHUB_WORKER_PORT = [string]$Port
   $env:FAMILYHUB_ALLOWED_ORIGINS = $AllowedOrigins
   $unhealthy = 0
+  $launched = $null
+  # Match only this installation's ordinary absolute entry point. An unfamiliar
+  # launcher or a missing process identity requires operator inspection.
+  $commands = @(('"' + $node + '" "' + $entry + '"'), ($node + ' "' + $entry + '"'))
+  $commandFilters = foreach ($line in $commands) {
+    "CommandLine='" + $line.Replace('\','\\').Replace("'","\'") + "'"
+  }
+  $processFilter = "Name='node.exe' AND (" + ($commandFilters -join ' OR ') + ")"
   while ($true) {
-    $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
-    $processes = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object {
-      $_.ExecutablePath -eq $node -and $_.CommandLine -and $_.CommandLine.Contains('"' + $entry + '"')
+    $listeners = @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Filter "LocalPort=$Port AND State=2" -ErrorAction Stop)
+    $processes = @(Get-CimInstance -ClassName Win32_Process -Filter $processFilter -Property ProcessId,ExecutablePath,CommandLine -ErrorAction Stop | Where-Object {
+      $_.ExecutablePath -eq $node -and $_.CommandLine -in $commands
     })
     if ($processes.Count -gt 1) { throw 'Multiple installed worker processes detected; manual inspection required.' }
     foreach ($listener in $listeners) {
@@ -35,15 +54,20 @@ try {
       }
     }
     if ($processes.Count -eq 0 -and $listeners.Count -eq 0) {
-      # Worker 2.30.1 acquires its port before initializing data, so a race with
-      # the existing daily launcher cannot mutate private state concurrently.
-      Start-Process -FilePath $node -ArgumentList @('"' + $entry + '"') -WorkingDirectory (Split-Path $entry) -WindowStyle Hidden -RedirectStandardOutput (Join-Path $data 'worker.log') -RedirectStandardError (Join-Path $data 'worker-error.log') | Out-Null
+      if ($null -ne $launched) { throw 'Worker exited before readiness; inspect its private startup log before retrying.' }
+      Assert-VerifiedBuild
+      $log = Join-Path $data ('supervisor-' + [guid]::NewGuid().ToString('N'))
+      $launched = Start-Process -PassThru -FilePath $node -ArgumentList @('"' + $entry + '"') -WorkingDirectory (Split-Path $entry) -WindowStyle Hidden -RedirectStandardOutput ($log + '.log') -RedirectStandardError ($log + '-error.log')
       Start-Sleep -Seconds 5
+      continue
     }
     try {
-      $response = Invoke-WebRequest "http://127.0.0.1:$Port/health" -Headers @{'x-familyhub-key'=$key; Origin=$AllowedOrigins} -UseBasicParsing -TimeoutSec 5
+      if ($listeners.Count -ne 1) { throw 'Waiting for the verified process to listen.' }
+      $response = Invoke-WebRequest "http://127.0.0.1:$Port/health" -Headers @{'x-familyhub-key'=$key; Origin=$AllowedOrigins} -MaximumRedirection 0 -UseBasicParsing -TimeoutSec 5
       $health = $response.Content | ConvertFrom-Json
-      if ($health.status -ne 'ok' -or [version]$health.version -lt [version]'2.30.1' -or $response.Headers['X-Content-Type-Options'] -ne 'nosniff') { throw 'Unexpected worker health.' }
+      if ($health.status -ne 'ok' -or $health.capabilities -notcontains 'worker-startup-preservation-v1' -or $response.Headers['X-Content-Type-Options'] -ne 'nosniff') { throw 'Unexpected worker health.' }
+      if ($null -ne $launched) { Write-Output 'Verified worker ready.' }
+      $launched = $null
       $unhealthy = 0
     } catch {
       $unhealthy++

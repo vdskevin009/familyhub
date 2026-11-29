@@ -164,18 +164,19 @@ existing installed worker before physical-phone acceptance.
 
 ## Acceptance after installation
 
-### Existing worker supervision
+### Worker startup and recovery
 
-`scripts/Run-WorkerSupervisor.ps1 -DataDirectory <existing-private-directory>
--NodePath <existing-node-executable>` is a Windows logon-task runner for the
-already installed worker, version 2.30.1 or newer. It requires the existing
-pairing key, exact production Pages origin and loopback listener. A per-port
-mutex and process identity checks prevent duplicate supervisors. It restarts
-only a missing worker and never kills an unhealthy active process, invokes a
-collector or applies an import. Configure the task for the existing interactive
-Windows user, IgnoreNew, unlimited execution time and failure restart. Keep
-existing daily collection tasks unchanged. Test process recovery separately;
-a manual task start does not prove a Windows reboot or phone acceptance.
+The worker binds to its configured socket before initializing private stores. Until startup finishes, every request receives HTTP 503. A second process on the same port exits before creating or changing files. An unreadable or empty existing pairing key, a missing key beside saved state, or malformed saved state stops startup. A fresh directory can still initialize a new installation.
+
+On Windows, keep one restart owner. An installation that already has a supervisor and verified bundle pins should retain that operator. The optional repository runner is available for an installation that needs it. Under the existing worker account, invoke the reviewed script with the existing private directory, Node executable, port and SHA-256 of both reviewed compiled modules:
+
+```powershell
+.\scripts\Run-WorkerSupervisor.ps1 -DataDirectory $existingPrivateDirectory -NodePath $existingNode -Port $existingPort -WorkerSha256 $verifiedIndexDigest -RequestSecuritySha256 $verifiedRequestSecurityDigest
+```
+
+Obtain the two digests from the independently tested release bundle. The runner verifies them before every launch, requires the existing key, and checks the exact node executable, absolute entry point and loopback socket owner before making an authenticated health request. The worker reports `worker-startup-preservation-v1`. Unavailable process inventory, an unexpected listener, failed startup or repeated unsuccessful health checks require operator inspection. A healthy worker is left running. Each recovery attempt writes new private logs, preserving earlier ones.
+
+A source merge publishes the PWA. Native activation requires a separate quiet maintenance window, the actual installed bundle with all its other capabilities, a current private backup, matching reviewed operator pins and a single restart owner. Rebuild only the compatible modules. Verify read-only health, the expected process and preserved state before lifting the window. If startup fails, stop the candidate owner, restore the previous verified binaries and their matching pins together, then start the same owner. Retain current private data and pairing. This procedure leaves existing collectors, routes and Windows logon configuration in place.
 
 - The local `127.0.0.1:4713` worker is authenticated using the unchanged key.
 - Phone **Test connection** succeeds using the stable domain and continues to

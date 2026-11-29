@@ -1,5 +1,10 @@
+import { ACCOUNT_HISTORY_CAPABILITY, validateFinanceAccountHistory, type FinanceAccountHistory } from "../../worker/src/finance-account-history-model";
+import { validateFinanceAccountCapturesState, type FinanceAccountCapturesState } from "../../worker/src/finance-account-captures-model";
+import { SOURCE_EXPENSES_CAPABILITY, validateSourceExpenses, validateSourceExpensesState, type SourceExpensesState, type SourceExpensesImportResult } from "../../worker/src/finance-source-expenses-model";
+import { rememberMailSources, mailSourcePolicyWarning } from "./mail-source-policy";
 import { AgentReview, CleanupSuggestion, ReconciliationCase, ReimbursementItem, ReimbursementWorkflowStatus, ResearchWatch, UnmatchedReimbursement, WorkerConfig, WorkerTask, WorkerTaskType } from "./types";
 import { workerRequestHeaders } from "./worker-transport";
+import { SOURCE_INVENTORY_CAPABILITY, validateFinanceSourceInventory, validateFinanceSourceInventoryState, type FinanceSourceInventoryState, type SourceInventoryImportResult } from "../../worker/src/finance-source-inventory-model";
 import type { PublicBaseline, SavingsJob } from "./savings";
 import type { SavingsContract } from "./savings";
 import type { SharedLibrary, SharedDocument } from "../../worker/src/savings-sharing-model";
@@ -7,16 +12,16 @@ export type SharedResearch = { jobs: SavingsJob[]; schedule: { enabled?: boolean
 export function fetchSharedResearch(config: WorkerConfig): Promise<SharedResearch> { return request(config, "/savings/research"); }
 export async function fetchNotifications(config: WorkerConfig): Promise<import("../../worker/src/notification-library").NotificationSnapshot> {
   const health = await testWorker(config);
-  if (!workerVersionAtLeast(health.version, "2.24.0")) throw new Error("Les notifications nécessitent le worker PC 2.24.0 ou ultérieur. Les données et catégories enregistrées restent disponibles.");
-  return request(config, "/notifications");
+  if (!workerVersionAtLeast(health.version, "2.24.0")) throw new Error("Notifications require PC service 2.24.0 or later. Saved data and categories remain available.");
+  return request(config, "/notifications?actionAlerts=1");
 }
-export const updateNotifications = (config: WorkerConfig, body: object) => request<import("../../worker/src/notification-library").NotificationSnapshot>(config, "/notifications", { method: "POST", body: JSON.stringify(body) });
+export const updateNotifications = (config: WorkerConfig, body: object) => request<import("../../worker/src/notification-library").NotificationSnapshot>(config, "/notifications?actionAlerts=1", { method: "POST", body: JSON.stringify(body) });
 export function fetchSharedSavings(config: WorkerConfig): Promise<SharedLibrary> { return request(config, "/savings/contracts"); }
 export function fetchSharedSavingsDocument(config: WorkerConfig, id: string): Promise<SharedDocument> { return request(config, `/savings/documents/${encodeURIComponent(id)}`); }
 async function requireInsuranceSupport(config: WorkerConfig, contracts: SavingsContract[]) {
   if (!contracts.some(c => c.insuranceReference)) return;
   const health = await request<{ capabilities?: string[] }>(config, "/health");
-  if (!health.capabilities?.includes("insurance-reference-v1")) throw new Error("Mettez à jour le worker PC pour conserver le référentiel assurances. Aucun contrat n'a été modifié.");
+  if (!health.capabilities?.includes("insurance-reference-v1")) throw new Error("Update the PC service to keep insurance records. No contract has been changed.");
 }
 export async function importSharedSavings(config: WorkerConfig, contracts: SavingsContract[], documents: SharedDocument[]): Promise<SharedLibrary> {
   await requireInsuranceSupport(config, contracts);
@@ -132,7 +137,7 @@ async function request<T>(config: WorkerConfig, path: string, init: RequestInit 
     ...init,
     headers: requestHeaders
   }); } catch {
-    throw new Error("Cannot reach your FamilyHub PC. Check that the PC worker and HTTPS connection are running, then verify the endpoint in Plus → Réglages et outils → Local AI. Temporary tunnel addresses change after a restart. Saved results are still available; refresh before retrying an unconfirmed change.");
+    throw new Error("Cannot reach your FamilyHub PC. Check that the PC service and HTTPS connection are running, then verify the endpoint in More → Settings and tools → Local AI. Temporary tunnel addresses change after a restart. Saved results remain available. Refresh before retrying an unconfirmed change.");
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as { error?: string };
@@ -142,22 +147,121 @@ async function request<T>(config: WorkerConfig, path: string, init: RequestInit 
 }
 
 export const fetchFinances = (config: WorkerConfig) => request<import("../../worker/src/finance-model").FinanceState>(config,"/finances");
+export async function fetchFinanceRegisterBindings(config: WorkerConfig): Promise<import("../../worker/src/finance-register-bindings").FinanceRegisterProof | null> {
+  const health = await request<{ capabilities?: string[] }>(config, "/health");
+  if (!health.capabilities?.includes("finance-register-bindings-v1")) return null;
+  const result = await request<import("../../worker/src/finance-register-bindings").FinanceRegisterProof>(config, "/finances/register-bindings");
+  if (!result || result.capability !== "finance-register-bindings-v1" || typeof result.ledgerRevision !== "string" || !Number.isSafeInteger(result.unavailableArchiveCount) || result.unavailableArchiveCount < 0 || !result.bindings) throw new Error("Match not confirmed.");
+  for (const kind of ["accounts", "transactions"] as const) {
+    const map = result.bindings[kind];
+    if (!map || typeof map !== "object" || Array.isArray(map) || Object.keys(map).length > 30000 || Object.entries(map).some(([key, value]) => !/^fsi_[a-f0-9]{64}$/.test(key) || typeof value !== "string" || !/^[a-zA-Z0-9:_-]{1,160}$/.test(value))) throw new Error("Invalid match identifiers.");
+  }
+  return result;
+}
+async function hasFinanceSourceInventory(config: WorkerConfig): Promise<boolean> {
+  const health = await request<{ capabilities?: string[] }>(config, "/health");
+  return Array.isArray(health.capabilities) && health.capabilities.includes(SOURCE_INVENTORY_CAPABILITY);
+}
+async function readFinanceSourceInventory(config: WorkerConfig): Promise<FinanceSourceInventoryState> {
+  const body = await request<{ capability?: unknown; state?: unknown }>(config, "/finance/source-inventory");
+  if (!body || Object.keys(body).sort().join(",") !== "capability,state" || body.capability !== SOURCE_INVENTORY_CAPABILITY) throw new Error("Source inventory not confirmed by the PC.");
+  return validateFinanceSourceInventoryState(body.state);
+}
+/** null means an older worker, not a known empty inventory. Never cache private evidence in the PWA. */
+export async function fetchFinanceSourceInventory(config: WorkerConfig): Promise<FinanceSourceInventoryState | null> {
+  return await hasFinanceSourceInventory(config) ? readFinanceSourceInventory(config) : null;
+}
+export async function importFinanceSourceInventory(config: WorkerConfig, value: unknown, expectedRevision: string, apply = false): Promise<SourceInventoryImportResult> {
+  if (!await hasFinanceSourceInventory(config)) throw new Error("Update the PC service to save source inventory. Nothing was imported.");
+  const snapshot = validateFinanceSourceInventory(value);
+  if (!(expectedRevision === "empty" || /^[a-f0-9]{64}$/.test(expectedRevision))) throw new Error("Source inventory revision required.");
+  const result = await request<SourceInventoryImportResult>(config, "/finance/source-inventory", { method: "POST", body: JSON.stringify({ capability: SOURCE_INVENTORY_CAPABILITY, snapshot, expectedRevision, apply }) });
+  const uncertain = () => new Error(apply ? "Saving the inventory was not confirmed. Reload the PC data before retrying. Nothing is imported automatically." : "Inventory preview not confirmed. Nothing was imported.");
+  if (!result || Object.keys(result).sort().join(",") !== "alreadyImported,applied,capability,expectedRevision,proposedRevision,snapshot,state"
+    || result.capability !== SOURCE_INVENTORY_CAPABILITY || result.applied !== apply || result.expectedRevision !== expectedRevision
+    || typeof result.proposedRevision !== "string" || !/^[a-f0-9]{64}$/.test(result.proposedRevision)
+    || result.alreadyImported !== (result.proposedRevision === expectedRevision)) throw uncertain();
+  try {
+    if (JSON.stringify(validateFinanceSourceInventory(result.snapshot)) !== JSON.stringify(snapshot)) throw uncertain();
+    if (apply) {
+      const state = validateFinanceSourceInventoryState(result.state);
+      if (state.revision !== result.proposedRevision || JSON.stringify(state.snapshot) !== JSON.stringify(snapshot)) throw uncertain();
+      // Independent GET verifies durable readback. Lost/invalid responses never replay POST.
+      const readback = await readFinanceSourceInventory(config);
+      if (readback.revision !== state.revision || JSON.stringify(readback.snapshot) !== JSON.stringify(snapshot)) throw uncertain();
+      return { ...result, snapshot, state: readback };
+    }
+    if (result.state !== null) throw uncertain();
+  } catch { throw uncertain(); }
+  return { ...result, snapshot, state: null };
+}
+async function hasSourceExpenses(config: WorkerConfig): Promise<boolean> {
+  const health = await request<{ capabilities?: string[] }>(config, "/health");
+  return Array.isArray(health.capabilities) && health.capabilities.includes(SOURCE_EXPENSES_CAPABILITY);
+}
+async function readSourceExpenses(config: WorkerConfig): Promise<SourceExpensesState> {
+  const body = await request<{ capability?: unknown; state?: unknown }>(config, "/finance/source-expenses");
+  if (!body || Object.keys(body).sort().join(",") !== "capability,state" || body.capability !== SOURCE_EXPENSES_CAPABILITY) throw new Error("Source spending not confirmed by the PC.");
+  return validateSourceExpensesState(body.state);
+}
+/** null means an older worker, not a known empty inventory. Never cache private evidence in the PWA. */
+export async function fetchSourceExpenses(config: WorkerConfig): Promise<SourceExpensesState | null> {
+  return await hasSourceExpenses(config) ? readSourceExpenses(config) : null;
+}
+export async function importSourceExpenses(config: WorkerConfig, value: unknown, expectedRevision: string, apply = false): Promise<SourceExpensesImportResult> {
+  if (!await hasSourceExpenses(config)) throw new Error("Update the PC service to save source spending. Nothing was imported.");
+  const snapshot = validateSourceExpenses(value);
+  if (!(expectedRevision === "empty" || /^[a-f0-9]{64}$/.test(expectedRevision))) throw new Error("Source spending revision required.");
+  const result = await request<SourceExpensesImportResult>(config, "/finance/source-expenses", { method: "POST", body: JSON.stringify({ capability: SOURCE_EXPENSES_CAPABILITY, snapshot, expectedRevision, apply }) });
+  const uncertain = () => new Error(apply ? "Saving source spending was not confirmed. Reload the PC data before retrying. Nothing is imported automatically." : "Source spending preview not confirmed. Nothing was imported.");
+  if (!result || Object.keys(result).sort().join(",") !== "alreadyImported,applied,capability,expectedRevision,proposedRevision,snapshot,state"
+    || result.capability !== SOURCE_EXPENSES_CAPABILITY || result.applied !== apply || result.expectedRevision !== expectedRevision
+    || typeof result.proposedRevision !== "string" || !/^[a-f0-9]{64}$/.test(result.proposedRevision)
+    || result.alreadyImported !== (result.proposedRevision === expectedRevision)) throw uncertain();
+  try {
+    if (JSON.stringify(validateSourceExpenses(result.snapshot)) !== JSON.stringify(snapshot)) throw uncertain();
+    if (apply) {
+      const state = validateSourceExpensesState(result.state);
+      if (state.revision !== result.proposedRevision || !state.snapshots.some(saved => JSON.stringify(saved) === JSON.stringify(snapshot))) throw uncertain();
+      // Independent GET verifies durable readback. Lost/invalid responses never replay POST.
+      const readback = await readSourceExpenses(config);
+      if (readback.revision !== state.revision || JSON.stringify(readback.snapshots) !== JSON.stringify(state.snapshots)) throw uncertain();
+      return { ...result, snapshot, state: readback };
+    }
+    if (result.state !== null) throw uncertain();
+  } catch { throw uncertain(); }
+  return { ...result, snapshot, state: null };
+}
 export async function saveFinanceChange(config: WorkerConfig, body: object) {
   try { return await request<import("../../worker/src/finance-model").FinanceChangeResult>(config, "/finances/changes", { method: "POST", body: JSON.stringify(body) }); }
   catch (error) {
     const status = (error as Error & { status?: number }).status;
-    if (status === 404) throw new Error("La modification rapide nécessite le worker PC 2.25.0 ou ultérieur. Aucune décision n'a été modifiée.");
-    if (status === undefined) throw new Error("Enregistrement non confirmé : connexion au PC interrompue. Votre brouillon est conservé. Réessayez la même action; elle ne sera pas appliquée deux fois.");
+    if (status === 404) throw new Error("Quick edits require PC service 2.25.0 or later. No decision has been changed.");
+    if (status === undefined) throw new Error("Save not confirmed: connection to the PC was interrupted. Your draft is preserved. Retrying the same action will not apply it twice.");
     throw error;
   }
 }
 export const saveFinanceDecision = (config: WorkerConfig, id: string, expectedRevision: string, decision: import("../../worker/src/finance-model").FinanceDecision) => request<import("../../worker/src/finance-model").FinanceState>(config,"/finances/decision",{ method:"POST",body:JSON.stringify({id,expectedRevision,decision}) });
-export const importFinances = (config: WorkerConfig, bundle: unknown, expectedRevision: string, apply = false) => request<{ state?: import("../../worker/src/finance-model").FinanceState; added:number; possibleDuplicates:number; accounts?:number; from?:string; to?:string; revision?:string; alreadyImported?:boolean }>(config,"/finances/import",{ method:"POST",body:JSON.stringify({bundle,expectedRevision,apply}) },60_000);
+export async function importFinances(config: WorkerConfig, bundle: unknown, expectedRevision: string, apply = false) {
+  const input = bundle as { balanceObservations?: unknown; importMode?: unknown };
+  if (input?.balanceObservations !== undefined || input?.importMode !== undefined) {
+    const health = await request<{ capabilities?: string[] }>(config, "/health");
+    if (!health.capabilities?.includes("finance-balance-observations-v1")) throw new Error("Update the PC service to save received balances and their dates. Nothing was imported.");
+  }
+  const result = await request<{ state?: import("../../worker/src/finance-model").FinanceState; added:number; possibleDuplicates:number; balanceObservations?:number; capability?:string; accounts?:number; from?:string; to?:string; revision?:string; alreadyImported?:boolean }>(config,"/finances/import",{ method:"POST",body:JSON.stringify({bundle,expectedRevision,apply}) },60_000);
+  if (Array.isArray(input?.balanceObservations)) {
+    if (apply || result.alreadyImported) {
+      const saved = result.state?.data?.balanceObservations;
+      if (!saved || input.balanceObservations.some(row => !saved.some(o => o.accountId === row.accountId && o.currency === row.currency && o.balanceCents === row.balanceCents && Date.parse(o.capturedAt) === Date.parse(row.capturedAt) && o.sourceAsOf === row.sourceAsOf && o.source.sha256 === row.source?.sha256))) throw new Error("Balance import unconfirmed. Reload data from your PC before retrying. Nothing else is imported automatically.");
+    } else if (result.capability !== "finance-balance-observations-v1" || result.balanceObservations !== input.balanceObservations.length) throw new Error("The PC service did not confirm the balance preview. Nothing was imported.");
+  }
+  return result;
+}
 
 export type BlueCrossSyncResult = { autoImported?: number; pendingNew?: number; pendingChanged?: number; status: "success" | "login-required"; applied?: boolean; found?: number; new?: number;
   changed?: number; unchanged?: number; ambiguous?: number; duplicates?: number; errors?: number; complete?: boolean;
   loginRequired?: boolean; warnings?: string[]; matched?: number; unmatched?: number };
-export type BlueCrossSyncStatus = { retry?: { attempt: number; maximum: number; state: "reading" | "waiting" | "complete" | "incomplete" | "authentication-required" | "exhausted"; nextAttemptAt?: string }; autoImportNewPaymentsEnabled?: boolean; loginConfigured?: boolean; authReason?: "not-configured" | "credentials-unavailable" | "credentials-rejected" | "human-required" | "layout-changed" | "cooldown" | "profile-busy"; lastAttempt?: string; lastSuccess?: string; lastAppliedAt?: string; latestResult?: BlueCrossSyncResult; found?: number;
+export type BlueCrossSyncStatus = { retry?: { attempt: number; maximum: number; state: "reading" | "waiting" | "complete" | "incomplete" | "authentication-required" | "exhausted"; nextAttemptAt?: string }; autoImportNewPaymentsEnabled?: boolean; loginConfigured?: boolean; authReason?: "not-configured" | "credentials-unavailable" | "credentials-rejected" | "human-required" | "layout-changed" | "cooldown" | "profile-busy" | "login-incomplete" | "profile-selection-required"; lastAttempt?: string; lastSuccess?: string; lastAppliedAt?: string; latestResult?: BlueCrossSyncResult; found?: number;
   state: "idle" | "syncing" | "login-required" | "error" | "up-to-date"; error?: string };
 export function fetchBlueCrossStatus(config: WorkerConfig): Promise<BlueCrossSyncStatus> {
   return request(config, "/bluecross/status");
@@ -185,22 +289,26 @@ export function syncDesjardins(config: WorkerConfig, apply: boolean): Promise<De
 }
 
 export type InvoiceSnapshot = {
-  items: ReimbursementItem[]; busy: boolean; setupRequired: boolean;
+  items: ReimbursementItem[]; busy: boolean; setupRequired: boolean; sourceMode?: "plugin" | "legacy"; sourcePolicyWarning?: string;
   reconciliations: ReconciliationCase[]; cleanupSuggestions: CleanupSuggestion[];
   importantMail: ReimbursementItem[];
   unmatchedReimbursements: UnmatchedReimbursement[];
   ignoredUnmatchedReimbursements: UnmatchedReimbursement[];
   agentReviews?: AgentReview[];
   ignoredExpenses?: ReconciliationCase[];
-  coverage?: { since: string; complete: boolean };
+  coverage?: { since: string; complete: boolean; heldMessages?: number };
+  failure?: { code: string };
   diagnostics?: { totalExpenses: number; fullyReimbursed: number; waitingPrimary: number; waitingSecondary: number; patientBalance: number; needsAttention: number; unmatchedInsurerRecords: number; duplicateCandidates: number; missingServiceDates: number; unknownMembers: number; patientAsProvider: number; amountsReconstructed: number; insurerPaymentsOverBilled: number; contradictoryEvidence: number; averageMatchConfidence: number };
   learning: { decisions: number; undoable: Array<{ id: string; itemId: string; type: string; at: string }> };
-  accounts: { email: string; label: string }[];
+  accounts: { email: string; label: string; sourceMode?: "plugin" | "legacy"; collections?: ("invoices" | "groceries")[] }[];
   progress: Record<string, { error?: string; window?: unknown; lastSuccess?: string }>;
   lastAttempt?: string; lastSuccess?: string; error?: string;
 };
 export async function fetchInvoices(config: WorkerConfig): Promise<InvoiceSnapshot> {
   const raw = await request<Partial<InvoiceSnapshot>>(config, "/invoices");
+  const accounts = Array.isArray(raw.accounts) ? raw.accounts.map(account => ({ ...account,
+    sourceMode: account.sourceMode ?? (raw.sourceMode === "plugin" || raw.sourceMode === "legacy" ? raw.sourceMode : undefined) })) : [];
+  try { rememberMailSources(accounts); } catch { /* The routing guard latches closed; paired data stays readable. */ }
   const learning = raw.learning && typeof raw.learning === "object"
     ? {
         decisions: Number(raw.learning.decisions || 0),
@@ -212,6 +320,8 @@ export async function fetchInvoices(config: WorkerConfig): Promise<InvoiceSnapsh
     items: Array.isArray(raw.items) ? raw.items : [],
     busy: Boolean(raw.busy),
     setupRequired: Boolean(raw.setupRequired),
+    sourcePolicyWarning: mailSourcePolicyWarning(),
+    sourceMode: raw.sourceMode === "plugin" || raw.sourceMode === "legacy" ? raw.sourceMode : undefined,
     reconciliations: Array.isArray(raw.reconciliations) ? raw.reconciliations : [],
     cleanupSuggestions: Array.isArray(raw.cleanupSuggestions) ? raw.cleanupSuggestions : [],
     importantMail: Array.isArray(raw.importantMail) ? raw.importantMail : [],
@@ -220,9 +330,10 @@ export async function fetchInvoices(config: WorkerConfig): Promise<InvoiceSnapsh
     agentReviews: Array.isArray(raw.agentReviews) ? raw.agentReviews : [],
     ignoredExpenses: Array.isArray(raw.ignoredExpenses) ? raw.ignoredExpenses : [],
     coverage: raw.coverage,
+    failure: typeof raw.failure?.code === "string" ? { code: raw.failure.code } : undefined,
     diagnostics: raw.diagnostics,
     learning,
-    accounts: Array.isArray(raw.accounts) ? raw.accounts : [],
+    accounts,
     progress: raw.progress && typeof raw.progress === "object" ? raw.progress : {},
     lastAttempt: raw.lastAttempt,
     lastSuccess: raw.lastSuccess,
@@ -268,23 +379,81 @@ export function undoInvoiceDecision(config: WorkerConfig, decisionId: string): P
   return request(config, "/invoices/decisions/undo", { method: "POST", body: JSON.stringify({ decisionId }) });
 }
 type AttachmentSource = Pick<ReimbursementItem, "Id" | "Attachments">;
-async function workerAttachmentBlob(config: WorkerConfig, item: AttachmentSource, index: number): Promise<{ blob: Blob; fileName: string }> {
-  const attachment = item.Attachments[index];
-  if (!attachment) throw new Error("Attachment not found.");
-  const response = await fetch(endpoint(config, `/invoices/${encodeURIComponent(item.Id)}/attachments/${encodeURIComponent(attachment.Id)}`), {
-    headers: headers(config), signal: AbortSignal.timeout(60_000)
-  });
-  if (!response.ok) {
-    const result = await response.json().catch(() => ({})) as { error?: string };
-    throw new Error(result.error || "Attachment retrieval failed.");
-  }
-  const bytes = await response.arrayBuffer();
-  return {
-    blob: new Blob([bytes], { type: /\.pdf$/i.test(attachment.FileName) ? "application/pdf" : attachment.MimeType || "application/octet-stream" }),
-    fileName: attachment.FileName
+/** Read-only originals: fast cached/legacy GET, or a cancellable, source-bound job.
+ * An uncertain prepare POST is recovered only through GET of its existing request ID.
+ */
+export async function workerAttachmentBlob(config: WorkerConfig, item: AttachmentSource, index: number, signal?: AbortSignal): Promise<{ blob: Blob; fileName: string }> {
+  const original = item.Attachments[index];
+  if (!original) throw new Error("Attachment not found.");
+  const attachment = { ...original };
+  const base = `/invoices/${encodeURIComponent(item.Id)}/attachments/${encodeURIComponent(attachment.Id)}`;
+  const active = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(13 * 60_000)]);
+  const call = (path: string, init: RequestInit = {}, timeout = 30_000) => {
+    active.throwIfAborted();
+    return fetch(endpoint(config, path), { ...init, headers: { ...headers(config), ...(init.headers ?? {}) },
+      signal: AbortSignal.any([active, AbortSignal.timeout(timeout)]), cache: "no-store", redirect: "error" });
   };
+  let requestId: string | undefined, cancelSent = false;
+  const cancel = () => {
+    if (!requestId || cancelSent) return;
+    cancelSent = true;
+    // Separate deadline: cancelling the caller must not abort its cancellation notice.
+    void fetch(endpoint(config, `${base}/preparations/${requestId}/cancel`), { method: "POST", headers: headers(config),
+      signal: AbortSignal.timeout(30_000), cache: "no-store", redirect: "error" }).catch(() => {});
+  };
+  active.addEventListener("abort", cancel, { once: true });
+  const pause = () => new Promise<void>((resolve, reject) => {
+    active.throwIfAborted();
+    const stop = () => { clearTimeout(timer); reject(active.reason); };
+    const timer = setTimeout(() => { active.removeEventListener("abort", stop); resolve(); }, 1500);
+    active.addEventListener("abort", stop, { once: true });
+  });
+  type Status = { requestId: string; status: "pending" | "ready" | "failed" | "cancelled"; error?: string };
+  const status = async (response: Response): Promise<Status> => {
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error || "Original preparation could not be confirmed. Read its status before retrying.");
+    if (body.requestId !== requestId || !["pending", "ready", "failed", "cancelled"].includes(body.status)) throw new Error("Invalid original preparation response.");
+    return body;
+  };
+  try {
+    let response = await call(base, {}, 60_000);
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      if (response.status !== 409 || body.preparationRequired !== true) throw new Error(body.error || "Attachment retrieval failed.");
+      const healthResponse = await call("/health");
+      const health = await healthResponse.json().catch(() => ({}));
+      if (!healthResponse.ok || !health.capabilities?.includes("attachment-preparation-v1")) throw new Error("Update the paired worker to prepare this original file.");
+      active.throwIfAborted();
+      requestId = crypto.randomUUID();
+      let prepared: Response;
+      try {
+        prepared = await call(`${base}/prepare`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId }) });
+      } catch {
+        active.throwIfAborted();
+        // Never repeat POST or invent a new job after a lost response.
+        prepared = await call(`${base}/preparations/${requestId}`);
+      }
+      let current = await status(prepared);
+      while (current.status === "pending") {
+        await pause();
+        current = await status(await call(`${base}/preparations/${requestId}`));
+      }
+      active.throwIfAborted();
+      if (current.status !== "ready") throw new Error(current.error || (current.status === "cancelled" ? "Original retrieval was cancelled." : "Original retrieval failed."));
+      response = await call(`${base}?preparationRequestId=${encodeURIComponent(requestId)}`);
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || "Prepared original is no longer available. Its source may have changed.");
+      }
+    }
+    const bytes = await response.arrayBuffer();
+    active.throwIfAborted();
+    return { blob: new Blob([bytes], { type: /\.pdf$/i.test(attachment.FileName) ? "application/pdf" : attachment.MimeType || "application/octet-stream" }), fileName: attachment.FileName };
+  } catch (error) {
+    if (active.aborted) throw new Error(signal?.aborted ? "Original retrieval cancelled. No file was opened, downloaded or archived." : "Original retrieval timed out. No file was opened, downloaded or archived.");
+    throw error;
+  } finally { active.removeEventListener("abort", cancel); }
 }
-
 function downloadBlob(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -302,9 +471,12 @@ function downloadBlob(blob: Blob, fileName: string): void {
  * do not treat the final PDF navigation as an unsolicited async popup.
  * If the browser blocks the viewer, fall back to a normal download.
  */
-export async function viewWorkerAttachment(config: WorkerConfig, item: AttachmentSource, index: number): Promise<void> {
+export async function viewWorkerAttachment(config: WorkerConfig, item: AttachmentSource, index: number, signal?: AbortSignal): Promise<void> {
   const attachment = item.Attachments[index];
   if (!attachment) throw new Error("Attachment not found.");
+  signal?.throwIfAborted();
+  const cancelled = new AbortController();
+  const active = AbortSignal.any([cancelled.signal, ...(signal ? [signal] : [])]);
   const viewer = window.open("", "_blank");
   if (viewer) {
     viewer.opener = null;
@@ -313,8 +485,11 @@ export async function viewWorkerAttachment(config: WorkerConfig, item: Attachmen
       viewer.document.body.textContent = "Loading invoice…";
     } catch { /* Navigation below is still sufficient. */ }
   }
+  const closed = setInterval(() => { if (viewer?.closed) cancelled.abort(); }, 250);
   try {
-    const { blob, fileName } = await workerAttachmentBlob(config, item, index);
+    const { blob, fileName } = await workerAttachmentBlob(config, item, index, active);
+    active.throwIfAborted();
+    if (viewer?.closed) throw new Error("Original viewer was closed; no file was opened or downloaded.");
     if (!viewer) {
       downloadBlob(blob, fileName);
       return;
@@ -325,11 +500,12 @@ export async function viewWorkerAttachment(config: WorkerConfig, item: Attachmen
   } catch (error) {
     if (viewer) viewer.close();
     throw error;
-  }
+  } finally { clearInterval(closed); }
 }
 
-export async function downloadWorkerAttachment(config: WorkerConfig, item: AttachmentSource, index: number): Promise<void> {
-  const { blob, fileName } = await workerAttachmentBlob(config, item, index);
+export async function downloadWorkerAttachment(config: WorkerConfig, item: AttachmentSource, index: number, signal?: AbortSignal): Promise<void> {
+  const { blob, fileName } = await workerAttachmentBlob(config, item, index, signal);
+  signal?.throwIfAborted();
   downloadBlob(blob, fileName);
 }
 
@@ -374,4 +550,20 @@ export async function runResearchWatch(config: WorkerConfig, watch: ResearchWatc
 export async function fetchResearchWatch(config: WorkerConfig, id: string): Promise<ResearchWatch | null> {
   try { return await request<ResearchWatch>(config, `/watches/${encodeURIComponent(id)}`); }
   catch { return null; }
+}
+
+/** Read-only account versions. No inferred fallback or mutation on missing capability. */
+export async function fetchFinanceAccountCaptures(config: WorkerConfig): Promise<FinanceAccountCapturesState | null> {
+    const capability = "finance-account-captures-v1";
+    const health = await request<{ capabilities?: string[] }>(config, "/health");
+    if (!health.capabilities?.includes(capability)) return null;
+    const result = await request<{ capability: string; state: unknown }>(config, "/finance/account-captures");
+    if (!result || result.capability !== capability || Object.keys(result).sort().join(",") !== "capability,state") throw new Error("Account versions unconfirmed.");
+    return validateFinanceAccountCapturesState(result.state);
+}
+
+export async function fetchFinanceAccountHistory(config: WorkerConfig): Promise<FinanceAccountHistory | null> {
+    const health = await request<{ capabilities?: string[] }>(config, "/health");
+    if (!health.capabilities?.includes(ACCOUNT_HISTORY_CAPABILITY)) return null;
+    return validateFinanceAccountHistory(await request(config, "/finance/account-history"));
 }

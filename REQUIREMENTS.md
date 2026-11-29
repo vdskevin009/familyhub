@@ -1,14 +1,185 @@
 # FamilyHub - Canonical Requirements
 
-## Fail-closed worker startup — FH-CONNECT-001 / issue #110
+## Worker startup preservation — FH-CONNECT-001 / #110
 
-Testing. Worker 2.30.1 acquires its listening socket before initializing private stores; competing starts fail without touching data. Requests remain unavailable until initialization completes. Existing unreadable or empty pairing keys and malformed worker state must stop startup, never silently reset. Background-watch failures log a fixed diagnostic without query or raw error contents. Synthetic startup, security and preservation checks, CI, installed activation, Windows logon/recovery and real phone acceptance remain separate gates.
+Testing. Startup claims the configured socket before touching private state and holds requests at 503 until initialization completes. Existing invalid state or an unreadable pairing key is preserved. The opt-in Windows supervisor verifies the reviewed bundle, listener and process before a health check. Its recovery is limited to a missing worker under a single owner. Native installation and reboot acceptance require a separately verified operator window. [Windows procedure](docs/STABLE-TUNNEL-NGROK.md#worker-startup-and-recovery).
+
+**FH-UX-005 - Goals on Today and weekly spending in Finances (Testing).** Today pairs the personal RRSP and RESP goals with the next useful action. This supersedes the placement of money summaries after the action list in FH-UX-004 for these two goals only. Preserve the existing contribution evidence and allocation rules. Show each goal's amount, period, unit and coverage; distinguish confirmed zero, partial observations and unknown amounts. On a confirmed change, the arc and visible number share one interruptible transition. Reduced motion presents the final value immediately.
+
+Finances keeps Accounts as its default (FH-FIN-031) and offers a Weekly spending view reachable from Finances and from Today. Weekly spending uses existing authenticated reads and register rules. Spending, Trends and Contributions remain accessible. Keep the selected week, currency and scope explicit; the detail must explain the same total. Keep the last successful read visible while refreshing the same scope. If the refresh fails, label the retained values as the last successful read and show the failure. Discard those values immediately when the worker pairing, account, currency or other data scope changes. Preserve existing destinations, deep links and keyboard access. Implemented on local branch `feat/dashboard-goals-weekly-v2`. Local validation is in progress under [issue #330](https://github.com/vdskevin009/familyhub/issues/330). Not merged or deployed.
+
+**FH-UX-004 — FamilyHub design and motion, phase 1 (testing).** Present Today as an action-first household brief. Keep source coverage and the lead action visible; money summaries follow the actionable list. Retain the five existing destinations and their routes. Use brief, interruptible visual feedback for touch/pointer navigation and native sheets; preserve keyboard focus, instant Back and navigation under reduced motion, and no decorative loops. Keep verified RRSP/RESP rings unchanged. For a valid plan with partial coverage but positive identified contributions and confirmed account/beneficiary allocation, show their ratio to the explicit goal as an unconfirmed, static observation. It never implies completeness, tax room, confirmed bank receipt or a numeric remainder; inferred, unassigned and forecast amounts stay excluded. If the ratio is not supportable, a configured plan shows a static dashed state without a percentage. Missing plans and unavailable sources remain distinct. Contributions offers one context-specific refresh control; the ledger remains unchanged. [Design audit and verification](docs/reviews/familyhub-studio/wave-1.md). No changes to theme preference, worker, source data, settings, permissions or deployments.
+
+**FH-UX-003 — In progress (#322).** The first-party FamilyHub interface is Canadian English, including navigation, deep links, empty/error and loading states, accessibility names, PWA shortcuts, eligibility explanations and generic lock-screen notifications. Original statements, user-entered names, insurer portals and private source evidence retain their language. Preserve wire/storage identifiers, matching and decisions; this change does not alter contribution amounts or redesign the finance screen. Supersedes the earlier French-first display direction; the historical descriptions below do not govern the new presentation. Candidate verification is separate from production release.
+
+FH-SAV-008, candidat du 27 novembre 2026, suivi #163. Un débit rapproché de son abonnement autonome doit conserver la vérification d’un service inclus dans un autre forfait enregistré. Le montant reste affecté une fois au contrat, la vérification indique son état de rapprochement et donne accès aux contrats et à la source. Une activation, une période ou un supplément peut expliquer le débit. Voir [preuve et limites](docs/reviews/committee-20261127/report.md). Statut Testing en branche.
+
+**FH-PROPERTY-001 / FH-VEHICLE-001 — Testing, 27 novembre 2026.** Analyse par annonce et vérifications concrètes depuis Projets. La date d’analyse reste distincte de la date du prix. Les ventes documentées et comparables permettent uniquement une position descriptive sous conditions explicites. Les prix affichés, frais, hypothèses de location et fiabilité sont qualifiés séparément. Photo principale attribuée selon le contrat existant. Voir [fiches de décision](docs/OPPORTUNITY-DOSSIERS.md). Suivi #305.
+
+**FH-NOTIF-001/002 — Testing.** Avis optionnels pour dossiers de remboursement ouverts depuis 14 jours, nouveaux biens correspondant au projet et nouvelles autos à examiner selon des références de prix datées. Le diagnostic compare l’abonnement local à l’inscription du PC. [Règles de sélection et acceptation](docs/ACTIONABLE-PUSH.md). Intégration isolée de #319, suivi #170; aucune règle de variation des annonces suivies.
+
+
+## Partial mail sources and recovery - issue #309
+
+**FH-MAIL-009 — Testing.** One original attachment explicitly unsupported by the configured Gmail connector must not indefinitely prevent other valid invoice mail from being processed. The invoice path may retain a strictly validated whole message as a durable held source, including exact source identity, attachment metadata and original processing purposes. Missing, malformed, oversized, conflicting or otherwise untrusted evidence still fails closed; an unsupported attachment tool must never be called and direct Gmail must never be used as an implicit fallback. Grocery and other whole-batch consumers retain their existing strict contracts.
+
+Keep enumeration progress separate from verified coverage. Held identities are retried deterministically within bounded plans even when absent from later searches, including after restart. Newer messages remain discoverable while a hold persists. Preserve historical/health-repair semantics and all manual financial authority. A hold clears only after exact supported source processing succeeds. Held-only work cannot trigger an automatic continuation loop. Last complete success and verified watermarks must not advance while unresolved holds remain; expose the held count and incomplete coverage without claiming missing facts as known.
+
+**FH-UX-001 — Appearance preference (local candidate, not deployed).** Settings offers System (default), Light and Dark. The preference is stored per browser profile/device, not in household backup or paired worker data. System follows live OS scheme changes; explicit choices ignore them. Apply the saved scheme before the React app or styles load, and use readable shell, controls, overlays and status/financial colours. Preserve the existing light palette and avoid any financial or notification behaviour changes. Installed OS launch backgrounds may still use the static PWA manifest colour before the web page loads.
+
+**FH-UX-002 / FH-MAIL-008 / FH-REIMB-040/045.** Compact source warnings distinguish failed/stale coverage, completed collection needing matching review, and unapplied results. Mail failures use bounded source-backed explanations; no generic failure or history-navigation problem is interpreted as expired credentials. Full source details and manual decisions remain available. Recovery preserves the existing worker, pairing, source policy, schedules and login guards. Software, installed-worker, controlled live collection and later natural runs remain separate verification gates. Implementation: mail runner/batch/prepared source, collection plan/runtime and invoice coverage; source presentation and regression tests. Tracking: issue #309 and `docs/MAIL-HELD-SOURCES.md`.
+
+## Existing-screen visual readiness - issue #307
+
+**FH-UX-002 — Implemented in PR #308; release gates tracked in issue #307.** Prioritize the existing product before the proposed cash forecast, reserves, outcome ledger or additional notification policies. Keep the current five primary destinations: Aujourd’hui, Remboursements, Finances, Projets and Plus. Retain source libraries, projects, tools, filters, history, manual decisions and detailed actions. This navigation supersedes the historical Claims-first clause in FH-UX-001 and the older destination names in FH-PROACTIVE-002; their other safeguards remain in force.
+
+Present existing evidence with prominent qualified amounts, labelled comparable bars, compact action/status rows and on-demand detail. Keep unknowns, stale/partial coverage, currencies, refunds, non-guaranteed estimates and observed versus forecast payments distinct. No absent amount becomes zero and no successful API read becomes a new collection date. The first useful Today action precedes aggregate summaries. Informational notices do not imply success.
+
+Guard reads and async continuations when leaving/changing connection; select one primary navigation item; preserve keyboard access, focus restoration and all workflows at narrow/mobile/desktop widths. Frontend presentation only: no new financial feature, worker/API/schema change, external action, notification sending or schedule. Code references: existing Today/Finances/Reimbursements/Savings/Notifications views, `apps/web/src/navigation.ts`, `apps/web/src/ui` and scoped styles. Validation/release: `docs/VISUAL-READINESS.md` and issue #307.
+
+## Today deadline-aware snooze — committee follow-up to #305
+
+FH-PROACTIVE-003/004 and FH-UX-002 — **Draft preparation, not approved for merge or activation.** Validated against the Canadian English interface in draft PR #311 with synthetic browser checks at eight widths. The existing Today detail offers an explicit one-hour return alongside the existing voluntary seven-day snooze. Warn before a long return reaches/passes a known civil deadline, and qualify already-past/today/hour-near-midnight cases without inventing a cutoff time. Use the existing Vancouver household calendar for comparison; show the actual return date and local display time. Unknown deadlines stay unknown. Preserve current evidence identity, exact renewal scope, revision-protected action storage, restore/new-evidence behavior and source facts. No new screen, calendar, setting, endpoint, notification policy, scheduled task, real source read or installed-worker change. Track synthetic evidence, draft PR and remaining gates in #305 and `docs/COMMITTEE-2026-11-18.md`; the natural-run/physical-phone gates of #305 remain open.
+
+## Daily reliability audit - issue #305
+
+**FH-UX-002 — Settings connection test, draft candidate (2026-11-25).** A pending connection test belongs to the current settings interaction. Editing either endpoint or pairing-key input, saving settings or leaving the screen invalidates both its success and failure continuations. An obsolete response must not overwrite the newer saved connection or draft inputs, change the connection indicator, or replace a current error. A current successful test retains the existing save behavior. This is a web-only guard, with no installed connection, permission, transport, worker or collector change. Synthetic validation and remaining release gates: `docs/SETTINGS-CONNECTION-RESULTS.md`; tracking #305. Not merged or deployed.
+
+Merged in PR #306 as `1382dcf4d192d747630f3b400f69d9b9827b728c`; full CI, published PWA and scoped existing-worker activation/preservation are verified. Next natural runs and physical-phone receipt remain separate acceptance gates in issue #305.
+
+- **FH-OPS-001:** The daily mail runner uses the existing configured worker and waits briefly for its supervisor to restore health. Failed health/authentication must not spawn another worker or overwrite its logs. An initially busy collection that finishes with an uncertain failure must not be replayed; explicit `continuationReady: true` still permits the established bounded invoice continuation. Existing schedules and independent grocery outcome are preserved.
+- **FH-MAIL-008:** Persist only allowlisted plugin failure codes/stages, boolean diagnostic flags and bounded counters in the existing runtime status. Preserve them across restart, clear them on success, and expose copies in paired invoice/grocery status. Never retain raw errors, account identifiers, URLs, request arguments or tool output. This improves future diagnosis; it cannot recover previously discarded evidence or authorize retries.
+- **FH-NOTIF-001 / FH-PROACTIVE-004:** A missing or still-running collector cannot clear its earlier alert. Require that exact collector's completed evidence. Add an explicit one-hour snooze and warn when a seven-day snooze passes known event validity, preserving existing decisions, budgets, quiet hours and generic Push content.
+- **FH-SAV-003 / FH-SAV-006:** A saved research timestamp cannot renew an older source-check date. Invalid calendar expiries are rejected and cannot yield savings estimates. Publish completed research only after durable persistence, so polling success survives restart.
+- **FH-MORTGAGE-004:** Select the newest profile and mortgage terms by parsed timestamp, including equivalent offset/fractional-second formats.
+
+Verification and release boundaries are recorded in `docs/DAILY-RELIABILITY-AUDIT.md`. Proposed cash-flow, irregular-expense, outcome-ledger and relevance mockups remain proposals, not activated financial features. No financial transaction, claim submission, provider contact, new schedule or device enrollment is introduced.
+
+## Interrupted insurer sign-in - FH-REIMB-040 / FH-REIMB-045
+
+The scheduled insurer runner retains the existing installed HTTP transport with an explicit total deadline (15 minutes for collection, including response headers), no redirects and no request replay. This brings the already-installed local safeguard into the maintained source, without changing its schedule, automatic intake policy or credential controls. Synthetic regressions cover delayed headers, interrupted bodies, deadlines and redirects; they do not attest a future scheduled portal read. Tracked in issue #299 and PR #300.
+
+Issue #299, related #159. An interrupted sign-in or missing diagnostic must not
+assert session expiration, rejected credentials or require another login without
+evidence. Explain the uncertain history outcome and paused automatic retries;
+retain account-profile selection as a separate operator action. The web contract
+includes the worker's existing `login-incomplete` and `profile-selection-required`
+reasons. Existing durable retry stops and single-use recovery acknowledgement
+remain unchanged. Implemented in PR #300 with local regression validation;
+CI, publication, installed activation and live/scheduled acceptance remain
+distinct gates recorded in issue #299.
+
+## FH-VEHICLE-001 - Sourced vehicle shortlist
+
+Implemented in merged PR #298 (`6c76bf2`); CI/Pages run 43805189352 passed. The private worker's `vehicle-project-v1` capability and paired mobile-browser intake/comparison were verified from the tested artifact. Physical-phone acceptance and connection to an existing research automation remain separate open gates in issue #299. Projets > Voiture uses sourced compact cards, owner follow/unfollow, observed price/status history and comparison. Used family SUV, Greater Vancouver, CAD 23–30k before taxes, AWD preferred and no invented mileage cutoff. No fabricated accident-free, valuation or savings claims. See docs/VEHICLE-PROJECT.md.
+
+## Blue Cross history failure classification - FH-REIMB-032 / FH-REIMB-040 / FH-REIMB-045
+
+Implemented in PR #300; operational acceptance is tracked in issue #299. After a reserved history click, an
+unrecognized login-layout result on a known Blue Cross member/history page with
+no visible password or human challenge is reported as a collection error. It
+does not establish session expiration or successful authentication. Existing
+authentication stops remain authoritative. The uncertain navigation is not
+automatically retried; saved records and last complete coverage remain intact.
+Issue #159; `bluecross-history-failure.ts`, collector and sync error handling.
+See `docs/BLUECROSS-HISTORY-CLASSIFICATION.md` for evidence and remaining gates.
+
+## FH-PROPERTY-001 - Sourced property project shortlist
+
+**FH-PROPERTY-001 / FH-VEHICLE-001 — Testing, #312 and #305.** The project lists and comparisons use independently dated availability and asking-price evidence. Re-fetching an observation cannot make an older fact current. The last documented price remains visible with its original date; a current budget comparison requires current price evidence. Criteria distinguish missing evidence from a known mismatch. Comparisons accept exactly the chosen listing identities. The deployed opportunity dossiers from #318 continue to provide sources, documented comparisons and viewing checks. See [opportunity dossiers](docs/OPPORTUNITY-DOSSIERS.md).
+
+Accepted. Backend and property UI implemented and verified locally; not deployed. Existing daily collector handoff prepared but not activated. Lower Lonsdale, at least three bedrooms, two separate entrances and maximum CAD 1.7M. Dated sources, unknown facts, match coverage, immutable history and private authenticated intake. Airbnb remains evidence-qualified; opportunity score is withheld without sold comparables. Address, direct listing link and optional attributed source photo support square cards. Owner followed/non-followed decisions persist independently from sourced market states (active/sold/withdrawn/unavailable/unknown); refresh preserves decisions and absence never implies sold. Optimistic revision checks protect concurrent owner choices. Approved Tous/Suivis/Non suivis views and two-to-three-listing comparison distinguish asking price, sourced monthly fees, budget headroom, observed price reductions and unknown negotiated/realized savings. See docs/PROPERTY-PROJECT.md for exact contract and remaining acceptance.
+
+
+## FH-SAV-013 - Compact recurring-contract overview
+
+Implemented and deployed in PR #295 at `6a1f6e7` on 2026-11-16. Exact PR-head and
+main CI passed; public release bytes and synthetic browser acceptance verified.
+The original approved recurring PNG defines a single monthly page with a blue
+paid-only card, one filtered row per contract, one review banner, and detail panels.
+Paid amounts, normalized tax-confirmed references and unknown prices remain distinct.
+Only existing reconciled payments in the selected period enter totals, separately
+by currency; missing evidence is not zero. Included/shared services do not create
+extra contract totals. Refund signs, bank dates, evidence, duplicate protections and
+existing financial calculators remain unchanged.
+
+Contract panels retain services, payment history, documents, editing and saved public
+comparisons. Import, sharing and daily research remain in the options dialog. No
+research, import or provider action occurs on mount. The existing savings route stays
+available through Plus pending a separately approved navigation change; Projets is not
+implemented. Original source records and historical workflows stay available.
+
+Implementation `2c2531e`, integrated with Finances/Trends main `844f991` through
+`a40fedd`, released as `6a1f6e7`; final acceptance: `docs/RECURRING-ACCEPTANCE.md`.
+Savings 35/35 and repeated browser acceptance at 320/390/768/1440 passed.
+The main overview/new panels use French; legacy editor and public-research forms
+still retain existing English strings. Full localization is not yet verified.
+
+## FH-FIN-032 - Monthly Trends overview and signed difference explanation
+
+Accepted A+B; **PR #294 merged and deployed at 844f991; complete CI and public runtime verified**.
+Open the selected month or current month directly. Keep compact monthly
+navigation and account/currency filters. Show observed net spending, the signed
+available reference difference, and the daily observed/reference curve. Rank the
+categories that explain the difference. Open the full signed category attribution in
+an accessible panel with a shared axis around zero and category-operation access.
+All categories, or a reconciled Autres, must sum to the displayed headline difference.
+
+Preserve `finance-trends` comparable days, indicative references, exclusions, refund
+signs, account/currency scope, and unknown values. An absent comparison is not zero;
+a favorable difference is not guaranteed savings. Keep collection and bank freshness
+distinct and method/coverage in a compact information control. C/watchlists is outside
+this approval. The annual-first entry in FH-FIN-018 is superseded as target presentation
+only; the verified A+B presentation now runs in production.
+
+`finance-trend-attribution.ts` derives category deltas without changing existing
+financial calculations, apportions only display rounding, and retains all category
+membership in its compact remainder. FH-FIN-031 remains the prerequisite for the
+unified register. The original approved reference is now locally verified and its
+pixels reviewed. See `docs/FINANCE-RELEASE-VERIFICATION.md` for final CI and runtime
+evidence; the earlier work-in-progress document is historical. The new Projets proposal is not implemented.
+
+## FH-FIN-031 - One Finances destination and reconciled expense register
+
+Accepted; **PR #293 merged and deployed at c92d5d0; verified again in final release 844f991**.
+Finances becomes a primary navigation destination. The later proposal placing Récurrents inside Finances and grouping Courses, Hypothèque, Voiture and Nouveau bien under Projets is not implemented. The owner explicitly authorized merging and deploying the ready Finances lot independently on 2026-11-16; existing routes remain available while that later proposal awaits validation.
+Its first-level tabs are Comptes (first/default), Dépenses, Tendances and Contributions.
+Contributions retains its existing widgets, targets and calculations. A category opens
+its operations in a panel for the current period and filters. Recent and historical
+expenses share one register and the existing financial rules, with explicit identity
+reconciliation, original provenance and collection dates separate from bank dates.
+Missing evidence never establishes zero. No scheduled import or source rewrite is
+authorized by this presentation change.
+
+The separation of recent/historical expenses in FH-FIN-025 and the standalone Plus
+entry in FH-FIN-021 are superseded by the verified deployed presentation. The
+original records, classifications, conservative identity rules and
+unknown-data safeguards remain authoritative. FH-FIN-030 was a separate closed,
+unmerged proposal and is not part of this implementation.
+
+The paired read-only `/finances/register-bindings` endpoint derives verified identities from hash-checked successful import archives. `finance-register.ts` provides read-only reconciliation and a shared filtered
+projection with synthetic regression tests. API/UI integration, approved-image inspection and the accessible panel are implemented. Exact head e7c6a46 passed CI run 43781125437. Deployed UI and worker verification passed; complete real-data identity coverage remains incomplete and unresolved sources stay outside totals. See `docs/FINANCE-RELEASE-VERIFICATION.md`.
+
+## Purchase-only Courses and monthly PC Express spending - FH-GROCERY-015 (#155)
+
+**2026-11-26 draft follow-up, not deployed:** saved sources excluded from monthly amounts must be signalled before the figures, with reasons on demand and a path to the existing ticket/source review. The count describes cases across all recorded years/currencies, not distinct orders or the selected month. Distinguish no eligible saved sources from sources present with unusable amounts. Preserve existing calculations, source records, imports and unknown payment status. Synthetic evidence and limits: [committee review](docs/COMMITTEE-2026-11-26.md).
+
+Testing. Courses exposes only Achats, retaining per-purchase comparisons and original source tools. A read-only monthly chart separates verified final receipts from confirmation estimates, deduplicates explicit order identities across accounts and excludes contradictory or unusable evidence. Unknown months and incomplete mailbox/refund coverage remain explicit. See [FH-GROCERY-015](docs/requirements/FH-GROCERY-015.md). This supersedes the Catalogue/Moins cher navigation, not the underlying preserved records or comparison logic.
+
+## Gmail plugin migration - FH-MAIL-008
+
+In progress. Replace the requested account's Gmail retrieval through the connected plugin while preserving invoices, Important Mail, emailed Blue Cross tables, groceries, original attachments, history/coverage, source identities, deduplication and manual decisions. A local opt-in runtime now connects account-bound plugin retrieval, immutable plans, existing collector/manual routes and original-byte cache/downloads. Source selection fails closed after activation; default legacy remains only for unselected installations. Synthetic lifecycle/security/browser tests cover stale state, cancellation and no-fallback behavior. No production policy, credential, schedule or deployment has changed. Full orchestration, attachment persistence, source parity, browser fallback and cutover remain pending. See [scope, limits and acceptance gates](docs/GMAIL-PLUGIN-MIGRATION.md).
+
 
 ## Compact purchase comparison and four retailers - FH-GROCERY-014 (#155)
 
 Testing. Show only qualified amount, coverage/estimated count and incomplete state directly on cards, with “Plus d’infos” opening the accessible detail modal. Extend evidenced comparisons to Fresh St. Market and Save-On-Foods alongside Walmart/Costco for historical purchases and future imports. Retain provenance, quantity assumptions, unit/pack distinctions and source/locality limits; unpriced leads never inflate coverage. See `docs/requirements/FH-GROCERY-014.md`. This supersedes verbose card presentation while preserving FH-GROCERY-013 calculation and evidence rules.
 
 ## Estimated purchase scenarios - FH-GROCERY-013 (#155)
+
+Independent calculation review follow-up in Testing: reviewed equivalences cannot override the common source quantity, including explicit source labels outside the family catalogue. Full nested multipacks are counted, unsupported pack declarations abstain, and egg subtypes remain distinct. See the calculation validation notes and synthetic regression tests.
+
+Local correction in Testing: use one common quantity across retailers, preserve explicit source multipacks, retain exact-name references outside substitution families, validate independent receipt evidence, exclude search-only price leads and choose a single store/locality/channel per basket. A read-only coverage replay supports optional public-reference rehearsals without importing data. Source files, UI layout and production remain unchanged. See [calculation validation](docs/GROCERY-CALCULATIONS-VALIDATION.md).
 
 Testing. Explicitly authorized estimates complement verified current-local comparisons for existing purchases and future imports. Show coverage and estimated count, sourced prices, quantities/format hypotheses, normalization formulas, whole-pack outlay and source age/locality. Preserve receipts, withdrawals and dietary constraints; missing evidence remains unavailable and estimated scenarios never feed certain-savings alerts. This supersedes the earlier no-inference/no-unconfirmed-substitution rule only for the labeled scenario. See `docs/requirements/FH-GROCERY-013.md`.
 
@@ -297,11 +468,38 @@ Package/category release verified: [PR #168](https://github.com/vdskevin009/fami
 
 ## Optional secure insurer login — FH-REIMB-040
 
+**Blue Cross history navigation follow-up — Issue #159 / PR #277; installed and
+live verified, broader acceptance remains in testing.** Implementation reference:
+`741ffb25c8421e6e01bce1367e8f0ddb6524baa1`. Its PR CI passed, including retained
+.NET checks. The existing Windows worker completed a real history collection and
+a separate read-only repeat without another password attempt; protected ledger,
+credentials and pairing files remained byte-identical. The live navigation
+handled the known welcome modal and reached the exact history grid. Physical
+phone acceptance, MFA and the next natural schedule remain separate gates.
+The collector
+requires one exact visible history link/button on the trusted member home, ignores
+hidden responsive copies and refuses ambiguous controls. It may close only the
+previously observed non-binding "Go digital to avoid mail delays" notice or the
+publicly verified welcome modal with its exact "Go to Member Profile" marker,
+using the unique close button. Agreement wording or form fields prevent closing
+the welcome modal. Unknown overlays, account updates, password
+fields, security questions and challenges remain untouched. A history click is
+reserved before execution and is never replayed after an uncertain outcome. When
+it demonstrably returns to the exact visible login form, one subsequent guarded
+credential submission may start a new history-navigation attempt. This does not
+authorize a credential retry or clear its stop. Authentication still requires the exact history route and
+one visible grid. Private diagnostics use fixed page categories, never raw URLs,
+queries or page content; later blocked checks preserve original failure evidence.
+Credential guards, cooldown, session and financial policies are unchanged. A
+synthetic reproduction or passing CI is not proof of restored live history access.
+
 **Implemented; real authentication acceptance pending. Issue #36; [PR #127](https://github.com/vdskevin009/familyhub/pull/127) merged at `a8a7286d602390bbda4ca74574811618866a8962`, worker 2.16.0.** PR CI `36942469024` and [main build/test/Pages deployment `36946152089`](https://github.com/vdskevin009/familyhub/actions/runs/36946152089) passed. Real credential setup, expired-session login, MFA recovery and paired-phone acceptance remain separate pending gates. When an existing trusted session expires, either existing collector may make one bounded ordinary login with optional local Windows CurrentUser DPAPI credentials. The operator configures, replaces or deletes credentials using masked local prompts, never chat, browser/PWA storage or an HTTP credential endpoint. Password submission is restricted to the observed exact HTTPS login origins and forms. The attempt is persistently latched before submission; rejection, timeout, interrupted login, unexpected pages or a human challenge stop automatic retry. A successful login clears the latch but retains a 30-minute cooldown. Reconnect allows manual verification and resumes collection only after authenticated history is visible. Serialize each private profile across processes and local configuration, retain last valid collections and lastSuccess on failure, and expose only sanitized recovery states. Preserve all financial data and decisions, explicit apply, existing worker/tunnel and no-schedule boundaries. Local synthetic tests, real login/expiration, MFA, installed worker, phone and scheduling are separate gates. This supersedes only the no-stored-credentials clause of FH-REIMB-039 and the manual-only authentication scope of FH-REIMB-032/033.
 
 The 2.16.1 follow-up for Issue #36, [PR #128](https://github.com/vdskevin009/familyhub/pull/128) merged at `4f6e3dffbf8f5b38612de382348ff4dfd86e97c6` with green [main build/test/deploy `36950739084`](https://github.com/vdskevin009/familyhub/actions/runs/36950739084), corrects the Blue Cross submit selector to match the observed accessible name `Login` regardless of case, while retaining a complete-name match, the approved origin/form checks and one-attempt protection. The anonymous form and label are verified separately from real expired-session authentication; the latter remains an acceptance gate.
 
 ## Validated new insurer payment intake — FH-REIMB-043
+
+**Explicit-zero refinement, issue #278 — Testing.** Source fixes in `insurer-payment-intake.ts` and `invoice-state.ts`; local worker/PWA builds and 239 intake, preservation, source parsing, state and component checks passed. Release CI, existing-worker activation and physical-phone acceptance remain separate pending gates. The owner authorizes automatic intake of an explicitly observed numeric zero reimbursement, under the existing opt-in and all existing source/completeness/ambiguity/duplicate/manual-authority guards. Missing, null, pending, invalid and negative amounts remain excluded. A recorded zero establishes insurer-history evidence, not a refusal reason, exhausted benefits, a claim with another insurer or an automatic match. Claims render a known zero as zero and an explicit unknown named-insurer amount as `—`, without falling back to legacy primary/secondary calculation zeroes. This supersedes only the positive-payment-only clause of the historical implementation below; financial totals and manual decisions remain unchanged.
 
 **Implemented in [PR #152](https://github.com/vdskevin009/familyhub/pull/152), merged as `329ccbe`; installed on the existing worker 2.22.0 with the owner-approved local opt-in. Testing, Issue #151.** Worker/web builds, typechecks and 238 local checks passed, including 18 new intake/runner/UI regressions. Existing-worker restart preserved private-state hashes and all three task definitions. One live sequential collection confirmed Blue Cross idempotence and an unchanged authoritative ledger; Desjardins stopped at its existing authentication guard without another password submission. PR CI 37410341730 passed including retained .NET checks; the authenticated HTTPS health check returned 200 with the expected PWA CORS. Main release workflow 37410560224 tracks production deployment separately. Physical-phone display and the first natural 04:00 trigger remain unobserved; release acceptance is tracked in Issue #151. The operator explicitly opted into automatically saving newly discovered validated insurer payments during ordinary collections, including the existing 04:00 runner. A local versioned policy enables this on the existing worker; missing policy retains preview-only behavior and an explicit `autoImportNewPayments:false` request remains read-only. Only new source identities with trusted member/date/service, positive known payment and consistent billed amount from complete, warning-free, unambiguous, duplicate-free history qualify. Existing-payment changes, unknown/pending amounts and review-marked records require manual review. Recompute eligibility inside the serialized ledger mutation, take a private backup, and preserve every existing record and manual decision. Report automatic additions and remaining review counts separately; refresh PWA claims after successful automatic intake. Idempotence and both insurer paths require regressions. This supersedes FH-REIMB-041's preview-only financial scope only for this explicit opt-in; schedule timing, authentication stops, source identity, no claim submission, no uncertain POST replay and FH-REIMB-042 preservation remain authoritative.
 
@@ -753,3 +951,100 @@ Coordination defaults are owner-confirmed, revisioned private answers. The expli
 This narrowly supersedes the older blanket manual-Next statements in FH-CLAIM-002/004/005/007 only for these observed guarded Desjardins intermediate pages. It also supersedes the older prohibition on remembering coordination answers only for an explicitly confirmed owner preference, not automatic learning. Paired coordination-answer read/save retains existing origin, pairing, conflict, scope and revision checks.
 
 The observed final review offered no receipt upload before confirmation. Report not-requested-before-confirmation, retain the original PDF in FamilyHub and never claim upload success. Receipt-requested variants require their own acceptance evidence and remain guarded; selected-file state alone never proves upload and uncertain transmission is never replayed. Readiness means prepared for the owner's final review, not eligibility, coverage, absence from current history, payment or submission. Original records, manual decisions, credentials, pairing and schedules remain authoritative. All published fixtures are synthetic.
+
+Local Gmail migration follow-up: frozen invoice and grocery query retrieval passed read-only source checks with production hashes unchanged. Cold original preparation jobs and unrelated-busy daily collection regressions are implemented locally; production activation and isolated classifier/parser replay remain unverified. See docs/GMAIL-PLUGIN-MIGRATION.md for exact bounds and gates.
+
+FH-MAIL-008 follow-up: manual Blue Cross import protocol is now explicitly asynchronous and request-ID-bound in local source, with durable non-replay receipts and preserved explicit preview/apply intent. Production activation remains pending; synchronous external callers must be updated rather than silently assumed compatible.
+
+FH-MAIL-008 isolation follow-up: the local classifier candidate now validates effective inherited-tool/filesystem isolation and bounded process lifecycle. Synthetic capability proofs passed. This does not mark the migration deployed or real-data replay complete.
+
+## FH-FIN-020 - Private contribution progress (Issue #281)
+
+In development, not activated. An explicit private plan defines source debit accounts, exact destination transfer descriptions, currency, calendar boundaries and a personal goal. Project only posted, source-backed positive debit observations from the existing ledger; ambiguous duplicates, incompatible manual decisions and other currencies are excluded. Destination credits and brokerage purchases are never added to the same amount. Observed transfers are not certified contributions, tax contribution room or deductible amounts. Preserve source collection date, coverage and partial-history warnings.
+
+Local candidate: `contribution-progress.ts` and private append-only `contribution-report-store.ts`; synthetic validation and remaining gates in `docs/CONTRIBUTION-PROGRESS.md`. A local pure plugin adapter and paired-API orchestration are synthetically tested; live source mapping/import, scheduled delivery, private configuration and installed UI remain unverified. No account identifiers, personal goal values, real rows or credentials belong in this document or tests. Integration must reuse FinanceLibrary preview/apply/revision and preservation guards and coordinate with PR #280. Calendar period boundary confirmation remains a private setup gate.
+## FH-FIN-021 - Contributions screen and private evidence
+
+Testing: the owner approved the two-card contribution screen and requested immediate implementation, real-source validation and publication. Requirements and acceptance details: `docs/requirements/FH-FIN-021.md`. The read-only paired `/contributions/progress` projection serves private configuration and source-backed observed payments. Personal targets, beneficiary identity, source account IDs and amounts are never application defaults or public fixtures. Forecasts remain separate from realized progress; beneficiary attribution and source freshness remain explicit. The configurable monthly-effort convention is explained, not presented as a previously agreed fiscal rule. Plus adds Contributions while preserving the existing recurring-expense route.
+
+Real private import has been previewed and applied with source-identity reconciliation, preserved historical facts/manual decisions and an exact replay no-op. Deployment, final live route/UI checks and the actual daily automation remain separate gates. No fund movement or external financial action.
+
+**Goal ring refinement — Testing in branch.** Preserve the read-only contribution projection. Show an accessible ring only when coverage, source date, explicit goal and scheme attribution are verified. Show identified amount and actual remaining separately from forecasts. Missing, incomplete or unavailable is not zero. A verified zero is valid. Motion only represents confirmed changes for the same goal and respects reduced motion. The current worker reports partial coverage; do not promise a live ring until separately verified. [Committee checks](docs/reviews/contribution-goals/committee.md).
+
+
+## FH-FIN-022 - Reviewed finance screens and genuine plugin evidence
+
+In development, not deployed. Owner approved the four-screen presentation review on 2026-11-14. Preserve three tabs (Dépenses, Investissements, Tendances), with Operations as a directly accessible detail screen. Keep all filters, classifications, suggestions, undo, sources, investment details and twelve-month/daily trend detail. Present gross spending less evidenced refunds, distinguish observations from available cash, source dates from collection timestamps, and missing values from zero. Provide date-first operations with optional amount ordering. Replace goal-like rings with signed historical bars; only the ring presentation clauses of FH-FIN-018/019 are superseded, not their common scale, signed amounts or annual/detail parity requirements.
+
+Source: FinancesView.tsx, FinanceTrends.tsx and scoped CSS. Real Finances reads currently establish linked accounts and transaction availability; returned investment datasets without coverage and undated balance snapshots cannot certify zero positions, current balances or complete investment history. Daily automation, explicit private identity mapping, live full-feed import and publication are separate gates. No financial execution, credentials, bank data or real household fixtures in source. See docs/FINANCE-REVIEW.md.
+
+## FH-FIN-023 - Received balances and actual collection timestamps
+
+Base received-balance presentation published in PR #284 (4fb833ccb38b737fa65a69de7893bf211f917317), with installed-worker activation and private import readback verified. Received-date evolution published in PR #286 (eb84f81cb6df9f1e6dc9bd37878582793fd56de9), with CI, Pages, runtime/readback and public synthetic acceptance verified. The account-discoverability follow-up below remains Testing. Explicitly mapped account balances may be displayed at their actual received timestamp with timezone, separately from nullable bank source-as-of. Immutable balance observations retain provenance and historical amounts/dates; a balance-only import preserves all prior accounts, transactions, holdings, scopes, coverage, pending counts, limits and manual decisions. Other accounts and financial sections remain qualified by their actual source evidence. Page reload never claims bank synchronization. Missing capture provenance stays unknown; import time and a collection day are not substitutes.
+
+Implementation: finance-observations, finance import/library/validation, FinanceCollectionNote and FinancesView. See docs/FINANCE-OBSERVATIONS.md. Unmapped provider accounts and broader source-native inventory are separately implemented in FH-FIN-024; no inferred matching, new canonical account, payment, trade or schedule.
+
+FH-FIN-023 evolution follow-up: plot only actual received observations by their timestamp, with timezone and exact amounts; compare the same account/currency, label differences as balance changes rather than investment returns, and keep bank-dated historical values separate. One capture has no measurable evolution. Replay-equivalent instants appear once; conflicting evidence blocks comparison. No inferred dates, intermediate points, missing-value zeroes or historical rewrites. Implementation: finance-balance-evolution and ReceivedBalanceEvolution.
+
+## FH-FIN-024 - Separate source accounts and qualified financial sections
+
+Verified: source inventory published in PR #285 (f915f582950adaeebcd527d969fa148d905d4b79), with installed-worker activation and private import readback verified. Accounts without an attested canonical identity remain explicitly non-reconciled in a separate private inventory, outside all ledger, spending and wealth totals. Signed source amounts retain their collection timestamp and independent nullable bank dates; missing amounts remain unknown. Source-native keys are hashed, payload fields and sizes are bounded, and no correspondence is inferred from a name or balance.
+
+The paired, capability-gated `/finance/source-inventory` API provides read-only preview, revision-checked private writes and independently verified readback. The existing Finances view reads it separately, preserving the mapped-account observations and ledger even when this inventory is missing, unsupported or unavailable. Holdings/activity without coverage stay unavailable; statement balances, minimum payments and due dates remain separate dated credit facts. Recurring predictions stay forecasts, including past predicted dates, never confirmed bills or spending. Budgets/goals not supplied by the source do not alter existing records. No collector, scheduler, bank action, credential or new canonical account is created.
+
+Implementation and acceptance contract: `docs/FINANCE-SOURCE-INVENTORY.md`, source inventory model/store/API, read-only Finances panel and synthetic client/API/browser tests. Publication, installed worker capability and private import readback are verified for this baseline. Real-device acceptance remains a separate gate.
+
+## FH-FIN-025 - Separate source-native expense snapshots
+
+Base verified in PR #286 (eb84f81): CI/Pages, installed worker, private import/readback and public QA verified. The source Trends continuation below remains in validation. The user requests up-to-date expenses across linked accounts even where no canonical account mapping is attested. Show the latest actual source capture as the primary Expenses mode, explicitly separate from the preserved historical register; never add the two totals. Keep posted purchases, source-attributed credits, pending items, supported transfers/card payments/investment funding, income and ambiguous movements distinct. Use only supported provider classification, never merchant words, similar amounts or guessed cross-account identities. Totals are conditional source-category subtotals for one ISO currency and exact account/date scope, not bank balances or a claim that all purchases are correctly categorized. Unknown coverage, source dates, categories and missing rows remain explicit; no fabricated zeros or extrapolated month.
+
+Capture history is append-only with exact source identity deduplication, immutable earlier captures and strict revision/preview/readback protections. Source account/transaction identifiers are hashed before private storage or UI; no raw provider IDs, source payloads, household values or private credentials belong in Git or the PWA cache. The canonical finance ledger, source inventory, decisions and account mappings remain unchanged. See docs/FINANCE-SOURCE-EXPENSES.md.
+
+FH-FIN-025 source-trends continuation: Verified in PR #287 (5f45ca2cfce23133b029725cd00494a340536828), with exact CI, Pages and public synthetic acceptance passed. Tendances uses the same saved source expense captures through an explicit recent-source/historical-register choice, including when the canonical ledger is absent. Twelve months, source account/currency/capture filters, signed common-scale bars, daily values, category and source-row detail never union captures or ledger data. Historical editing stays separate. Compatible references require attested source coverage, whole prior months, matching partial days and no ambiguous comparison rows. Missing periods remain unknown; collection time is not bank freshness. Code: finance-source-trends.ts and FinanceSourceTrends.tsx; synthetic model and four-width UI verification are separate from publication and live acceptance.
+
+### FH-FIN-024 discoverability follow-up
+
+Published in PR #287 (5f45ca2cfce23133b029725cd00494a340536828); its visible grouping is superseded by the approved monthly presentation in FH-FIN-026 while source separation is preserved. The prior presentation shows dated received balances first in the Investments account overview, in separate visible groups for canonical accounts with attested observations and source accounts without a verified crosswalk. Keep every original capture timestamp and nullable bank date distinct. Do not assert a unique combined account count or sum the groups. Historical register values remain reachable in a separately labelled disclosure, preserving account details, receipt history, keyboard return focus and genuine bank dates. Loading/error/unsupported source states remain visible without replacing missing source balances with historical amounts. No identity mapping, data migration, new capture or runtime change.
+
+## FH-FIN-026 - Monthly account versions and observed totals
+
+Published in PR #288 (main 7f7e3c3). The approved compact Accounts screen replaces duplicate visible account groups with a month navigator, one selected version, a prominent observed total and its account list. Month arrows, Filters, account/currency filters and small provenance details preserve the existing app navigation and investment details. No synthetic data belongs in production.
+
+A recent version contains exactly the accounts in one attested source capture. Preserve immutable versions, real collection timestamps, nullable bank dates and independent currencies. Never union earlier and later captures, infer identities from account names or suffixes, add historical balances to current balances, convert currencies implicitly or fill absent months with zero. The documented Plaid current-balance convention may produce an observed net for supported provider/account types; missing amounts or conventions qualify a subtotal instead of fabricating a balance. An observed net is neither available cash nor proof of complete wealth or bank freshness.
+
+Historical versions are separate, read-only projections of hash-verified archived imports, one bundle and one source date at a time. Their recorded signs remain unchanged. A recorded signed sum is not relabelled as an attested net or investment performance. Historical dates without collection evidence stay source dates, never invented receipt timestamps. Unknown historical account equivalence does not merge old accounts with newly linked identities.
+
+Validation gates: model/store/API and archive safety, replay and concurrent revisions, exact currency arithmetic, missing/corrupt evidence, keyboard/refresh/stale-response behavior and four responsive widths; then exact-head CI, authorized worker activation if needed, real private import/readback and public acceptance. No new account mapping, bank movement or security setting change is implied by this interface.
+## FH-FIN-027 ΓÇö Private daily finance completion gate (local candidate)
+
+Retry the intended Finances scope hourly between 08:00 and 20:59 in America/Vancouver, only until verified complete success for that local date. The gate binds scope periods/accounts/sections and all five stage receipts, accepts only complete verified persistence (including explicitly retained unassigned source-native evidence), rejects missing/withheld/uncertain results, suppresses all collector/API callbacks after success, and recovers pending writes through authoritative reads only. Isolated synthetic tests cover timezone/day rollover, concurrency and replay. No real adapter, schedule or production activation is included. See [contract and precise time boundary](docs/FINANCE-DAILY-GATE.md). Existing work item #281; no new external issue.
+
+### FH-FIN-029 — Two-phase cloud admission
+Scheduled collection must admit locally before any cloud Finances calls, retain a cross-process token-bound lease, journal private mutation intent, and finalize only against independent authoritative readback. Complete-day repeats and lost-response replays must use local proof without source/API calls. Expired or abandoned leases fail closed pending operator review and read-only recovery. Manual updates must not reset scheduled completion. See docs/FINANCE-DAILY-GATE.md.
+
+## FH-FIN-028 - Cloud capture read-only verification (local candidate)
+
+Bind scheduled receipts to post-admission native cloud captures, full private source archives and independent existing FamilyHub GET/store readback. All-linked policy admits newly linked accounts without inferred canonical attribution; unavailable coverage stays partial. Contributions may remain an independently verified no-op with complete unassigned source retained separately. No collector, real intake, deployment or scheduler is activated by this implementation. See docs/FINANCE-CLOUD-READBACK.md.
+
+### FH-FIN-028 fourth-intake extension (isolated candidate)
+Accounts and balances completion additionally requires the exact fresh, complete returned-institution-accounts capture in the monthly account-capture API/store. Old mapped observations plus unmapped inventory are insufficient. Missing manual sections remain null, explicitly empty sections remain 0, and provider/credit semantics cannot be inferred or copied from stale inventory. Baseline history is preserved with expected legacy appends across inventory replacement. No real cycle, runtime or deployment is modified by this candidate.
+
+### FH-FIN-028 reusable four-target intake controller (local candidate)
+A stable preview-default controller locally derives the four bound intake payloads, requires reviewed preview proof, journals before every POST and verifies fresh per-target revisions plus composed preservation. Inventory's expected legacy append changes the fourth target revision and requires a fresh bound fourth preview, never weaker concurrency guards. Existing intents recover through reads only; known not-applied is not permission to resend. Finalized complete replay is local-only; finalized partial admissions fail before any API. See docs/FINANCE-INTAKE-CONTROLLER.md. No real test, runtime change, publication or automation activation is included.
+
+### FH-FIN-028 / FH-FIN-027 local preparation follow-up
+An explicit reviewed private policy initializes the next Vancouver day scope locally before admission, pinning exact mapping and Contributions configuration hashes. Completed days skip, pending/lease/unknown state requires review, and existing day scopes never change silently. Native cloud packet assembly validates immutable producer hashes, archives, full query chains, current returned-account universe and the fourth account-capture wrapper before exposing a controller manifest. No policy, collection, schedule or production intake is activated by this candidate. See docs/FINANCE-CLOUD-PREPARATION.md.
+
+
+### FH-FIN-027 pre-operation reservation prevention (isolated candidate; #281)
+Before admission, orchestration must discover required source tools without invoking them and coordinate ownership. New admissions journal the first source/API authorization under an exclusive phase lock. Only their unchanged live owner may cancel a still-unstarted reservation, preserving immutable evidence, incomplete status and hourly timing. Old, expired, started or recovery admissions fail closed. No automatic stale-lock cleanup or retroactive no-write proof is introduced. See docs/FINANCE-DAILY-GATE.md. Implemented in isolated branch only; production and existing pending admission unchanged.
+
+## FH-FIN-029 - Explicit inferred contribution observations (#281)
+
+In progress. An optional private exact-reference policy may project source-native posted debits as inferred destinations, supported by multiple earlier explicitly attributed canonical rows. Keep inferred subtotal and per-payment rationale separate from existing identified progress, forecast, verified-ID semantics and unknown receiving-bank confirmation. Stable source keys deduplicate capture replay; conflicting facts, manual exclusions, unknown policy/source, and possible canonical overlap abstain. A same-amount/date legacy candidate is not an identity binding. No canonical ledger or scheduled configuration migration is authorized by this read-only projection. Release and installed acceptance remain separate gates.
+
+## Today partial coverage projection — issue #305
+
+**FH-PROACTIVE-001 / FH-MAIL-009 / FH-UX-002 — Testing (isolated web candidate).** A successful invoice API read with explicit incomplete coverage or a positive held-message count must not yield an exhaustive recovery total, including zero. Today keeps individually supported claims visible, labels the partial source and preserves its original evidence date. The assistant request includes only bounded completeness/held-count metadata; no account progress or raw diagnostic is added. Complete empty coverage retains a genuine zero. Older snapshots without coverage retain their legacy arithmetic but expose `complete: null`, never an invented complete status. No collection, source record, financial decision, worker, notification policy or deployment changes. Synthetic reproduction, acceptance and remaining gates: [committee 22 November](docs/COMMITTEE-2026-11-22.md).
+
+**FH-PROPERTY-001 / FH-VEHICLE-001 - Listing search receipts and material dates (Testing, [#334](https://github.com/vdskevin009/familyhub/issues/334)).** Each project displays the latest actual attempt and last successful search independently of card dates. A complete search across the reported sources can show zero new listing identities after checking their eligible results against saved observations. Partial, failed, skipped, stale and missing evidence remain distinguishable. Cards show a sourced listing date when available and the time a material change was observed when provable. Replays preserve the original change time. The normal paired intake accepts explicit bounded run receipts. External watch handoff, deployment and a genuine scheduled readback remain open. See [listing search receipts](docs/PROJECT-SYNC.md).

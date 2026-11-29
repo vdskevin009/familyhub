@@ -1,5 +1,10 @@
 # FamilyHub architecture
 
+## Gmail plugin batch foundation (FH-MAIL-008)
+
+The pure, currently unconnected gmail-plugin-batch module converts the observed full plugin MIME format and preflights exact complete query chains, same-account identities and original attachment bytes before exposing an in-memory GmailCall. There is no credential loading, Google fallback, network, intake route or coverage write. Internal collectors now share exact immutable query builders and accept an explicit account-only source with stale-plan preflight; the default direct source and classifiers remain unchanged. Optional transport provenance prevents mixing legacy and plugin cursors. The opt-in MailCollectionRuntime connects separate plugin retrieval to the existing worker lifecycle and caches every validated original before apply; paired/manual attachment reads reuse exact immutable identities with no OAuth fallback in selected plugin mode. Durable source-selection and browser markers prevent accidental fallback. Production selection remains unchanged. Orchestration, attachment persistence and all-consumer cutover gates are documented in [GMAIL-PLUGIN-MIGRATION.md](GMAIL-PLUGIN-MIGRATION.md).
+
+
 ## Purchase comparison resolution (FH-GROCERY-012)
 
 Authenticated `GET/POST /groceries/purchase-resolution` owns a separate atomic, revision-checked sidecar with immutable candidates and reversible confirmation decisions. React projects confirmed physical formats into comparison calculations while retaining original receipt data and existing price/quantity/locality guards. The existing scanner reconciles exact explicit source product references; it never guesses an identity from a name or price, refreshes old evidence dates or makes a retailer request. Source references are additive, and legacy line keys remain stable when absent. See `requirements/FH-GROCERY-012.md`.
@@ -159,6 +164,12 @@ For phone access, the worker needs a **private HTTPS route** from the phone to t
 
 The local worker's Playwright collector uses a private persistent Chromium profile for user-managed Pacific Blue Cross login. It reads Claims History pages, validates each page through the existing `bluecross.ts` parser, writes an immutable minimal-fact snapshot, then previews or explicitly upserts into the existing `invoices.json` ledger. Existing reconciliation, unmatched projection and manual decisions remain authoritative. The authenticated worker exposes `POST /bluecross/sync` (`{ "apply": false | true }`) and `GET /bluecross/status`. Only summary counts and status reach the PWA; browser storage, credentials and private paths do not. No automatic collection task is registered.
 
+Blue Cross history-access failures after a reserved click are collection errors
+when the known member/history page has no visible login/challenge and the only
+authentication result was an unrecognized layout. They do not establish an expired
+session or allow retries. Existing stored layout failures use neutral insurer-page
+copy. See [classification and acceptance](BLUECROSS-HISTORY-CLASSIFICATION.md).
+
 ### Manual Desjardins collector
 
 The Desjardins Playwright collector uses a separate private Edge profile on Windows. The user completes login, MFA and dossier selection. Only Desjardins-domain cookies and portal-origin session storage are saved under user-scoped Windows DPAPI for attempted later headless previews; session reuse is subject to live validation and an expired session still needs manual login. It reads processed-claim list pages and each claim's service detail, verifies line payments against list totals, and saves an immutable minimal-fact snapshot in the worker DataDirectory. The optional repeat mode compares two full passes in the same browser session and blocks apply if they differ. The preview planner compares claim lines with existing Desjardins portal and historical Excel/report source records conservatively. A partial or ambiguous preview cannot be applied. Explicit apply runs only in the authenticated localhost worker against a complete private preview less than 24 hours old, backs up the ledger and preserves existing evidence and manual decisions. `GET /desjardins/status` and `POST /desjardins/sync` expose only counts and status to the paired PWA; snapshot paths and browser data stay private. No automatic collection task is registered.
@@ -310,3 +321,30 @@ Mortgage decision analysis reuses the existing daily source automation and the a
 FH-GROCERY-013: `grocery-purchase-scenarios` projects bounded, dated estimates separately from the strict comparator. The existing purchase-resolution sidecar stores source-bound scenario hints and derived rows; the existing scanner reconciles historical records and future imports idempotently. Source-format hints and variable-weight pack hints retain provenance; price hints bind to the full price key. Receipt JSON, explicit decisions, cart permissions and savings-alert inputs are preserved. The Achats view displays separate verified/estimated coverage and groups identical references before whole-pack rounding.
 
 FH-GROCERY-014 extends only the Achats projection to four canonical retailers. Source-bound `reference-format` hints preserve inferred reference-pack formats; `count-equivalent` hints keep one explicit common quantity basis across retailers. `referenceLeads` are dated, unverified leads stored separately from prices and never consumed by calculations. The existing scanner retains bounded derived evidence (1,000 rows within the existing 6 MB sidecar limit). Compact cards move evidence into the native dialog, whose owned same-URL history entry closes on Back without remounting the underlying route or discarding focus.
+
+Paired original downloads advertise attachment-preparation-v1 for bounded, idempotent in-memory preparation and polling before ready-only byte serving. Jobs bind ledger source identity, coalesce reads, cancel per caller, and preserve cached local reads independently of live source setup. Network policy checks remain in the mail runtime. No medical or upload authorization is granted by preparing an original.
+
+Blue Cross manual import now uses a request-ID-bound async protocol with durable receipt/status recovery and an explicit pre-apply cancellation boundary. Missing IDs fail before work; legacy synchronous callers must adopt the advertised capability. Preview stays read-only and unknown outcomes never auto-retry. See the migration document for protocol and remaining release gates.
+
+Private classification is now guarded by effective-configuration discovery, explicit inherited-tool denial, narrow per-invocation input filesystem permissions, no sandbox fallback, validated event output and owned-child close semantics. Synthetic Windows MXC capability and fictitious classification proofs passed; production activation and real-mail replay remain separately gated.
+
+## Reviewed finance evidence (FH-FIN-022)
+
+The optional pure full-feed adapter and guarded paired API orchestration are documented in [Finances full feed](FINANCES-FULL-FEED.md). They preserve explicit account identity, pagination, unknown freshness and existing source/manual history. No collector or schedule is activated by importing this module. Presentation and validation gates are in [Finance review](FINANCE-REVIEW.md).
+
+Source-native spending (FH-FIN-025) is a separate paired, no-store /finance/source-expenses API and append-only private finance/source-expenses.json store. Exact query-scoped captures use hashed source identities and conservative provider classification without canonical mappings. The FH-FIN-031 candidate removes the expense dataset switch. Its paired GET /finances/register-bindings reads bounded hash-verified import archives and returns hashed source-to-canonical identities, never raw provider identifiers. One canonical operation contributes once through existing classifiers; every source version remains traceable, while unmapped/conflicting/pending observations stay outside the subtotal. No private write occurs on read. See [Source expenses](FINANCE-SOURCE-EXPENSES.md).
+
+## Source-native trend projection (FH-FIN-025 continuation)
+
+The web-only finance-source-trends projection consumes one validated immutable SourceExpensesSnapshot via the existing read lifecycle. It reuses source classification and pending-identity exclusion; it does not adapt provider accounts into FinanceState or union historical/capture records. FinanceSourceTrends and the canonical FinanceTrends are mutually exclusive. Compatible comparisons require source-attested coverage and compatible elapsed-day periods. No route, worker store, runtime or persistence is added.
+
+## Monthly account versions
+
+The paired account-captures store preserves immutable received snapshots independently of the canonical ledger and legacy inventory. The read-only account-history projection verifies archived import hashes and preserves original source dates and recorded signs. The client selects exactly one version and currency: documented provider conventions support observed net totals, while older recorded sums are labelled separately. Neither source is merged through inferred account identity. See FINANCE-ACCOUNT-CAPTURES.md and FINANCE-MONTHLY-ACCOUNTS-UI.md for contracts, retention and activation gates.
+
+
+The candidate preoperation-v1 scheduled bridge journals first operation authorization before returning its guard. A serialized live-owner cancellation can release only an unstarted reservation, recording incomplete state and preserving hourly throttling. It cannot recover old admissions or replace operator-established crash evidence. See FINANCE-DAILY-GATE.md; no production activation is implied.
+
+## Vehicle shortlist foundation
+
+FH-VEHICLE-001 adds separate private vehicle evidence and owner decisions through vehicle-project-v1, with a compact project view and guarded intake helper. No live collector or schedule is claimed until verified. See VEHICLE-PROJECT.md.

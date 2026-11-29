@@ -1,3 +1,7 @@
+import type { MailAttachmentSource } from "./mail-attachment-cache.js";
+import type { MailRetrievalFailure } from "./mail-collection-runtime.js";
+import { legacyMailSource, type MailSource, type MailAccount, type HeldMailMessage } from "./mail-source.js";
+import { invoiceHistoryStart, invoiceHistoryVersion, healthReceiptRepairVersion, invoiceWindow, historyWindow, incrementalRequest, repairRequest, historyRequest, needsInvoiceUpgrade, upgradeCandidates, retryCandidates, planInvoiceMail, invoiceHeldMessages, mergeInvoiceHolds, type HeldInvoicePurpose, type InvoiceProgress, type InvoiceMailPlan } from "./mail-collection-plan.js";
 import { validatedNewInsurerPayments } from "./insurer-payment-intake.js";
 import type { LoginReason } from "./portal-login.js";
 import { automaticReplacement, hasManualAuthority, manualReasons, sourceIdentity } from "./ingestion-policy.js";
@@ -12,6 +16,7 @@ import { buildCleanupSuggestions, buildReconciliationSnapshot, recoverMissingDes
 import { automaticWorkflowStatus, type ReimbursementWorkflowRecord, type ReimbursementWorkflowStatus } from "./reimbursement-workflow.js";
 import { blueCrossInvoices, type BlueCrossRow } from "./bluecross.js";
 import { blueCrossPrivateDirectory, collectBlueCrossPortal, type PortalCollection } from "./bluecross-collector.js";
+import { BlueCrossHistoryUnavailableError } from "./bluecross-history-failure.js";
 import { desjardinsInvoices, planDesjardinsUpsert } from "./desjardins.js";
 import { collectDesjardinsPortal, desjardinsPrivateDirectory, loadDesjardinsSnapshot, loadMemberAliases } from "./desjardins-collector.js";
 import { parseDesjardinsBackfill } from "./desjardins-backfill.js";
@@ -23,19 +28,24 @@ import { calendarDate } from "./healthcare-evidence.js";
 import { multipleServiceDates, withConfirmedServiceDates, type ServiceDateConfirmations } from "./service-date-confirmation.js";
 import { latestOwnerAdjudications, withOwnerAdjudications, ownerAdjudicationApplies, type OwnerAdjudication } from "./owner-adjudication.js";
 
+export type InvoiceMailAccess = {
+  accounts(): Promise<Array<{ email: string; label: string; sourceMode?: "legacy" | "plugin"; collections?: ("invoices" | "groceries")[] }>>;
+  status(): { busy: boolean; sourceMode: "legacy" | "plugin"; error?: string; lastAttempt?: string; failure?: MailRetrievalFailure };
+  attachment(source: MailAttachmentSource, options?: { signal?: AbortSignal; cacheOnly?: boolean }): Promise<Buffer | undefined>;
+};
+let invoiceMailAccess: InvoiceMailAccess | undefined;
+/** Startup composition only; never exposed as an HTTP or classifier option. */
+export function configureInvoiceMailAccess(access: InvoiceMailAccess): void { invoiceMailAccess = access; }
+
 type Window = { after: number; before: number; page?: string };
 /** A learned category is a preference, never a replacement for freshly extracted facts. */
 export function applyLearnedClassification(extracted: Classification, rule?: Correction): Classification {
   if (!rule || extracted.transaction && ["ignore", "marketing"].includes(rule.kind)) return extracted;
   return { ...extracted, kind: rule.kind, reason: `${extracted.reason} Prior category correction applied.` };
 }
-export const invoiceHistoryStart = Math.floor(Date.parse("2025-06-01T00:00:00-07:00") / 1000) - 1;
-export const invoiceHistoryVersion = 1;
-export const healthReceiptRepairVersion = 4;
-const invoiceSignals = '{receipt invoice facture reçu recu reimbursement remboursement claim statement "payment confirmation" "amount due" "explanation of benefits" "blue cross" "croix bleue" desjardins has:attachment}';
-const invoiceExclusions = '-in:spam -in:trash -in:sent -in:drafts -from:notifications@github.com';
-type AccountProgress = { through?: number; window?: Window; error?: string; lastSuccess?: string; healthReceiptRepairVersion?: number; healthReceiptRepairPage?: string; healthReceiptRepairTargetVersion?: number;
-  invoiceHistoryVersion?: number; invoiceHistoryWindow?: Window; invoiceHistoryThrough?: number; invoiceHistoryExamined?: number };
+export { invoiceHistoryStart, invoiceHistoryVersion, healthReceiptRepairVersion } from "./mail-collection-plan.js";
+type AccountProgress = InvoiceProgress;
+
 type Decision = { id: string; itemId: string; type: "classification" | "status"; before: Partial<Invoice>; after: Partial<Invoice>; at: string; undoneAt?: string; correctionBefore?: Correction };
 type UnmatchedDecision = { reimbursementId: string; decision: "ignored"; at: string; reason: UnmatchedReimbursement["Reason"] | "manual-source-ignore" };
 type State = { reconciliationIssues?: { Version: 1; Cases: Array<{ ExpenseDocumentId: string; Reasons: string[] }>; Unmatched: UnmatchedReimbursement[] }; items: Invoice[]; confirmedServiceDates?: ServiceDateConfirmations; corrections: Correction[]; decisions: Decision[]; matchDecisions: MatchDecision[]; unmatchedDecisions: UnmatchedDecision[]; workflowRecords: ReimbursementWorkflowRecord[]; reviews: AgentReview[]; accounts: Record<string, AccountProgress>; lastAttempt?: string; lastSuccess?: string; error?: string };
@@ -191,7 +201,8 @@ export async function syncBlueCrossPortal(apply = false, interactive = false, co
       unmatched: reconciliation?.unmatched.length, snapshotPath: result.snapshotPath, backup };
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    const safeMessage = /^Collection is incomplete or ambiguous/.test(message) ? message
+    const safeMessage = error instanceof BlueCrossHistoryUnavailableError ? new BlueCrossHistoryUnavailableError().message
+      : /^Collection is incomplete or ambiguous/.test(message) ? message
       : /spawn (?:EPERM|UNKNOWN)/i.test(message) ? "Windows blocked the local Blue Cross browser launch. Check that installed Google Chrome can open on this PC."
       : /executable doesn't exist|browser.*not installed/i.test(message) ? "Google Chrome is unavailable on this Windows PC, or Playwright Chromium is unavailable on this platform. Install the browser before syncing."
       : /timeout|net::|network/i.test(message) ? "Blue Cross portal navigation timed out or the network is unavailable."
@@ -525,6 +536,7 @@ export async function initializeInvoices(readOnly = false): Promise<void> {
     state = { ...empty(), ...saved, items: saved.items || [], corrections: saved.corrections || [], decisions: saved.decisions || [], matchDecisions: saved.matchDecisions || [],
       unmatchedDecisions: Array.isArray(saved.unmatchedDecisions) ? saved.unmatchedDecisions : [],
       workflowRecords: Array.isArray(saved.workflowRecords) ? saved.workflowRecords : [], reviews: saved.reviews || [], accounts: saved.accounts || {} };
+    for (const progress of Object.values(state.accounts)) invoiceHeldMessages(progress);
     const ingestionChanged = syncIngestionMetadata();
     if (!readOnly) {
       const metadataChanged = normalizeStoredMetadata();
@@ -540,8 +552,10 @@ export async function initializeInvoices(readOnly = false): Promise<void> {
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("Invoice index is unreadable. Restore the index before collecting; it was not overwritten."); }
 }
 export async function invoiceSnapshot() {
-  let accounts: { email: string; label: string }[] = [];
-  try { accounts = (await credentials()).accounts.map(({ email, label }) => ({ email, label })); } catch { /* Visible setup-required status. */ }
+  let accounts: { email: string; label: string; sourceMode?: "legacy" | "plugin"; collections?: ("invoices" | "groceries")[] }[] = [];
+  try { accounts = invoiceMailAccess ? await invoiceMailAccess.accounts() : (await credentials()).accounts.map(({ email, label }) => ({ email, label })); } catch { /* Visible setup-required status. */ }
+  const invoiceAccounts = accounts.filter(account => !account.collections || account.collections.includes("invoices"));
+  const mailStatus = invoiceMailAccess?.status();
   const activeItems = activeReconciliationItems();
   const effectiveItems = activeItems.map(item => item.IgnoredAt ? { ...item, Status: 4, NeedsReview: false } : item);
   const displayItems = withConfirmedServiceDates(state.items, state.confirmedServiceDates).map(item => item.IgnoredAt ? { ...item, Status: 4, NeedsReview: false } : item);
@@ -554,17 +568,20 @@ export async function invoiceSnapshot() {
   const signatures = new Map(reviewTargets(effectiveItems, reconciliation).map(target => [target.key, target.signature]));
   const reviews = state.reviews.filter(item => signatures.get(item.key) === item.signature);
   return { items: displayItems, reconciliations: reconciliation.cases.map(decorateWorkflowCase), ignoredExpenses: ignoredExpenses.map(decorateWorkflowCase), unmatchedReimbursements: reconciliation.unmatched, ignoredUnmatchedReimbursements, diagnostics: reconciliation.diagnostics,
-    coverage: { since: "2025-06-01", complete: accounts.length > 0 && accounts.every(account => {
+    coverage: { since: "2025-06-01", heldMessages: invoiceAccounts.reduce((count, account) => count + (state.accounts[account.email.toLowerCase()]?.heldMessages?.length || 0), 0), complete: !mailStatus?.error && invoiceAccounts.length > 0 && invoiceAccounts.every(account => {
       const progress = state.accounts[account.email.toLowerCase()];
-      return progress?.invoiceHistoryVersion === invoiceHistoryVersion && !progress.invoiceHistoryWindow && !progress.window && !progress.error;
+      return progress?.invoiceHistoryVersion === invoiceHistoryVersion && !progress.invoiceHistoryWindow && !progress.window && !progress.error && !progress.heldMessages?.length;
     }) },
     agentReviews: reviews,
     cleanupSuggestions: buildCleanupSuggestions(state.items, state.corrections),
     importantMail: effectiveItems.filter(item => item.AttentionLevel && item.AttentionLevel !== "none" && item.Status !== 4)
       .sort((a, b) => attentionRank[b.AttentionLevel] - attentionRank[a.AttentionLevel] || Date.parse(b.ReceivedAt) - Date.parse(a.ReceivedAt)),
     learning: { decisions: state.decisions.filter(item => !item.undoneAt).length, undoable: state.decisions.filter(item => !item.undoneAt).slice(-10).reverse() },
-    busy, accounts, progress: state.accounts, lastAttempt: state.lastAttempt, lastSuccess: state.lastSuccess,
-    error: state.error, setupRequired: !accounts.length };
+    busy: busy || !!mailStatus?.busy, sourceMode: mailStatus?.sourceMode || "legacy", accounts, progress: state.accounts,
+    lastAttempt: mailStatus?.lastAttempt || state.lastAttempt, lastSuccess: state.lastSuccess,
+    error: mailStatus?.error || state.error, failure: mailStatus?.failure, setupRequired: !invoiceAccounts.length,
+    continuationReady: !mailStatus?.error && invoiceAccounts.length > 0 && invoiceAccounts.every(account => !state.accounts[account.email.toLowerCase()]?.error)
+      && invoiceAccounts.some(account => { const p = state.accounts[account.email.toLowerCase()]; return p && (p.window || p.invoiceHistoryWindow || p.healthReceiptRepairVersion !== healthReceiptRepairVersion || p.invoiceHistoryVersion !== invoiceHistoryVersion); }) };
 }
 
 const attentionRank: Record<Invoice["AttentionLevel"], number> = { critical: 3, action: 2, important: 1, none: 0 };
@@ -585,20 +602,27 @@ function mergeBlueCross(items: Invoice[]): number {
 
 /** Authenticated, explicit re-import for long copied portal emails missed by an earlier collector. */
 export async function importBlueCrossMessages(email: unknown, messageIds: unknown, apply: unknown = false,
-  overrides: Partial<Pick<CollectionDependencies, "credentials" | "accessToken" | "gmail">> = {}) {
+  overrides: Partial<Pick<CollectionDependencies, "credentials" | "accessToken" | "gmail" | "source">> & { signal?: AbortSignal; beforeApply?: () => Promise<void> } = {}) {
   if (typeof email !== "string" || !Array.isArray(messageIds) || messageIds.length < 1 || messageIds.length > 10
     || messageIds.some(id => typeof id !== "string" || !/^[a-f0-9]{8,40}$/i.test(id)) || typeof apply !== "boolean") throw new Error("Provide a connected account, 1–10 Gmail message IDs, and a boolean apply flag.");
   if (busy) throw new Error("Invoice collection is already running.");
   busy = true;
   try {
     const dependencies = { credentials, accessToken, gmail, ...overrides };
-    const account = (await dependencies.credentials()).accounts.find(account => account.email.toLowerCase() === email.toLowerCase());
+    const source = dependencies.source || legacyMailSource(dependencies);
+    const account = (await source.accounts()).find(account => account.email.toLowerCase() === email.toLowerCase());
     if (!account) throw new Error("This Gmail account is not connected on the PC.");
-    const token = await dependencies.accessToken(account);
+    if (dependencies.source) {
+      if (!source.preflight) throw new Error("Prepared source preflight is required.");
+      await source.preflight(account, [...new Set(messageIds as string[])].map(id => `messages/${encodeURIComponent(id)}?format=full`));
+    }
+    const session = await source.open(account);
     const imported: Invoice[] = [];
     const reports = [];
+    overrides.signal?.throwIfAborted();
     for (const id of [...new Set(messageIds as string[])]) {
-      const mail = normalizeMail(await dependencies.gmail<RawMail>(token, `messages/${encodeURIComponent(id)}?format=full`));
+      const mail = normalizeMail(await session.read<RawMail>( `messages/${encodeURIComponent(id)}?format=full`));
+      overrides.signal?.throwIfAborted();
       if (!mail.blueCrossExport) throw new Error("Message does not contain a supported Blue Cross claims table. Nothing was imported.");
       imported.push(...blueCrossInvoices(mail, account.email.toLowerCase(), account.label));
       reports.push({ messageId: id, rows: mail.blueCrossExport.rows.length, pagePaid: mail.blueCrossExport.pagePaid,
@@ -610,6 +634,7 @@ export async function importBlueCrossMessages(email: unknown, messageIds: unknow
     const added = [...unique, ...recovered].filter(item => !state.items.some(current => current.Id === item.Id)).length;
     let backup: string | undefined;
     if (apply) await edit(async () => {
+      overrides.signal?.throwIfAborted(); await overrides.beforeApply?.(); overrides.signal?.throwIfAborted();
       backup = `invoices.pre-bluecross-${Date.now()}-${randomUUID()}.json`;
       await atomicJson(join(dataDirectory, backup), state);
       mergeBlueCross(unique);
@@ -619,14 +644,20 @@ export async function importBlueCrossMessages(email: unknown, messageIds: unknow
   } finally { busy = false; }
 }
 
-export async function classify(mail: Mail, email: string, label = email, diagnostic = false): Promise<{ result: Classification; source: Invoice["ClassificationSource"] }> {
+export function classificationLearningExamples(corrections: readonly Correction[], email: string, diagnostic = false, options: { omitLearnedExamples?: boolean } = {}) {
+  if (diagnostic && options.omitLearnedExamples === true) return [];
+  return corrections.filter(item => item.account === email && item.sender && item.subject).slice(-12).map(item => ({
+    sender: item.sender, subject: item.subject, correctedKind: item.kind, confirmations: item.confirmations || 1
+  }));
+}
+export async function classify(mail: Mail, email: string, label = email, diagnostic = false, diagnosticOptions: { omitLearnedExamples?: boolean } = {}): Promise<{ result: Classification; source: Invoice["ClassificationSource"] }> {
   const rule = [...state.corrections].reverse().find(x => x.account === email && x.fingerprint === fingerprint(mail));
   const proof = evidence(mail);
   if (rule && (rule.kind === "ignore" || rule.kind === "marketing") && !proof.transaction) {
     const confidence = (rule.confirmations ?? 1) >= 3 ? .98 : .8;
     return { source: "rules", result: { kind: rule.kind, confidence, transaction: proof.transaction,
       reimbursement: "unknown", amount: null, currency: "", category: "other", member: "unknown", documentRole: "other", insurer: null,
-      serviceDate: null, billedAmount: null, reimbursedAmount: null, attention: "none", attentionReason: "", reason: confidence >= .9 ? "Décision répétée appliquée automatiquement." : "Décision précédente proposée; confirmez-la encore pour augmenter l'autonomie." } };
+      serviceDate: null, billedAmount: null, reimbursedAmount: null, attention: "none", attentionReason: "", reason: confidence >= .9 ? "A repeated decision was applied automatically." : "A previous decision is suggested. Confirm it again to allow future matches to be handled automatically." } };
   }
   const metadataRule = metadataClassification(mail.sender, mail.subject, mail.text,
     hasInsurerStatementEvidence(`${mail.text}\n${mail.attachmentText || ""}`, mail.attachments.map(attachment => attachment.FileName)));
@@ -645,14 +676,12 @@ export async function classify(mail: Mail, email: string, label = email, diagnos
     ({ source: "rules", result: { kind: "receipt", confidence: .85, transaction: true,
       reimbursement: "possible", amount: null, currency: "", category: "health", member: "unknown", documentRole: "expense",
       insurer: null, serviceDate: null, billedAmount: null, reimbursedAmount: null, attention: "none", attentionReason: "",
-      reason: "Reçu de soins et numéro de facture confirmés par la pièce jointe; montants et remboursement à vérifier." } });
+      reason: "The attachment confirms the healthcare receipt and invoice number. Check the amounts and reimbursement." } });
   try {
     const work = join(dataDirectory, "classification-work");
     await mkdir(work, { recursive: true });
     // Do not expose shell, MCP or web tools to untrusted email text. No paid API key is configured here.
-    const learnedExamples = state.corrections.filter(item => item.account === email && item.sender && item.subject).slice(-12).map(item => ({
-      sender: item.sender, subject: item.subject, correctedKind: item.kind, confirmations: item.confirmations || 1
-    }));
+    const learnedExamples = classificationLearningExamples(state.corrections, email, diagnostic, diagnosticOptions);
     const prompt = [
       "Separate patient/member, clinic/provider, and service type. A forwarding sender or cardholder is never the provider. Preserve the service label from the appointment or insurer row.",
       "Keep service date separate from payment, statement, printed and received dates. Date-only values are calendar YYYY-MM-DD, without timezone conversion. Upcoming appointments are not the billed service.",
@@ -669,7 +698,7 @@ export async function classify(mail: Mail, email: string, label = email, diagnos
       "Amount not covered / patient portion is a residual AFTER insurance, never the original billed total. A named insurer next to that residual indicates processing, not a known payment amount. TELUS eClaims alone does not name an insurer. Record ProcessedInsurers and only explicit InsurerPayments; absent amounts stay null, not zero. A payment receipt total is not necessarily the original bill.",
       "Separately decide whether the message is critical security activity, requires an action, is important FYI, or needs no attention. Marketing and routine receipts normally need no mail attention.",
       "Use prior user corrections as preferences, not facts about the new message. Never let them override explicit transaction or security evidence.",
-      "Return only the required JSON schema. Explain the reason briefly in French.",
+      "Return only the required JSON schema. Explain the reason briefly in Canadian English.",
       JSON.stringify({
         accountLabel: label,
         subject: mail.subject,
@@ -685,8 +714,8 @@ export async function classify(mail: Mail, email: string, label = email, diagnos
     return clinicReceipt && (classified.category !== "health" || classified.documentRole !== "expense" || !classified.transaction)
       ? clinicFallback() : { source: "codex", result: classified };
   } catch (error) {
-    if (clinicReceipt) return clinicFallback();
     if (diagnostic) throw error;
+    if (clinicReceipt) return clinicFallback();
     return { source: "unavailable", result: { kind: "other", confidence: 0, transaction: false, reimbursement: "unknown",
       amount: null, currency: "", category: "other", member: "unknown", documentRole: "other", insurer: null, serviceDate: null,
       billedAmount: null, reimbursedAmount: null, attention: "none", attentionReason: "", reason: "Classification unavailable; review this email manually. The collector will retry." } };
@@ -812,92 +841,155 @@ export async function importConnectorMessage(input: unknown, apply: unknown = fa
   } finally { busy = false; }
 }
 
-type CollectionDependencies = { credentials: typeof credentials; accessToken: typeof accessToken; gmail: typeof gmail; classify: typeof classify; historicalClassify: typeof classifyHistorical; reviewer: Reviewer };
+/** Read-only current-state plan; no file write, source open, or credential refresh. */
+export function invoiceCollectionPlan(email: string, at = Math.floor(Date.now() / 1000)) {
+  return planInvoiceMail(state.accounts[email.toLowerCase()] || {}, state.items, email.toLowerCase(), at);
+}
+
+type CollectionDependencies = { plans?: readonly InvoiceMailPlan[]; source?: MailSource; now: () => Date; credentials: typeof credentials; accessToken: typeof accessToken; gmail: typeof gmail; classify: typeof classify; historicalClassify: typeof classifyHistorical; reviewer: Reviewer };
 export async function collectInvoices(overrides: Partial<CollectionDependencies> = {}): Promise<void> {
   if (busy || blueCrossBusy || desjardinsBusy) throw new Error("An insurer or invoice collection is already running.");
   busy = true;
-  const dependencies: CollectionDependencies = { credentials, accessToken, gmail, classify, historicalClassify: classifyHistorical, reviewer: codexReviewer, ...overrides };
+  const dependencies: CollectionDependencies = { credentials, accessToken, gmail, classify, historicalClassify: classifyHistorical, reviewer: codexReviewer, now: () => new Date(), ...overrides };
+  const source = dependencies.source || legacyMailSource(dependencies, () => dependencies.now().getTime());
+  let accounts: MailAccount[];
+  const preparedHolds = new Map<string, HeldMailMessage[]>();
+  // Prepared source plans must still match current state BEFORE any attempt/error/checkpoint write.
   try {
-    await edit(() => { state.lastAttempt = new Date().toISOString(); state.error = undefined; });
-    const accounts = (await dependencies.credentials()).accounts;
+    accounts = await source.accounts();
     if (!accounts.length) throw new Error("Connect at least one Gmail account on the PC.");
+    if (dependencies.source) {
+      if (source.transport !== "plugin-batch" || !dependencies.plans || dependencies.plans.length !== accounts.length) throw new Error("Prepared collection requires exact current plans.");
+      for (const account of accounts) {
+        const key = account.email.toLowerCase(), plans = dependencies.plans.filter(plan => plan.account === key);
+        if (plans.length !== 1 || JSON.stringify(plans[0]) !== JSON.stringify(invoiceCollectionPlan(key, plans[0].at))) throw new Error("Prepared invoice plan is stale; no state was changed.");
+        if (!source.preflight) throw new Error("Prepared source preflight is required.");
+        const plan = plans[0];
+        await source.preflight(account, [plan.incremental.path, ...(plan.repair ? [plan.repair.request.path] : []), ...(plan.history ? [plan.history.request.path] : []), ...new Set([...plan.upgradeMessageIds, ...plan.retryMessageIds, ...plan.heldMessageIds].map(id => `messages/${encodeURIComponent(id)}?format=full`))]);
+        const holds = source.held ? await source.held(account) : [];
+        mergeInvoiceHolds(state.accounts[key] || {}, holds, plan, dependencies.now().toISOString());
+        preparedHolds.set(key, holds);
+        const progress = state.accounts[key];
+        if (progress?.transport !== "plugin-batch" && (progress?.window?.page || progress?.invoiceHistoryWindow?.page || progress?.healthReceiptRepairPage)) throw new Error("Existing Gmail cursor belongs to another transport; explicit migration is required.");
+      }
+    }
+  } catch (error) {
+    try { if (!dependencies.source) await edit(() => { state.lastAttempt = dependencies.now().toISOString(); state.error = error instanceof Error ? error.message : "Collection failed."; }); }
+    finally { busy = false; }
+    throw error;
+  }
+  let attempted = false;
+  try {
+    await edit(() => {
+      if (dependencies.source && dependencies.plans!.some(plan => JSON.stringify(plan) !== JSON.stringify(invoiceCollectionPlan(plan.account, plan.at)))) throw new Error("Prepared invoice plan changed before application.");
+      for (const plan of dependencies.plans || []) {
+        const progress = state.accounts[plan.account] ||= {};
+        const holds = mergeInvoiceHolds(progress, preparedHolds.get(plan.account) || [], plan, dependencies.now().toISOString());
+        if (holds.length) progress.heldMessages = holds;
+      }
+      attempted = true;
+      state.lastAttempt = dependencies.now().toISOString(); state.error = undefined;
+    });
     let complete = true;
     for (const account of accounts) {
       const key = account.email.toLowerCase();
       const progress = state.accounts[key] ||= {};
       try {
-        let token = await dependencies.accessToken(account);
-        let tokenAt = Date.now();
-        const callGmail: typeof gmail = async (pathToken, path) => {
-          if (Date.now() - tokenAt > 50 * 60_000) { token = await dependencies.accessToken(account); tokenAt = Date.now(); }
-          return dependencies.gmail(token, path);
-        };
+        if (!dependencies.source && progress.heldMessages?.length) throw new Error("Held plugin sources require the selected plugin transport; no direct-source fallback was started.");
+        if (!dependencies.source && progress.transport === "plugin-batch" && (progress.window?.page || progress.invoiceHistoryWindow?.page || progress.healthReceiptRepairPage)) throw new Error("Prepared source cursor cannot be resumed through direct Gmail.");
+        const plannedAt = dependencies.plans?.find(plan => plan.account === key)?.at;
+        const planningTime = () => plannedAt ?? Math.floor(dependencies.now().getTime() / 1000);
+        if (dependencies.source) progress.transport = "plugin-batch";
+        else delete progress.transport; // Safe no-cursor rollback: newly created cursors belong to direct Gmail.
+        const session = await source.open(account);
+        const token = ""; // Legacy helper parameter only; source sessions own authorization.
+        const callGmail: typeof gmail = async <T>(_token: string, path: string) => session.read<T>(path);
         // Frozen scan window + pagination resumes an interrupted/backlogged run without advancing the watermark prematurely.
         if (!progress.window) await edit(() => {
-          const now = Math.floor(Date.now() / 1000);
-          progress.window = { after: Math.max(0, (progress.through || now - 30 * 86400) - 2 * 86400), before: now };
+          progress.window = invoiceWindow(progress, planningTime());
         });
         const window = progress.window!;
-        let retryBudget = 10;
-        const processMessage = async (id: string, retry = false, repair = false, historical = false, amountRepair = false) => {
-          const existing = state.items.find(x => x.Id === recordId(key, id));
-          const needsUpgrade = existing && (existing.AnalysisVersion !== 4 || !existing.DocumentRole || !existing.Member || !("BilledAmount" in existing));
-          const repairKnownExpense = Boolean(amountRepair && existing && existing.Category === 0 && existing.DocumentRole === "expense" && existing.Status !== 4);
-          if (existing && hasManualAuthority(existing)) return;
-          if (existing?.CorrectedAt && !needsUpgrade && !repairKnownExpense) return;
-          if (historical && existing?.HistoricalCandidate && !repairKnownExpense) return;
-          if (existing && !needsUpgrade && !repairKnownExpense && (!retry || existing.ClassificationSource !== "unavailable")
-            && (!repair || existing.Category === 0 && existing.DocumentRole === "expense" && existing.Status !== 4)) return;
-          const normalized = normalizeMail(await callGmail<RawMail>(token, `messages/${encodeURIComponent(id)}?format=full`));
-          if (normalized.blueCrossExport) {
-            await edit(() => { mergeBlueCross(blueCrossInvoices(normalized, key, account.label)); });
-            return;
-          }
-          const mail = await withAttachmentText(normalized, token, callGmail);
-          if (repairKnownExpense) {
+        const replayedHeldPurposes = new Map<string, Set<HeldInvoicePurpose>>();
+        const processMessage = async (id: string, retry = false, repair = false, historical = false, amountRepair = false, purpose?: HeldInvoicePurpose) => {
+          if (purpose && replayedHeldPurposes.get(id)?.has(purpose)) return;
+          if (preparedHolds.get(key)?.some(hold => hold.messageId === id)) return;
+          const held = progress.heldMessages?.find(hold => hold.messageId === id);
+          // A manual record may skip classification, but a held source still needs a verified full read before release.
+          const heldRaw = held ? await callGmail<RawMail>(token, `messages/${encodeURIComponent(id)}?format=full`) : undefined;
+          const processAvailable = async (retry: boolean, repair: boolean, historical: boolean, amountRepair: boolean) => {
+            const existing = state.items.find(x => x.Id === recordId(key, id));
+            const needsUpgrade = existing && needsInvoiceUpgrade(existing);
+            const repairKnownExpense = Boolean(amountRepair && existing && existing.Category === 0 && existing.DocumentRole === "expense" && existing.Status !== 4);
+            if (existing && hasManualAuthority(existing)) return;
+            if (existing?.CorrectedAt && !needsUpgrade && !repairKnownExpense) return;
+            if (historical && existing?.HistoricalCandidate && !repairKnownExpense) return;
+            if (existing && !needsUpgrade && !repairKnownExpense && (!retry || existing.ClassificationSource !== "unavailable")
+              && (!repair || existing.Category === 0 && existing.DocumentRole === "expense" && existing.Status !== 4)) return;
+            const normalized = normalizeMail(heldRaw || await callGmail<RawMail>(token, `messages/${encodeURIComponent(id)}?format=full`));
+            if (normalized.blueCrossExport) {
+              await edit(() => { mergeBlueCross(blueCrossInvoices(normalized, key, account.label)); });
+              return;
+            }
+            const mail = await withAttachmentText(normalized, token, callGmail);
+            if (repairKnownExpense) {
+              await edit(() => {
+                const index = state.items.findIndex(x => x.Id === recordId(key, id));
+                if (index < 0) return;
+                const current = state.items[index];
+                if (hasManualAuthority(current)) return;
+                const repaired = repairHealthcareAmounts(current, mail);
+                state.items[index] = automaticReplacement(current, repaired);
+              });
+              return;
+            }
+            const { result, source } = await (historical ? dependencies.historicalClassify : dependencies.classify)(mail, key, account.label);
+            const item = toInvoice(mail, key, account.label, result, source);
+            if (historical) {
+              item.HistoricalCandidate = true;
+              item.ServiceDate = item.Healthcare?.ServiceDate || item.ServiceDate;
+            }
             await edit(() => {
-              const index = state.items.findIndex(x => x.Id === recordId(key, id));
-              if (index < 0) return;
-              const current = state.items[index];
-              if (hasManualAuthority(current)) return;
-              const repaired = repairHealthcareAmounts(current, mail);
-              state.items[index] = automaticReplacement(current, repaired);
+              const index = state.items.findIndex(x => x.Id === item.Id);
+              if (index >= 0) {
+                const current = state.items[index];
+                // A temporary model failure cannot turn an indexed expense into an unknown document.
+                if (source === "unavailable" && current.ClassificationSource !== "unavailable") return;
+                // A user's correction/status during classification wins over the background result.
+                state.items[index] = automaticReplacement(current, item);
+              } else state.items.push(item);
             });
-            return;
+          };
+          if (held) {
+            // Replay the original pipeline order; combining flags would turn ordinary invoices
+            // into historical candidates or bypass an upgrade when amount repair also applies.
+            if (held.purposes.includes("upgrade")) await processAvailable(true, false, false, false);
+            if (held.purposes.includes("retry")) await processAvailable(true, false, false, false);
+            if (held.purposes.includes("incremental")) await processAvailable(false, false, false, false);
+            if (held.purposes.includes("repair")) await processAvailable(false, true, true, true);
+            if (held.purposes.includes("history")) await processAvailable(false, true, true, false);
+          } else await processAvailable(retry, repair, historical, amountRepair);
+          if (held) {
+            await edit(() => {
+              progress.heldMessages = progress.heldMessages?.filter(entry => entry.messageId !== id);
+              if (!progress.heldMessages?.length) delete progress.heldMessages;
+            });
+            // A still-unavailable classification must not consume the same ordinary retry twice.
+            replayedHeldPurposes.set(id, new Set(held.purposes));
           }
-          const { result, source } = await (historical ? dependencies.historicalClassify : dependencies.classify)(mail, key, account.label);
-          const item = toInvoice(mail, key, account.label, result, source);
-          if (historical) {
-            item.HistoricalCandidate = true;
-            item.ServiceDate = item.Healthcare?.ServiceDate || item.ServiceDate;
-          }
-          await edit(() => {
-            const index = state.items.findIndex(x => x.Id === item.Id);
-            if (index >= 0) {
-              const current = state.items[index];
-              // A temporary model failure cannot turn an indexed expense into an unknown document.
-              if (source === "unavailable" && current.ClassificationSource !== "unavailable") return;
-              // A user's correction/status during classification wins over the background result.
-              state.items[index] = automaticReplacement(current, item);
-            } else state.items.push(item);
-          });
         };
-        let upgradeBudget = 25;
-        for (const item of progress.invoiceHistoryVersion === invoiceHistoryVersion ? [...state.items] : []) {
-          if (item.AccountEmail === key && item.SourceMessageId && !item.StructuredSource && (item.AnalysisVersion !== 4 || !item.DocumentRole || !item.Member || !("BilledAmount" in item)) && upgradeBudget-- > 0) await processMessage(item.SourceMessageId, true);
-        }
-        for (const item of progress.invoiceHistoryVersion === invoiceHistoryVersion ? [...state.items] : []) {
-          if (item.AccountEmail === key && item.ClassificationSource === "unavailable" && !item.CorrectedAt && retryBudget-- > 0) await processMessage(item.SourceMessageId, true);
-        }
+        for (const id of dependencies.plans?.find(plan => plan.account === key)?.heldMessageIds || []) await processMessage(id);
+        for (const item of progress.invoiceHistoryVersion === invoiceHistoryVersion ? upgradeCandidates([...state.items], key) : []) await processMessage(item.SourceMessageId, true, false, false, false, "upgrade");
+        for (const item of progress.invoiceHistoryVersion === invoiceHistoryVersion ? retryCandidates([...state.items], key) : []) await processMessage(item.SourceMessageId, true, false, false, false, "retry");
         for (let pages = 0; pages < 2; pages++) {
-          const q = `after:${window.after} before:${window.before} {receipt invoice facture reçu recu reimbursement remboursement claim statement has:attachment "payment confirmation" "amount due" "booking confirmation" "reservation confirmation" "explanation of benefits" "renewal notice" "blue cross" "croix bleue" desjardins "security alert" "new sign-in" "password changed" "action required" "response required" "account limited" "temporary limitations" "action requise" "réponse requise"} ${invoiceExclusions}`;
-          const params = new URLSearchParams({ q, maxResults: "50", ...(window.page ? { pageToken: window.page } : {}) });
-          const list = await callGmail<{ messages?: { id: string }[]; nextPageToken?: string }>(token, `messages?${params}`);
-          for (const { id } of list.messages || []) await processMessage(id);
+          const list = await callGmail<{ messages?: { id: string }[]; nextPageToken?: string }>(token, incrementalRequest(window).path);
+          for (const { id } of list.messages || []) await processMessage(id, false, false, false, false, "incremental");
           await edit(() => {
             progress.error = undefined;
             if (list.nextPageToken) window.page = list.nextPageToken;
-            else { progress.through = window.before; progress.window = undefined; progress.lastSuccess = new Date().toISOString(); }
+            else {
+              progress.scannedThrough = window.before; progress.window = undefined;
+              if (!progress.heldMessages?.length) { progress.through = window.before; progress.lastSuccess = dependencies.now().toISOString(); }
+            }
           });
           if (!list.nextPageToken) break;
         }
@@ -908,12 +1000,9 @@ export async function collectInvoices(overrides: Partial<CollectionDependencies>
             progress.healthReceiptRepairPage = undefined;
             progress.healthReceiptRepairTargetVersion = healthReceiptRepairVersion;
           });
-          const after = invoiceHistoryStart;
           for (let pages = 0; pages < 2; pages++) {
-            const params = new URLSearchParams({ q: `after:${after} subject:"Your Receipt" -in:trash -in:spam`, maxResults: "50",
-              ...(progress.healthReceiptRepairPage ? { pageToken: progress.healthReceiptRepairPage } : {}) });
-            const list = await callGmail<{ messages?: { id: string }[]; nextPageToken?: string }>(token, `messages?${params}`);
-            for (const { id } of list.messages || []) await processMessage(id, false, true, true, true);
+            const list = await callGmail<{ messages?: { id: string }[]; nextPageToken?: string }>(token, repairRequest(progress.healthReceiptRepairPage).path);
+            for (const { id } of list.messages || []) await processMessage(id, false, true, true, true, "repair");
             await edit(() => {
               progress.healthReceiptRepairPage = list.nextPageToken;
               if (!list.nextPageToken) progress.healthReceiptRepairVersion = healthReceiptRepairVersion;
@@ -926,38 +1015,46 @@ export async function collectInvoices(overrides: Partial<CollectionDependencies>
         // attachment-only messages are included; coverage means query completion, not eligibility.
         if (progress.invoiceHistoryVersion !== invoiceHistoryVersion && !progress.window) {
           if (!progress.invoiceHistoryWindow) await edit(() => {
-            progress.invoiceHistoryWindow = { after: invoiceHistoryStart, before: Math.floor(Date.now() / 1000) };
+            progress.invoiceHistoryWindow = historyWindow(progress, planningTime());
             progress.invoiceHistoryExamined = 0;
           });
           const history = progress.invoiceHistoryWindow!;
           for (let pages = 0; pages < 2; pages++) {
-            const params = new URLSearchParams({ q: `after:${history.after} before:${history.before} ${invoiceSignals} ${invoiceExclusions}`,
-              maxResults: "50", ...(history.page ? { pageToken: history.page } : {}) });
-            const list = await callGmail<{ messages?: { id: string }[]; nextPageToken?: string }>(token, `messages?${params}`);
-            for (const { id } of list.messages || []) await processMessage(id, false, true, true);
+            const list = await callGmail<{ messages?: { id: string }[]; nextPageToken?: string }>(token, historyRequest(history).path);
+            for (const { id } of list.messages || []) await processMessage(id, false, true, true, false, "history");
             await edit(() => {
               progress.invoiceHistoryExamined = (progress.invoiceHistoryExamined || 0) + (list.messages?.length || 0);
               if (list.nextPageToken) history.page = list.nextPageToken;
-              else { progress.invoiceHistoryVersion = invoiceHistoryVersion; progress.invoiceHistoryThrough = history.before; progress.invoiceHistoryWindow = undefined; }
+              else {
+                progress.invoiceHistoryVersion = invoiceHistoryVersion; progress.historyScannedThrough = history.before; progress.invoiceHistoryWindow = undefined;
+                if (!progress.heldMessages?.length) progress.invoiceHistoryThrough = history.before;
+              }
             });
             if (!list.nextPageToken) break;
           }
         }
-        if (progress.window || progress.healthReceiptRepairVersion !== healthReceiptRepairVersion || progress.invoiceHistoryVersion !== invoiceHistoryVersion) complete = false;
+        if (!progress.heldMessages?.length && progress.historyScannedThrough !== undefined && progress.invoiceHistoryVersion === invoiceHistoryVersion)
+          await edit(() => { progress.invoiceHistoryThrough = progress.historyScannedThrough; });
+        if (progress.window || progress.healthReceiptRepairVersion !== healthReceiptRepairVersion || progress.invoiceHistoryVersion !== invoiceHistoryVersion || progress.heldMessages?.length) complete = false;
       } catch (error) {
         complete = false;
         await edit(() => { progress.error = error instanceof Error ? error.message : "Gmail collection failed."; });
       }
     }
     await edit(() => {
-      if (complete) state.lastSuccess = new Date().toISOString();
-      else state.error = "Some accounts are incomplete. Check account status; the next run resumes unfinished work.";
+      if (complete) state.lastSuccess = dependencies.now().toISOString();
+      else {
+        const heldCount = accounts.reduce((count, account) => count + (state.accounts[account.email.toLowerCase()]?.heldMessages?.length || 0), 0);
+        state.error = heldCount ? `Collection is partial: ${heldCount} source message(s) remain held because original attachments are unavailable. Other verified messages were processed; held sources will be checked on a later run.`
+          : "Some accounts are incomplete. Check account status; the next run resumes unfinished work.";
+      }
     });
     // The collector indexes evidence; the reconciler remains deterministic. The reviewer only
     // suggests explanations for uncertain cases and cannot mutate any financial assignment.
     const reviews = complete ? await reviewReconciliations(state.items.filter(item => !item.IgnoredAt), state.reviews, dependencies.reviewer, 10, state.matchDecisions) : state.reviews;
     await edit(() => { state.reviews = reviews; });
   } catch (error) {
+    if (dependencies.source && !attempted) throw error;
     await edit(() => { state.error = error instanceof Error ? error.message : "Collection failed."; });
     throw error;
   } finally { busy = false; }
@@ -1185,19 +1282,30 @@ export async function undoInvoiceDecision(id: string): Promise<Invoice> {
   return result!;
 }
 
-export async function invoiceAttachment(id: string, attachmentId: string, overrides: Partial<Omit<CollectionDependencies, "classify">> = {}) {
+export function invoiceAttachmentIdentity(id: string, attachmentId: string) {
+  const item = state.items.find(x => x.Id === id), attachment = item?.Attachments.find(x => x.Id === attachmentId);
+  if (!item || !attachment) throw new Error("Attachment not found.");
+  return { account: item.AccountEmail, messageId: item.SourceMessageId, attachmentId: attachment.Id, filename: attachment.FileName, mimeType: attachment.MimeType, size: attachment.Size, localSha256: attachment.LocalSha256 };
+}
+export async function invoiceAttachment(id: string, attachmentId: string, overrides: Partial<Omit<CollectionDependencies, "classify">> & { signal?: AbortSignal; cacheOnly?: boolean } = {}) {
+  overrides.signal?.throwIfAborted();
   const dependencies = { credentials, accessToken, gmail, ...overrides };
   const item = state.items.find(x => x.Id === id);
   const attachment = item?.Attachments.find(x => x.Id === attachmentId);
   if (!item || !attachment) throw new Error("Attachment not found.");
-  if (attachment.LocalSha256) return { bytes: await readConnectorFile(attachment.LocalSha256), name: attachment.FileName };
+  if (attachment.LocalSha256) { const bytes = await readConnectorFile(attachment.LocalSha256); overrides.signal?.throwIfAborted(); return { bytes, name: attachment.FileName }; }
   if (attachment.Size > 20_000_000) throw new Error("This attachment exceeds 20 MB. Open the source email instead.");
+  if (invoiceMailAccess) {
+    const bytes = await invoiceMailAccess.attachment({ account: item.AccountEmail, messageId: item.SourceMessageId, attachmentId: attachment.Id, filename: attachment.FileName, mimeType: attachment.MimeType, size: attachment.Size }, { signal: overrides.signal, cacheOnly: overrides.cacheOnly });
+    if (bytes !== undefined) return { bytes, name: attachment.FileName };
+  }
   const account = (await dependencies.credentials()).accounts.find(x => x.email.toLowerCase() === item.AccountEmail);
   if (!account) throw new Error("Reconnect the source Gmail account on the PC.");
   const token = await dependencies.accessToken(account);
   const data = await dependencies.gmail<{ data?: string }>(token, `messages/${encodeURIComponent(item.SourceMessageId)}/attachments/${encodeURIComponent(attachment.Id)}`);
   if (!data.data) throw new Error("Google returned no attachment bytes.");
   const bytes = Buffer.from(data.data, "base64url");
+  overrides.signal?.throwIfAborted();
   if (bytes.length > 20_000_000) throw new Error("Attachment exceeds 20 MB.");
   return { bytes, name: attachment.FileName };
 }

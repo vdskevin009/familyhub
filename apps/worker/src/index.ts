@@ -1,7 +1,17 @@
+import { ProjectSyncRuns, ProjectRunConflict } from "./project-sync.js";
+import { VehicleStore, VehicleConflict, validateVehicle } from "./vehicle-project.js";
+import { PropertyStore, PropertyConflict, validateProperty } from "./property-project.js";
+import { FINANCE_REGISTER_CAPABILITY, readFinanceRegisterBindings } from "./finance-register-bindings.js";
+import { FinanceSourceExpensesStore, SourceExpensesConflict } from "./finance-source-expenses-store.js";
+import { SOURCE_EXPENSES_CAPABILITY, SOURCE_EXPENSES_LIMITS, SourceExpensesError } from "./finance-source-expenses-model.js";
+import { importFinanceSourceExpenses } from "./finance-source-expenses-api.js";
+import { BlueCrossImportJobs } from "./bluecross-import-jobs.js";
+import { AttachmentPreparations, OriginalPreparationRequiredError } from "./attachment-preparation.js";
+import { MailCollectionRuntime } from "./mail-collection-runtime.js";
 import { automaticInsurerPaymentsEnabled, automaticInsurerCollectionRequested } from "./insurer-payment-intake.js";
 import { hasPortalCredentials } from "./portal-login.js";
 import { createServer, IncomingMessage, ServerResponse } from "node:http";
-import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +21,16 @@ import { SavingsLibrary, SavingsConflict } from "./savings-library.js";
 import { MortgageDailyRunner } from "./mortgage-runner.js";
 import { MortgageStore, MortgageConflict } from "./mortgage-store.js";
 import { FinanceLibrary, FinanceConflict } from "./finance-library.js";
-import { NotificationLibrary, NotificationConflict } from "./notification-library.js";
+import { FinanceSourceInventoryStore, SourceInventoryConflict } from "./finance-source-inventory-store.js";
+import { SOURCE_INVENTORY_CAPABILITY, SOURCE_INVENTORY_LIMITS, SourceInventoryError } from "./finance-source-inventory-model.js";
+import { FinanceAccountCapturesStore, AccountCapturesConflict } from "./finance-account-captures-store.js";
+import { ACCOUNT_CAPTURES_CAPABILITY, ACCOUNT_CAPTURES_LIMITS, AccountCapturesError } from "./finance-account-captures-model.js";
+import { readFinanceAccountHistory } from "./finance-account-history.js";
+import { ACCOUNT_HISTORY_CAPABILITY } from "./finance-account-history-model.js";
+import { importFinanceAccountCapture } from "./finance-account-captures-api.js";
+import { importFinanceSourceInventory } from "./finance-source-inventory-api.js";
+import { readContributionsView } from "./contributions-view.js";
+import { NotificationLibrary, NotificationConflict, notificationClientSnapshot } from "./notification-library.js";
 import { OpportunityActions, OpportunityActionsConflict } from "./opportunity-actions.js";
 import { PushConfiguration, sendPush } from "./notification-push.js";
 import type { NotificationEvidence } from "./notification-model.js";
@@ -35,7 +54,7 @@ import { confirmedGovernmentReimbursement, confirmGovernmentReimbursement } from
 import { blueCrossClaimCauseAnswer, confirmBlueCrossClaimCause } from "./bluecross-claim-cause.js";
 import { confirmedInvoicePractitioner, confirmInvoicePractitioner } from "./claim-practitioner-answers.js";
 import { confirmedInvoiceIllness, confirmInvoiceIllness } from "./claim-invoice-answers.js";
-import { initializeInvoices, initializeBlueCrossStatus, getBlueCrossStatus, syncBlueCrossPortal, initializeDesjardinsStatus, getDesjardinsStatus, syncDesjardinsPortal, backfillDesjardinsPayments, invoiceSnapshot, collectInvoices, correctInvoice, updateInvoiceStatus, undoInvoiceDecision, invoiceAttachment, importBlueCrossMessages, setDocumentsIgnored, setExpenseIgnored, setManualMatch, setMatchDecision, setReimbursementWorkflowStatus, setUnmatchedIgnored } from "./invoices.js";
+import { initializeInvoices, initializeBlueCrossStatus, getBlueCrossStatus, syncBlueCrossPortal, initializeDesjardinsStatus, getDesjardinsStatus, syncDesjardinsPortal, backfillDesjardinsPayments, invoiceSnapshot, configureInvoiceMailAccess, correctInvoice, updateInvoiceStatus, undoInvoiceDecision, invoiceAttachment, invoiceAttachmentIdentity, setDocumentsIgnored, setExpenseIgnored, setManualMatch, setMatchDecision, setReimbursementWorkflowStatus, setUnmatchedIgnored } from "./invoices.js";
 
 type WorkerTaskType = "general" | "meal-plan" | "research" | "financial-review" | "admin-classify";
 type WorkerTask = {
@@ -61,7 +80,7 @@ type ResearchWatch = {
 };
 type PersistedState = { watches: ResearchWatch[] };
 
-const version = "2.30.1";
+const version = "2.30.3";
 let claimOperationBusy = false;
 const host = process.env.FAMILYHUB_WORKER_HOST?.trim() || "127.0.0.1";
 const port = Number(process.env.FAMILYHUB_WORKER_PORT || "4713");
@@ -80,9 +99,16 @@ const tasks = new Map<string, WorkerTask>();
 const codex = new Codex({ codexPathOverride: process.env.FAMILYHUB_CODEX_PATH || undefined });
 const savingsDirectory = join(stateDir, "savings");
 const savingsLibrary = new SavingsLibrary(join(savingsDirectory, "household-contracts.json"));
+const vehicleStore = new VehicleStore(join(stateDir, "vehicle-project", "evidence"));
+const propertyStore = new PropertyStore(join(stateDir, "property-project", "evidence"));
+const vehicleSync = new ProjectSyncRuns("vehicle", join(stateDir,"vehicle-project","sync-runs"), vehicleStore, validateVehicle);
+const propertySync = new ProjectSyncRuns("property", join(stateDir,"property-project","sync-runs"), propertyStore, validateProperty);
 const mortgageStore = new MortgageStore(join(stateDir, "mortgage", "evidence"));
 const mortgageDaily = new MortgageDailyRunner(mortgageStore);
 const financeLibrary = new FinanceLibrary(join(stateDir, "finances"));
+const financeAccountCaptures = new FinanceAccountCapturesStore(stateDir);
+const financeSourceInventory = new FinanceSourceInventoryStore(stateDir, (previous, incoming, now, commit) => financeAccountCaptures.withLegacyReplacement(previous, incoming, now, commit));
+const financeSourceExpenses = new FinanceSourceExpensesStore(stateDir);
 const pushConfiguration = new PushConfiguration(stateDir);
 const opportunityActions = new OpportunityActions(join(stateDir, "opportunities", "actions.json"));
 const notifications = new NotificationLibrary(join(stateDir, "notifications", "history.json"), () => pushConfiguration.read(), sendPush, () => opportunityActions.read());
@@ -94,23 +120,28 @@ function scanNotifications() {
     const evidence: NotificationEvidence = {}, errors: string[] = [];
     const [invoices, finance, contracts, mortgage] = await Promise.allSettled([invoiceSnapshot(), financeLibrary.read(), savingsLibrary.list(), mortgageDaily.due() ? mortgageDaily.run() : Promise.resolve(null)]);
     if (mortgage.status === "fulfilled") {
-      try { const state=await mortgageStore.read(); evidence.mortgage=state.reports??[]; } catch { errors.push("hypothèque"); }
-    } else errors.push("hypothèque");
+      try { const state=await mortgageStore.read(); evidence.mortgage=state.reports??[]; } catch { errors.push("mortgage"); }
+    } else errors.push("mortgage");
     if (invoices.status === "fulfilled" && !invoices.value.busy) evidence.invoices = invoices.value;
-    else errors.push("factures et remboursements");
+    else errors.push("invoices and reimbursements");
     if (finance.status === "fulfilled") evidence.finance = finance.value; else errors.push("finances");
-    if (contracts.status === "fulfilled") evidence.contracts = contracts.value.records.map(r => r.contract); else errors.push("contrats");
+    if (contracts.status === "fulfilled") evidence.contracts = contracts.value.records.map(r => r.contract); else errors.push("contracts");
     const [policy, groceries, deadlines, mortgageContext] = await Promise.allSettled([
       policyRate.read(), Promise.all([groceryStore.list(), groceryPlanning.read()]),
       readClaimDeadlines(join(stateDir, "notifications", "claim-deadlines.json")), mortgageStore.read()
     ]);
-    if (policy.status === "fulfilled") evidence.policy = policy.value; else errors.push("taux directeur officiel");
-    if (groceries.status === "fulfilled") evidence.groceries = { library: groceries.value[0], plan: groceries.value[1] }; else errors.push("preuves de courses");
-    if (deadlines.status === "fulfilled") evidence.claimDeadlines = deadlines.value; else errors.push("délais de réclamation");
+    if (policy.status === "fulfilled") evidence.policy = policy.value; else errors.push("official policy rate");
+    if (groceries.status === "fulfilled") evidence.groceries = { library: groceries.value[0], plan: groceries.value[1] }; else errors.push("grocery evidence");
+    if (deadlines.status === "fulfilled") evidence.claimDeadlines = deadlines.value; else errors.push("claim deadlines");
     if (mortgageContext.status === "fulfilled") evidence.mortgageState = mortgageContext.value;
     evidence.collections = [{ ...getBlueCrossStatus(), id: "bluecross", label: "Blue Cross" }, { ...getDesjardinsStatus(), id: "desjardins", label: "Desjardins" }];
-    if (invoices.status === "fulfilled" && !invoices.value.setupRequired) evidence.collections.push({ id: "gmail", label: "Factures", state: invoices.value.busy ? "syncing" : invoices.value.error ? "error" : "idle", lastSuccess: invoices.value.lastSuccess, lastAttempt: invoices.value.lastAttempt });
+    if (invoices.status === "fulfilled" && !invoices.value.setupRequired) evidence.collections.push({ id: "gmail", label: "Invoices", state: invoices.value.busy ? "syncing" : invoices.value.error ? "error" : "idle", lastSuccess: invoices.value.lastSuccess, lastAttempt: invoices.value.lastAttempt });
     try { await groceryPurchaseResolution.reconcile(); } catch { console.error("Purchase resolution enrichment unavailable; existing evidence preserved."); }
+    // Read validated project projections only; no collection, intake or following writes.
+    const [vehicleEvidence, propertyEvidence] = await Promise.allSettled([vehicleStore.read(), propertyStore.read()]);
+    evidence.projects = {};
+    if (vehicleEvidence.status === "fulfilled") evidence.projects.vehicle = vehicleEvidence.value; else errors.push("projet auto");
+    if (propertyEvidence.status === "fulfilled") evidence.projects.property = propertyEvidence.value; else errors.push("projet immobilier");
     return notifications.scan(evidence, errors);
   })().catch(() => { console.error("Notification scan unavailable; existing records and deduplication preserved."); }).finally(() => { notificationScan = null; });
   return notificationScan;
@@ -118,6 +149,14 @@ function scanNotifications() {
 
 const groceryStore = new GroceryStore(join(stateDir, "groceries"), extractGrocery);
 const groceryCollection = new GroceryCollection(join(stateDir, "groceries"), groceryStore);
+const mailRuntime = new MailCollectionRuntime({ directory: stateDir, grocery: groceryCollection });
+configureInvoiceMailAccess({ accounts: () => mailRuntime.accounts(), status: () => mailRuntime.status(), attachment: (source, options) => mailRuntime.attachment(source, options) });
+const originalPreparations = new AttachmentPreparations({
+  resolve: async (id, attachmentId) => { const identity = invoiceAttachmentIdentity(id, attachmentId); return { fingerprint: createHash("sha256").update(JSON.stringify(identity)).digest("hex"), size: identity.size, name: identity.filename }; },
+  load: (id, attachmentId, signal) => invoiceAttachment(id, attachmentId, { signal })
+});
+const collectInvoices = () => mailRuntime.collectInvoices();
+const blueCrossImportJobs = new BlueCrossImportJobs({ directory: stateDir, run: (intent, options) => mailRuntime.importBlueCross(intent.email, intent.messageIds, intent.apply, options) });
 const groceryPlanning = new GroceryPlanningStore(join(stateDir, "groceries"), () => groceryStore.list());
 const groceryPurchaseResolution = new GroceryPurchaseResolutionStore(join(stateDir, "groceries"), () => groceryStore.list(), () => groceryPlanning.read());
 const groceryResearch = new GroceryResearch(join(stateDir, "groceries"));
@@ -127,24 +166,33 @@ let pairingKey = "";
 let persisted: PersistedState = { watches: [] };
 let schedulerBusy = false;
 
+async function startupFile(path: string): Promise<string | null> {
+  try { return await readFile(path, "utf8"); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
 async function ensureState(): Promise<void> {
   await mkdir(stateDir, { recursive: true });
-  try {
-    pairingKey = (await readFile(keyPath, "utf8")).trim();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("Existing pairing key is unreadable; startup stopped without replacing it.");
+  const [savedKey, savedState] = await Promise.all([startupFile(keyPath), startupFile(statePath)]);
+  if (savedKey !== null && !savedKey.trim()) throw new Error("Existing pairing key is empty.");
+  if (savedState !== null) {
+    if (savedKey === null) throw new Error("Pairing key missing from an existing installation.");
+    const parsed = JSON.parse(savedState);
+    if (!Array.isArray(parsed?.watches) || !parsed.watches.every((w: unknown) => w !== null && typeof w === "object" && !Array.isArray(w))) {
+      throw new Error("Existing watch state is invalid.");
+    }
+    persisted = parsed;
+  }
+  if (savedKey === null) {
     pairingKey = randomBytes(32).toString("base64url");
     await writeFile(keyPath, pairingKey + "\n", { encoding: "utf8", mode: 0o600, flag: "wx" });
+  } else {
+    pairingKey = savedKey.trim();
   }
-  if (!pairingKey) throw new Error("Existing pairing key is empty; startup stopped without replacing it.");
-  try {
-    const parsed = JSON.parse(await readFile(statePath, "utf8")) as Partial<PersistedState>;
-    if (!parsed || !Array.isArray(parsed.watches)) throw new Error("Invalid saved state.");
-    persisted = { watches: parsed.watches };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("Existing worker state is unreadable; startup stopped without replacing it.");
-    await saveState();
-  }
+  if (savedState === null) await writeFile(statePath, JSON.stringify(persisted, null, 2), { encoding: "utf8", mode: 0o600, flag: "wx" });
 }
 
 async function saveState(): Promise<void> {
@@ -273,7 +321,7 @@ let initialized = false;
 const server = createServer(async (request, response) => {
   addWorkerSecurityHeaders(response);
   if (!initialized) {
-    json(response, 503, { error: "Worker initialization is not complete." });
+    json(response, 503, { error: "Worker startup is incomplete." });
     return;
   }
   const origin = typeof request.headers.origin === "string" ? request.headers.origin : undefined;
@@ -320,6 +368,32 @@ const server = createServer(async (request, response) => {
 
   const parts = pathParts(request.url);
   try {
+    if (parts[0] === "vehicle-project") {
+      if (parts[1] === "sync-runs") {
+        if (parts.length === 2 && request.method === "POST") { json(response,200,await vehicleSync.apply(await readJson(request,3_250_000)),origin);return; }
+        if (parts.length === 3 && request.method === "GET") {
+          const receipt = await vehicleSync.receipt(decodeURIComponent(parts[2]));
+          json(response,receipt ? 200 : 404,receipt ?? {error:"Listing sync receipt unavailable"},origin);return;
+        }
+      }
+      if (parts.length === 2 && parts[1] === "comparison" && request.method === "POST") { json(response,200,await vehicleStore.compare(await readJson(request,2_000)),origin);return; }
+      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await vehicleStore.setFollowing(await readJson(request,2_000)),origin);return; }
+      if (parts.length === 1 && request.method === "GET") { json(response,200,await vehicleSync.snapshot(),origin);return; }
+      if (parts.length === 2 && parts[1] === "observations" && request.method === "POST") { json(response,200,await vehicleSync.ingest(await readJson(request,32_000)),origin);return; }
+    }
+    if (parts[0] === "property-project") {
+      if (parts[1] === "sync-runs") {
+        if (parts.length === 2 && request.method === "POST") { json(response,200,await propertySync.apply(await readJson(request,3_250_000)),origin);return; }
+        if (parts.length === 3 && request.method === "GET") {
+          const receipt = await propertySync.receipt(decodeURIComponent(parts[2]));
+          json(response,receipt ? 200 : 404,receipt ?? {error:"Listing sync receipt unavailable"},origin);return;
+        }
+      }
+      if (parts.length === 2 && parts[1] === "comparison" && request.method === "POST") { json(response,200,await propertyStore.compare(await readJson(request,2_000)),origin);return; }
+      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await propertyStore.setFollowing(await readJson(request,2_000)),origin);return; }
+      if (parts.length === 1 && request.method === "GET") { json(response,200,await propertySync.snapshot(),origin);return; }
+      if (parts.length === 2 && parts[1] === "observations" && request.method === "POST") { json(response,200,await propertySync.ingest(await readJson(request,32_000)),origin);return; }
+    }
     if (parts[0] === "mortgage") {
       if (parts.length === 1 && request.method === "GET") { json(response, 200, await mortgageStore.read(), origin); return; }
       if (parts.length === 2 && parts[1] === "run-daily" && request.method === "POST") {
@@ -345,8 +419,8 @@ const server = createServer(async (request, response) => {
       if (request.method === "POST") { json(response, 200, await opportunityActions.mutate(await readJson(request, 4_000)), origin); return; }
     }
     if (parts[0] === "notifications" && parts.length === 1) {
-      if (request.method === "GET") { json(response, 200, await notifications.read(), origin); return; }
-      if (request.method === "POST") { json(response, 200, await notifications.mutate(await readJson(request, 12_000)), origin); return; }
+      if (request.method === "GET") { json(response, 200, notificationClientSnapshot(await notifications.read(), new URL(request.url || "/", "http://familyhub.local").searchParams.get("actionAlerts") === "1"), origin); return; }
+      if (request.method === "POST") { json(response, 200, notificationClientSnapshot(await notifications.mutate(await readJson(request, 12_000)), new URL(request.url || "/", "http://familyhub.local").searchParams.get("actionAlerts") === "1"), origin); return; }
     }
     if (parts[0] === "groceries") {
       if (parts.length === 2 && parts[1] === "purchase-resolution") {
@@ -354,14 +428,14 @@ const server = createServer(async (request, response) => {
         if (request.method === "POST") { let result = await groceryPurchaseResolution.mutate(await readJson(request, 240_000)); try { result = await groceryPurchaseResolution.reconcile(); } catch { console.error("Purchase resolution enrichment unavailable; saved decision preserved."); } json(response, 200, result, origin); return; }
       }
       if (parts.length === 2 && parts[1] === "collection-status" && request.method === "GET") {
-        json(response, 200, await groceryCollection.status(), origin); return;
+        json(response, 200, await mailRuntime.groceryStatus(), origin); return;
       }
       if (parts.length === 2 && parts[1] === "collect" && request.method === "POST") {
         if (groceryCollection.isBusy() || (await invoiceSnapshot()).busy || claimOperationBusy
           || [getBlueCrossStatus(), getDesjardinsStatus()].some(status => status.state === "syncing")) {
           json(response, 409, { error: "A collection is already running. Read its status before retrying." }, origin); return;
         }
-        void groceryCollection.collect().catch(() => { /* Sanitized failure is retained in the collection status. */ });
+        void mailRuntime.collectGroceries().catch(() => { /* Sanitized failure is retained in the collection status. */ });
         json(response, 202, { status: "running" }, origin); return;
       }
       if (parts.length === 2 && parts[1] === "research" && request.method === "POST") { json(response, 200, await groceryResearch.run(await readJson(request)), origin); return; }
@@ -377,9 +451,32 @@ const server = createServer(async (request, response) => {
         if (parts[2] === "extract") { json(response, 200, await groceryStore.extract(parts[1], body), origin); return; }
         if (parts[2] === "duplicate") { json(response, 200, await groceryStore.linkDuplicate(parts[1], body), origin); return; }
       }
-      if (parts.length === 4 && parts[2] === "sources" && request.method === "GET") { const source = await groceryStore.source(parts[1], parts[3]); if (!source) { json(response, 404, { error: "Source introuvable." }, origin); return; } json(response, 200, source, origin); return; }
+      if (parts.length === 4 && parts[2] === "sources" && request.method === "GET") { const source = await groceryStore.source(parts[1], parts[3]); if (!source) { json(response, 404, { error: "Source not found." }, origin); return; } json(response, 200, source, origin); return; }
+    }
+    if (parts.length === 2 && parts[0] === "contributions" && parts[1] === "progress" && request.method === "GET") {
+      json(response, 200, await readContributionsView(stateDir, await financeLibrary.read()), origin); return;
+    }
+    if (parts.length === 2 && parts[0] === "finance" && parts[1] === "source-expenses") {
+      if (request.method === "GET") { json(response, 200, { capability: SOURCE_EXPENSES_CAPABILITY, state: await financeSourceExpenses.read() }, origin); return; }
+      if (request.method === "POST") { json(response, 200, await importFinanceSourceExpenses(financeSourceExpenses, await readJson(request, SOURCE_EXPENSES_LIMITS.bytes + 2_000)), origin); return; }
+    }
+    if (parts.length === 2 && parts[0] === "finance" && parts[1] === "account-history" && request.method === "GET") {
+      json(response, 200, await readFinanceAccountHistory(join(stateDir, "finances"), (await financeLibrary.read()).imports), origin); return;
+    }
+    if (parts.length === 2 && parts[0] === "finance" && parts[1] === "account-captures") {
+      if (request.method === "GET") { json(response, 200, { capability: ACCOUNT_CAPTURES_CAPABILITY, state: await financeAccountCaptures.read() }, origin); return; }
+      if (request.method === "POST") { json(response, 200, await importFinanceAccountCapture(financeAccountCaptures, await readJson(request, ACCOUNT_CAPTURES_LIMITS.bytes + 2_000)), origin); return; }
+    }
+    if (parts.length === 2 && parts[0] === "finance" && parts[1] === "source-inventory") {
+      if (request.method === "GET") { json(response, 200, { capability: SOURCE_INVENTORY_CAPABILITY, state: await financeSourceInventory.read() }, origin); return; }
+      if (request.method === "POST") { json(response, 200, await importFinanceSourceInventory(financeSourceInventory, await readJson(request, SOURCE_INVENTORY_LIMITS.bytes + 2_000)), origin); return; }
     }
     if (parts[0] === "finances") {
+      if (parts.length === 2 && parts[1] === "register-bindings" && request.method === "GET") {
+        try { json(response, 200, await readFinanceRegisterBindings(join(stateDir, "finances"), await financeLibrary.read()), origin); }
+        catch { json(response, 503, { error: "Reconciliation unavailable. Saved data is preserved." }, origin); }
+        return;
+      }
       if (parts.length === 2 && parts[1] === "changes" && request.method === "POST") { json(response, 200, await financeLibrary.change(await readJson(request)), origin); return; }
       if (parts.length === 1 && request.method === "GET") { json(response, 200, await financeLibrary.read(), origin); return; }
       if (parts.length === 2 && parts[1] === "import" && request.method === "POST") { json(response, 200, await financeLibrary.import(await readJson(request, 20_000_000)), origin); return; }
@@ -497,7 +594,7 @@ const server = createServer(async (request, response) => {
       if (parts[1] === "forget-service-choices") { json(response, 200, await forgetClaimServiceChoices(body.sessionId), origin); return; }
       if (parts[1] === "suggest-service") { json(response, 200, await suggestClaimServiceChoices(body.sessionId, body.revision), origin); return; }
       if (parts[1] === "fill") {
-        if (body.answersReviewed !== true) throw new Error("Review every proposed answer in the updated FamilyHub panel before choosing Valider et préremplir.");
+        if (body.answersReviewed !== true) throw new Error("Review every proposed answer in the updated FamilyHub panel before choosing Validate prepared step.");
         const previous = claimSessionExpense(body.sessionId);
         const fresh = claimPreparation(previous.expenseId, previous.insurer);
         if (fresh.blocked || JSON.stringify(fresh.fields) !== JSON.stringify(previous.fields) || JSON.stringify(fresh.conflicts) !== JSON.stringify(previous.conflicts)) throw new Error("The invoice or duplicate evidence changed. Prepare the claim again.");
@@ -601,16 +698,22 @@ const server = createServer(async (request, response) => {
         json(response, 200, { saved: true }, origin); return;
       }
       if (request.method === "POST" && parts.length === 2 && parts[1] === "import-bluecross") {
-        const body = await readJson<{ email?: unknown; messageIds?: unknown; apply?: unknown }>(request);
-        json(response, 200, await importBlueCrossMessages(body.email, body.messageIds, body.apply ?? false), origin); return;
+        const body = await readJson<{ requestId?: unknown; email?: unknown; messageIds?: unknown; apply?: unknown }>(request);
+        if (typeof body.requestId !== "string") { json(response, 428, { preparationRequired: true, capability: "bluecross-import-jobs-v1", error: "Provide a unique requestId and explicit apply flag, then poll this request. No import was started." }, origin); return; }
+        const job = await blueCrossImportJobs.start(body.requestId, { email: body.email as string, messageIds: body.messageIds as string[], apply: body.apply as boolean });
+        json(response, job.status === "running" || job.status === "applying" ? 202 : 200, job, origin); return;
+      }
+      if (parts[1] === "import-bluecross" && parts[2] === "jobs") {
+        if (request.method === "GET" && parts.length === 4) { json(response, 200, await blueCrossImportJobs.status(parts[3]), origin); return; }
+        if (request.method === "POST" && parts.length === 5 && parts[4] === "cancel") { json(response, 200, await blueCrossImportJobs.cancel(parts[3]), origin); return; }
       }
       if (request.method === "GET" && parts.length === 1) {
         json(response, 200, await invoiceSnapshot(), origin); return;
       }
       if (request.method === "POST" && parts.length === 2 && parts[1] === "collect") {
         const snapshot = await invoiceSnapshot();
-        if (snapshot.setupRequired) { json(response, 409, { error: "Connect Gmail on the PC before collecting." }, origin); return; }
-        if (snapshot.busy || groceryCollection.isBusy()) { json(response, 409, { error: "Collection already running." }, origin); return; }
+        if (snapshot.setupRequired) { json(response, 409, { error: "Configure a valid mailbox source on the PC before collecting." }, origin); return; }
+        if (snapshot.busy || groceryCollection.isBusy() || claimOperationBusy || [getBlueCrossStatus(), getDesjardinsStatus()].some(status => status.state === "syncing")) { json(response, 409, { error: "Collection already running." }, origin); return; }
         void collectInvoices().catch(() => { /* Error is available through the authenticated status endpoint. */ });
         json(response, 202, { status: "running" }, origin); return;
       }
@@ -626,8 +729,21 @@ const server = createServer(async (request, response) => {
         const body = await readJson<{ decisionId?: string }>(request);
         json(response, 200, await undoInvoiceDecision(String(body.decisionId || "")), origin); return;
       }
+      if (parts[2] === "attachments" && parts.length >= 5) {
+        const id = parts[1], attachmentId = decodeURIComponent(parts[3]);
+        if (request.method === "POST" && parts.length === 5 && parts[4] === "prepare") {
+          const body = await readJson<{ requestId?: unknown }>(request);
+          if (typeof body.requestId !== "string") throw new Error("An original preparation request ID is required.");
+          const result = await originalPreparations.prepare(body.requestId, id, attachmentId); json(response, result.status === "pending" ? 202 : 200, result, origin); return;
+        }
+        if (parts[4] === "preparations" && parts.length === 6 && request.method === "GET") { json(response, 200, await originalPreparations.status(parts[5], id, attachmentId), origin); return; }
+        if (parts[4] === "preparations" && parts.length === 7 && parts[6] === "cancel" && request.method === "POST") { json(response, 200, originalPreparations.cancel(parts[5], id, attachmentId), origin); return; }
+      }
       if (request.method === "GET" && parts.length === 4 && parts[2] === "attachments") {
-        const file = await invoiceAttachment(parts[1], decodeURIComponent(parts[3]));
+        const requestId = new URL(request.url || "/", "http://familyhub.local").searchParams.get("preparationRequestId");
+        let file;
+        try { file = requestId ? await originalPreparations.read(requestId, parts[1], decodeURIComponent(parts[3])) : await invoiceAttachment(parts[1], decodeURIComponent(parts[3]), { cacheOnly: true }); }
+        catch (error) { if (error instanceof OriginalPreparationRequiredError) { json(response, 409, { preparationRequired: true, error: error.message }, origin); return; } throw error; }
         if (origin) response.setHeader("Access-Control-Allow-Origin", origin);
         response.setHeader("Vary", "Origin"); response.setHeader("Cache-Control", "no-store");
         response.setHeader("Content-Type", "application/octet-stream");
@@ -637,7 +753,7 @@ const server = createServer(async (request, response) => {
       }
     }
     if (request.method === "GET" && parts.length === 1 && parts[0] === "health") {
-      json(response, 200, { status: "ok", codex: "sdk-ready", version, capabilities: ["grocery-purchase-four-retailers-v1", "grocery-purchase-estimates-v1", "grocery-purchase-resolution-v1", "household-events-v1", "opportunity-actions-v1", "notification-lifecycle-v1", "insurance-reference-v1", "mortgage-evidence-v1", "mortgage-contacts-v1", "mortgage-assistant-v1", "grocery-collection-v1", "grocery-source-type-v1", "grocery-fulfillment-v1", "grocery-comparison-evidence-v1", "grocery-source-estimates-v1", "grocery-receipts-v1", "grocery-planning-v1", "grocery-weekly-v1", groceryExpandedListCapability] }, origin);
+      json(response, 200, { status: "ok", codex: "sdk-ready", version, capabilities: ["worker-startup-preservation-v1", FINANCE_REGISTER_CAPABILITY, ACCOUNT_HISTORY_CAPABILITY, ACCOUNT_CAPTURES_CAPABILITY, SOURCE_EXPENSES_CAPABILITY, SOURCE_INVENTORY_CAPABILITY, "finance-balance-observations-v1", "contribution-progress-v1", "bluecross-import-jobs-v1", "attachment-preparation-v1", "grocery-purchase-four-retailers-v1", "grocery-purchase-estimates-v1", "grocery-purchase-resolution-v1", "household-events-v1", "opportunity-actions-v1", "notification-lifecycle-v1", "actionable-push-v1", "insurance-reference-v1", "vehicle-project-v1", "property-project-v1", "project-sync-receipts-v1", "mortgage-evidence-v1", "mortgage-contacts-v1", "mortgage-assistant-v1", "grocery-collection-v1", "grocery-source-type-v1", "grocery-fulfillment-v1", "grocery-comparison-evidence-v1", "grocery-source-estimates-v1", "grocery-receipts-v1", "grocery-planning-v1", "grocery-weekly-v1", groceryExpandedListCapability] }, origin);
       return;
     }
 
@@ -705,16 +821,15 @@ const server = createServer(async (request, response) => {
     json(response, 404, { error: "Endpoint not found." }, origin);
   } catch (error) {
     const grocery = parts[0] === "groceries";
-    json(response, error instanceof MortgageConflict || error instanceof SavingsConflict || error instanceof FinanceConflict || error instanceof NotificationConflict || error instanceof OpportunityActionsConflict || error instanceof GroceryConflict ? 409 : 400, { error: grocery && !(error instanceof GroceryError) ? "Action Courses indisponible. Les données restent conservées ; actualisez avant de réessayer." : error instanceof Error ? error.message : "Request failed." }, origin);
+    const sourceInventory = parts[0] === "finance" && parts[1] === "source-inventory";
+    json(response, error instanceof ProjectRunConflict || error instanceof VehicleConflict || error instanceof PropertyConflict || error instanceof MortgageConflict || error instanceof SavingsConflict || error instanceof FinanceConflict || error instanceof SourceExpensesConflict || error instanceof SourceInventoryConflict || error instanceof AccountCapturesConflict || error instanceof NotificationConflict || error instanceof OpportunityActionsConflict || error instanceof GroceryConflict ? 409 : 400, { error: parts[0] === "finance" && ["account-captures", "account-history"].includes(parts[1]) && !(error instanceof AccountCapturesError) ? "Account snapshots unavailable. Saved data is preserved." : parts[0] === "finance" && parts[1] === "source-expenses" && !(error instanceof SourceExpensesError) ? "Source expenses unavailable. Saved data is preserved." : sourceInventory && !(error instanceof SourceInventoryError) ? "Source inventory unavailable. Saved data is preserved." : grocery && !(error instanceof GroceryError) ? "Grocery action unavailable. Saved data is preserved. Refresh before trying again." : error instanceof Error ? error.message : "Request failed." }, origin);
   }
 });
 
-// Acquire the socket before any private-state initialization. A competing start
-// must fail without generating a key or rewriting a ledger. Readiness stays shut
-// until initialization succeeds; failures close the socket and retain old files.
+// A competing process must lose the socket before it can initialize any store.
 await new Promise<void>((resolve, reject) => {
   server.once("error", reject);
-  server.listen(port, host, resolve);
+  server.listen(port, host, () => { server.off("error", reject); resolve(); });
 });
 try {
   await ensureState();
@@ -725,17 +840,12 @@ try {
   await initializeDesjardinsStatus();
 } catch {
   server.close();
-  throw new Error("Worker startup stopped; inspect private-state integrity locally before retrying.");
+  throw new Error("Worker startup stopped. Check the existing files locally before retrying.");
 }
 initialized = true;
-console.log("");
-console.log("FamilyHub local worker");
-console.log("----------------------");
-console.log("Listening: http://" + host + ":" + port);
+console.log("FamilyHub local worker ready on http://" + host + ":" + port);
 console.log("Pairing key stored locally at " + keyPath);
 console.log("Allowed origins: " + [...allowedOrigins].join(", "));
-console.log("");
-console.log("Keep this terminal private. The key is stored at " + keyPath);
 setInterval(() => void runDueWatches(), 15 * 60_000);
 void runDueWatches();
 setInterval(() => void scanNotifications(), 15 * 60_000);

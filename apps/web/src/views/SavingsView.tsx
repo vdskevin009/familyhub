@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Plus, Pencil, Search, RefreshCw, TrendingDown, ChevronRight, Upload } from "lucide-react";
+import { Plus, Pencil, Search, RefreshCw, TrendingDown, ChevronRight, ChevronLeft, MoreHorizontal, Upload } from "lucide-react";
 import { PageHeader, Sheet, Notice } from "../ui/primitives";
 import { currency, recurringCandidates } from "../domain";
 import type { HubState } from "../state";
 import type { AppView } from "../types";
-import { categories, newContract, effectiveContracts, publicBaseline,
+import { newContract, effectiveContracts, publicBaseline,
   comparisonFingerprint, baselineKey, shortlistTotal, type SavingsContract, type SavingsCategory } from "../savings";
 import { startSavingsResearch, fetchSavingsResearch, fetchFinances } from "../worker";
 import SavingsContractForm from "./SavingsContractForm";
 import RecurringServices from "./RecurringServices";
 import type { FinanceState } from "../../../worker/src/finance-model";
-import { defaultPeriod, rangeLabel } from "../finance-periods";
+import { calendarPeriod, shiftPeriod, rangeLabel } from "../finance-periods";
 import { reconcilePayments } from "../savings-payments";
 import PeriodNavigator from "./PeriodNavigator";
 import SavingsPayments, { PaymentObservations } from "./SavingsPayments";
@@ -18,9 +18,13 @@ import SavingsContractDetails from "./SavingsContractDetails";
 import SavingsOfferCard from "./SavingsOfferCard";
 import { useSavingsSharing } from "../savings-sharing";
 import { importSavingsContractBundle } from "../savings-contract-import";
+import { useFinanceDialogHistory } from "../use-finance-dialog-history";
 import { comparisonLead } from "../comparison-leads";
+import { recurringCategories as categories } from "../recurring-presentation";
 import SourceText from "../ui/SourceText";
 import "../compact-finances.css";
+import "../recurrents.css";
+import "../savings-visual.css";
 
 export default function SavingsView({ hub, onNavigate }: { hub: HubState; onNavigate: (view: AppView) => void }) {
   const contracts = effectiveContracts(hub.savings), reviews = hub.savings.Reviews ?? [];
@@ -32,7 +36,15 @@ export default function SavingsView({ hub, onNavigate }: { hub: HubState; onNavi
   const [editing, setEditing] = useState<SavingsContract | null>(null);
   const [editingRevision, setEditingRevision] = useState<string | null>(null);
   const sharing = useSavingsSharing(hub);
-  function openEditor(contract: SavingsContract) { setEditingRevision(sharing.revisionFor(contract)); setEditing(contract); }
+  const editorTrigger = useRef<HTMLElement | null>(null);
+  function openEditor(contract: SavingsContract) { editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setEditingRevision(sharing.revisionFor(contract)); setEditing(contract); }
+  function closeEditor() {
+    setEditing(null);
+    requestAnimationFrame(() => {
+      if (editorTrigger.current?.isConnected && editorTrigger.current.getClientRects().length) editorTrigger.current.focus();
+      else document.querySelector<HTMLElement>(detailContract ? '[data-savings-edit]' : reviewOpen ? '.savings-candidate button' : '.recurring-add')?.focus();
+    });
+  }
   const [researching, setResearching] = useState<SavingsContract | null>(null);
   const [comparisonLink] = useState(() => {
     const query = new URLSearchParams(location.search), record = query.get("record"), job = query.get("job"), offer = query.get("offer");
@@ -66,15 +78,36 @@ export default function SavingsView({ hub, onNavigate }: { hub: HubState; onNavi
   const [starting, setStarting] = useState(false), startingRef = useRef(false);
   const [filter, setFilter] = useState<SavingsCategory | "all">("all");
   const [finance, setFinance] = useState<FinanceState | null>(null), [financeError, setFinanceError] = useState("");
-  const [period, setPeriod] = useState(() => defaultPeriod());
+  const [financeLoading, setFinanceLoading] = useState(Boolean(hub.worker.Endpoint && hub.worker.ApiKey));
+  const [period, setPeriod] = useState(() => { const now=new Date();return calendarPeriod(now.getFullYear(),now.getMonth()+1); });
+  const [optionsOpen,setOptionsOpen]=useState(false), [reviewOpen,setReviewOpen]=useState(false), [periodOpen,setPeriodOpen]=useState(false);
+  const optionsTrigger=useRef<HTMLButtonElement>(null), reviewTrigger=useRef<HTMLButtonElement>(null), periodTrigger=useRef<HTMLButtonElement>(null);
+  const closeOptions=()=>{setOptionsOpen(false);requestAnimationFrame(()=>optionsTrigger.current?.focus());};
+  const closeReviews=()=>{setReviewOpen(false);requestAnimationFrame(()=>reviewTrigger.current?.focus());};
+  const closePeriod=()=>{setPeriodOpen(false);requestAnimationFrame(()=>periodTrigger.current?.focus());};
+  // One history entry for the nested flow. Back dismisses the top panel, restoring
+  // the entry while its parent remains open; switching child panels cannot race popstate.
+  useFinanceDialogHistory(Boolean(optionsOpen || reviewOpen || periodOpen || detailContract || editing || researching || openResult),()=>{
+    if(openResult){closeComparison();return !detailContract;}
+    if(editing){closeEditor();return !(detailContract || reviewOpen);}
+    if(researching){if(startingRef.current)return false;closeResearch();return !detailContract;}
+    if(detailContract){closeDetails();return true;}
+    if(reviewOpen){closeReviews();return true;}
+    if(periodOpen){closePeriod();return true;}
+    closeOptions();return true;
+  });
+  function closeResearch() {
+    if (startingRef.current) return;
+    setResearching(null);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(detailContract ? '[data-savings-research]' : '.saved-comparisons > summary')?.focus());
+  }
   useEffect(() => {
     let cancelled = false;
-    setFinance(null); setFinanceError("");
+    setFinance(null); setFinanceError(""); setFinanceLoading(Boolean(hub.worker.Endpoint && hub.worker.ApiKey));
     if (hub.worker.Endpoint && hub.worker.ApiKey) void fetchFinances(hub.worker).then(saved => {
       if (cancelled) return;
       setFinance(saved?.schema === 1 ? saved : null);
-      if (saved?.data) setPeriod(defaultPeriod(saved.data.scope));
-    }).catch(() => { if (!cancelled) setFinanceError("Historique bancaire indisponible. Les références contractuelles restent visibles; aucun montant payé n’est présumé."); });
+    }).catch(() => { if (!cancelled) setFinanceError("Bank history unavailable. Contract reference amounts remain visible; no payment is assumed."); }).finally(() => { if (!cancelled) setFinanceLoading(false); });
     return () => { cancelled = true; };
   }, [hub.worker.Endpoint, hub.worker.ApiKey]);
   const payments = reconcilePayments(contracts, finance, period.from, period.to);
@@ -102,7 +135,6 @@ export default function SavingsView({ hub, onNavigate }: { hub: HubState; onNavi
     const review = reviews.filter(r => r.job.contractId === contract.id && r.job.report).at(-1);
     return review ? [{ contract, review }] : [];
   });
-  const leads = Object.fromEntries(visibleContracts.map(c => [c.id, comparisonLead(c, latest(c.id))]));
   const entries = visibleContracts.flatMap(contract => {
     const review = reviews.filter(review => review.job.contractId === contract.id && Object.values(review.decisions).includes("shortlist")).at(-1);
     if (!review?.job.report || review.localKey !== baselineKey(contract)) return [];
@@ -110,6 +142,7 @@ export default function SavingsView({ hub, onNavigate }: { hub: HubState; onNavi
   });
   const total = shortlistTotal(entries);
   const recurring = recurringCandidates(hub.spending).filter(item => !contracts.some(contract => contract.name.toLowerCase() === item.merchant.toLowerCase())).slice(0, 5);
+  const reviewCount = payments.reviews.filter(r=>r.contractIds.some(id=>visibleContracts.some(c=>c.id===id))).length + recurring.length;
   const [importing, setImporting] = useState(false);
   async function importContractFile(file: File) {
     setError(""); setMessage("");
@@ -118,13 +151,13 @@ export default function SavingsView({ hub, onNavigate }: { hub: HubState; onNavi
     try {
       const contract = await importSavingsContractBundle(file, contracts);
       hub.setSavings(previous => ({ ...previous, Contracts: [...(previous.Contracts ?? []), contract] }));
-      setMessage("Contract and " + contract.documents.length + " document(s) imported on this device. Review the historical details, then choose Share device contracts with paired devices to sync to your PC.");
+      setMessage("Contract and " + contract.documents.length + " document(s) imported on this device. Review the history, then select Share contracts with paired devices to sync to your PC.");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not import contract; existing data was preserved."); }
     finally { setImporting(false); }
   }
   function save(contract: SavingsContract) {
     hub.setSavings(previous => ({ ...previous, Contracts: [...(previous.Contracts ?? []).filter(item => item.id !== contract.id), contract] }));
-    setEditing(null); setMessage("Contract saved on this device."); setError("");
+    closeEditor(); setMessage("Contract saved on this device."); setError("");
     if (editingRevision) { setMessage("Edit saved on this device; updating your paired PC…"); void sharing.update(contract, editingRevision).then(saved => setMessage(saved ? "Contract saved on this device and your paired PC." : "Edit saved on this device. The shared version was not updated; see the connection or conflict message.")); }
   }
   async function startResearch() {
@@ -142,59 +175,70 @@ export default function SavingsView({ hub, onNavigate }: { hub: HubState; onNavi
   const focusedReview = focusedContract ? resultJob ? reviews.find(review => review.job.id === resultJob && review.job.contractId === focusedContract.id) : latest(focusedContract.id) : undefined;
   const stale = focusedContract && focusedReview && focusedReview.localKey !== baselineKey(focusedContract);
   return <section className="view-stack savings-view">
-    <PageHeader title="Dépenses récurrentes" subtitle="Vos paiements, services et contrats"><button className="button" aria-label="Add contract" title="Add contract" disabled={sharing.busy || importing} onClick={() => { setError(""); setDetailId(null); openEditor(newContract("telecom", crypto.randomUUID())); }}><Plus size={17} aria-hidden="true" /><span className="savings-add-label">Add contract</span></button></PageHeader>
-    <div className="savings-import-actions"><label className="button secondary file-button" title="Import an additive contract bundle without replacing existing data"><Upload size={17} aria-hidden="true" />{importing ? "Importing…" : "Import contract file"}<input type="file" accept=".json,application/json" disabled={importing || sharing.busy} onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void importContractFile(file); }} /></label></div>
+    <PageHeader title="Recurring expenses"><button type="button" className="icon-button" ref={optionsTrigger} aria-label="Recurring expense options" aria-haspopup="dialog" aria-expanded={optionsOpen} onClick={()=>setOptionsOpen(true)}><MoreHorizontal size={22}/></button></PageHeader>
     {error && <Notice error onDismiss={() => setError("")}>{error}</Notice>}
     {message && <Notice onDismiss={() => setMessage("")}>{message}</Notice>}
     {sharing.error && <Notice error>{sharing.error}</Notice>}
-    {detailId && !detailContract && !sharing.busy && <Notice onDismiss={closeDetails}>Le contrat lié n'est pas présent dans les données chargées. Actualisez les contrats partagés ou consultez la connexion à votre PC.</Notice>}
+    {detailId && !detailContract && !sharing.busy && <Notice onDismiss={closeDetails}>The linked contract is not in the loaded data. Refresh shared contracts or check the PC connection.</Notice>}
     {sharing.researchError && <Notice error>{sharing.researchError}</Notice>}
-    <details className="surface savings-period"><summary>Période des paiements : {rangeLabel(period)}</summary>
-      <PeriodNavigator range={period} onChange={setPeriod} scope={finance?.data?.scope} label="Période des paiements" />
-    </details>
-    <div className="savings-toolbar"><label>Category<select value={filter} onChange={event => setFilter(event.target.value as typeof filter)}><option value="all">All contracts</option>{Object.entries(categories).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label><button className="button secondary" onClick={() => onNavigate("finances")}>Finances<ChevronRight size={16} /></button></div>
+    <div className="recurring-month-navigation" aria-label="Payment month navigation">
+      <button type="button" className="icon-button" aria-label="Previous month" onClick={()=>setPeriod(shiftPeriod(calendarPeriod(Number(period.from.slice(0,4)),Number(period.from.slice(5,7))),-1))}><ChevronLeft size={18}/></button>
+      <button type="button" ref={periodTrigger} className="recurring-period-trigger" aria-label="Choose payment period" aria-haspopup="dialog" onClick={()=>setPeriodOpen(true)}>{rangeLabel(period)}</button>
+      <button type="button" className="icon-button" aria-label="Next month" onClick={()=>setPeriod(shiftPeriod(calendarPeriod(Number(period.to.slice(0,4)),Number(period.to.slice(5,7))),1))}><ChevronRight size={18}/></button>
+    </div>
+    <Sheet open={periodOpen} onClose={closePeriod} title="Payment period"><PeriodNavigator range={period} onChange={setPeriod} scope={finance?.data?.scope} label="Payment period"/><button type="button" className="button" onClick={closePeriod}>View payments</button></Sheet>
     {financeError && <Notice error>{financeError}</Notice>}
-    {!finance?.data && <p className="muted">Ouvrez Finances pour importer l’historique bancaire. Seules les références explicitement TTC peuvent être affichées; les autres montants restent à compléter.</p>}
-    {period.from > period.to && <Notice error>La date de début doit précéder la date de fin.</Notice>}
-    <PaymentObservations result={payments} contracts={visibleContracts} onCategorize={() => onNavigate("finances")} />
-    {reviews.some(r => visibleContracts.some(c => c.id === r.job.contractId) && Object.values(r.decisions).includes("shortlist")) && <div className="savings-summary savings-reviewed-summary"><div><small>Reviewed shortlist</small><strong>{currency.format(total.firstYear)}<span>/first year</span></strong><small>Estimated, not realized · {total.count} compatible {total.count === 1 ? "option" : "options"}</small>{total.excluded > 0 && <small>{total.excluded} shortlisted options excluded because costs, requirements or dependencies need review.</small>}</div></div>}
+    {!financeLoading && !finance?.data && !financeError && <button type="button" className="recurring-source-link" onClick={()=>onNavigate("finances")}><span>Bank history needed<small>Contract references remain visible.</small></span><ChevronRight size={18}/></button>}
+    {period.from > period.to && <Notice error>The start date must be before the end date.</Notice>}
+    <SavingsPayments result={payments} contracts={visibleContracts} range={period} onMonth={setPeriod} loading={financeLoading} />
+    {reviewCount>0 && <button type="button" className="recurring-review-banner" ref={reviewTrigger} aria-haspopup="dialog" onClick={()=>setReviewOpen(true)}><strong>{reviewCount} item{reviewCount === 1 ? "" : "s"} to review</strong><ChevronRight size={18}/></button>}
+    <div className="savings-toolbar recurring-contract-toolbar"><h2>Contracts <span className="recurring-contract-count">{visibleContracts.length}</span></h2><label><span className="sr-only">Filter contracts</span><select aria-label="Filter contracts" value={filter} onChange={event=>setFilter(event.target.value as typeof filter)}><option value="all">All contracts</option>{Object.entries(categories).map(([key,label])=><option value={key} key={key}>{label}</option>)}</select></label></div>
+    <RecurringServices contracts={visibleContracts} summaries={payments.summaries} onOpen={openDetails} />
     {savedComparisons.length > 0 && <details className="saved-comparisons" onKeyDown={e => { if (e.key === "Escape") { e.currentTarget.open = false; e.currentTarget.querySelector("summary")?.focus(); } }}>
-      <summary>Comparaisons enregistrées <span className="count-badge">{savedComparisons.length}</span></summary>
-      <div className="saved-comparison-list">{savedComparisons.map(({ contract, review }) => <button type="button" key={contract.id} onClick={() => openComparison(contract, review.job.id)}>
-        <span><strong>{contract.name}</strong><small>{review.job.report!.offers.length} offre(s) · {new Date(review.job.completedAt ?? review.job.createdAt).toLocaleDateString("fr-CA")}</small></span><ChevronRight size={18} aria-hidden="true" />
+      <summary>Available comparisons <span className="count-badge">{savedComparisons.length}</span><small>For review, not realized savings</small></summary>
+    {reviews.some(r => visibleContracts.some(c => c.id === r.job.contractId) && Object.values(r.decisions).includes("shortlist")) && <div className="savings-summary savings-reviewed-summary"><div><small>Reviewed shortlist</small><strong>{currency.format(total.firstYear)}<span>/first year</span></strong><small>Estimate, not realized · {total.count} compatible {total.count === 1 ? "option" : "options"}</small>{total.excluded > 0 && <small>{total.excluded} shortlisted options excluded because costs, requirements or dependencies need review.</small>}</div></div>}
+
+      <div className="saved-comparison-list">{savedComparisons.map(({ contract, review }) => <button type="button" key={contract.id} className="comparison-lead" aria-label={"Comparison for " + contract.name} onClick={() => openComparison(contract, review.job.id, comparisonLead(contract,review)?.offerIndex ?? null)}>
+        <span><strong>{contract.name}</strong><small>{review.job.report!.offers.length} offers · {new Date(review.job.completedAt ?? review.job.createdAt).toLocaleDateString("en-CA")}</small></span><ChevronRight size={18} aria-hidden="true" />
       </button>)}</div>
     </details>}
-    {contracts.length > 0 && <><SavingsPayments result={payments} contracts={visibleContracts} range={period} onMonth={setPeriod} /><RecurringServices contracts={visibleContracts} summaries={payments.summaries} onOpen={openDetails} leads={leads} onComparison={(c, lead) => openComparison(c, lead.jobId, lead.offerIndex)} /></>}
-    {!contracts.length && <div className="surface savings-empty"><TrendingDown size={30} /><h2>Start with one recurring cost</h2><p>Phone, insurance, subscriptions, card fees or mortgage. Add what you know; the checklist shows what is still missing.</p><div className="savings-category-picks">{Object.entries(categories).map(([key, label]) => <button className="button secondary" key={key} onClick={() => openEditor(newContract(key as SavingsCategory, crypto.randomUUID()))}>{label}</button>)}</div></div>}
-    {contracts.length > 0 && !contracts.some(contract => filter === "all" || filter === contract.category) && <p className="muted">No contracts in this category. Add one or choose All contracts.</p>}
-    {recurring.length > 0 && <section className="surface"><h2>From your imported spending</h2><p className="muted">Repeating merchants are candidates. Confirm the billing cycle and amount.</p>{recurring.map(item => <div className="savings-candidate" key={item.merchant}><span><strong>{item.merchant}</strong><small>{item.count} charges · average {currency.format(item.average)}</small></span><button className="button secondary" onClick={() => openEditor({ ...newContract("other", crypto.randomUUID()), name: item.merchant, price: Number(item.average.toFixed(2)) })}>Review candidate</button></div>)}</section>}
-    <details className="surface savings-settings"><summary>Partage et recherche quotidienne</summary><div className="view-stack">
-    <div className="surface view-stack"><p className="muted">{sharing.paired ? sharing.status || "Loading shared contracts from your PC…" : "Connectez votre PC dans Plus → Réglages et outils to see shared contracts on your phone."}</p>{sharing.paired && <div className="row-actions"><button className="button secondary" disabled={sharing.busy} onClick={() => void sharing.refresh()}><RefreshCw size={15} />{sharing.busy ? "Updating contracts…" : "Refresh shared contracts"}</button><button className="button secondary" disabled={sharing.busy || !(hub.savings.Contracts ?? []).length} onClick={() => void sharing.share()}>Share device contracts with paired devices</button></div>}<p className="muted">Sharing copies contract details, notes and attached documents to your own paired PC. Other paired devices can then load them. Different saved versions are preserved.</p></div>
-    {sharing.paired && <div className="surface view-stack"><h2>Daily public research</h2><p>{sharing.research?.schedule?.enabled ? `Every day at ${sharing.research.schedule.at} (${sharing.research.schedule.timeZone}). Your PC must be running with your Windows user signed in.` : "No daily schedule has been confirmed by your paired PC."}</p>{sharing.research?.daily && <p className="muted">Last attempt {sharing.research.daily.attemptedAt ? new Date(sharing.research.daily.attemptedAt).toLocaleString() : "unknown"} · {sharing.research.daily.outcome?.replaceAll("-", " ")} · {sharing.research.daily.results?.filter(result => result.outcome === "complete").length ?? 0} completed comparisons.</p>}<p className="muted">New comparisons load when you open Savings or refresh shared contracts. Public estimates still need your review. Previous decisions are retained in result history.</p></div>}
+    {!contracts.length && <div className="surface savings-empty"><TrendingDown size={30} /><h2>Add your first contract</h2><p>Add your known phone, insurance, subscription, card fee or mortgage details. Missing information stays unconfirmed.</p><div className="savings-category-picks">{Object.entries(categories).map(([key, label]) => <button className="button secondary" key={key} onClick={() => openEditor(newContract(key as SavingsCategory, crypto.randomUUID()))}>{label}</button>)}</div></div>}
+    {contracts.length > 0 && !contracts.some(contract => filter === "all" || filter === contract.category) && <p className="muted">No contracts in this category. Select All contracts or add one.</p>}
+    <button type="button" className="button secondary recurring-add" disabled={sharing.busy || importing} onClick={()=>{setError("");setDetailId(null);openEditor(newContract("telecom",crypto.randomUUID()));}}><Plus size={18}/>Add contract</button>
+    <Sheet open={reviewOpen && !editing} onClose={closeReviews} title="Items to review">
+      <PaymentObservations result={payments} contracts={contracts} visibleContracts={visibleContracts} onCategorize={()=>onNavigate("finances")} onOpenContract={contract=>{setReviewOpen(false);openDetails(contract);detailTrigger.current=reviewTrigger.current;}}/>
+    {recurring.length > 0 && <section className="surface"><h2>From imported spending</h2><p className="muted">These merchants are candidates. Confirm the billing cycle and amount.</p>{recurring.map(item => <div className="savings-candidate" key={item.merchant}><span><strong>{item.merchant}</strong><small>{item.count} charges · average {currency.format(item.average)}</small></span><button className="button secondary" onClick={() => openEditor({ ...newContract("other", crypto.randomUUID()), name: item.merchant, price: Number(item.average.toFixed(2)) })}>Review candidate</button></div>)}</section>}
+    </Sheet>
+    <Sheet open={optionsOpen} onClose={closeOptions} title="Recurring expense options"><div className="view-stack savings-settings">
+    <div className="savings-import-actions"><label className="button secondary file-button" title="Import an additive contract bundle without replacing existing data"><Upload size={17} aria-hidden="true" />{importing ? "Importing…" : "Import contract"}<input type="file" accept=".json,application/json" disabled={importing || sharing.busy} onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void importContractFile(file); }} /></label></div>
+    <button type="button" className="button secondary" onClick={()=>onNavigate("finances")}>Open Finances<ChevronRight size={16}/></button>
+    <h2>Sharing and daily research</h2>
+    <div className="surface view-stack"><p className="muted">{sharing.paired ? sharing.status || "Loading shared contracts from your PC…" : "Connect your PC in More → Settings and tools to see shared contracts on your phone."}</p>{sharing.paired && <div className="row-actions"><button className="button secondary" disabled={sharing.busy} onClick={() => void sharing.refresh()}><RefreshCw size={15} />{sharing.busy ? "Updating contracts…" : "Refresh shared contracts"}</button><button className="button secondary" disabled={sharing.busy || !(hub.savings.Contracts ?? []).length} onClick={() => void sharing.share()}>Share contracts with paired devices</button></div>}<p className="muted">Sharing copies contract details, notes and attached documents to your own paired PC. Other paired devices can then load them. Different saved versions are preserved.</p></div>
+    {sharing.paired && <div className="surface view-stack"><h2>Daily public research</h2><p>{sharing.research?.schedule?.enabled ? `Every day at ${sharing.research.schedule.at} (${sharing.research.schedule.timeZone}). Your PC must be running with your Windows user signed in.` : "No daily schedule has been confirmed by your paired PC."}</p>{sharing.research?.daily && <p className="muted">Last attempt {sharing.research.daily.attemptedAt ? new Date(sharing.research.daily.attemptedAt).toLocaleString("en-CA") : "unknown"} · {sharing.research.daily.outcome?.replaceAll("-", " ")} · {sharing.research.daily.results?.filter(result => result.outcome === "complete").length ?? 0} completed comparisons.</p>}<p className="muted">New comparisons load when you open Savings or refresh shared contracts. Public estimates still need your review. Previous decisions are retained in result history.</p></div>}
     <p className="savings-privacy muted">Contracts are saved on this device and your paired PC after sharing. Public research runs on request or through your explicitly enabled daily PC schedule. Names, notes and documents stay out of research. No provider contact or contract change occurs.</p>
-    </div></details>
-    <Sheet open={Boolean(detailContract) && !editing && !researching && !openResult} onClose={closeDetails} title={detailContract ? "Contrat · " + detailContract.name : "Contrat"} wide>
-      {detailContract && <><SavingsContractDetails contract={detailContract} paid={payments.summaries.find(s => s.contractId === detailContract.id)!} review={latest(detailContract.id)} onEdit={() => { setError(""); openEditor(detailContract); }} onResearch={() => { setError(""); setResearching(detailContract); }} onResults={() => openComparison(detailContract)} /><button className="button secondary" onClick={closeDetails}>Retour aux services</button></>}
+    </div></Sheet>
+    <Sheet open={Boolean(detailContract) && !editing && !researching && !openResult} onClose={closeDetails} title={detailContract ? "Contract · " + detailContract.name : "Contract"} wide>
+      {detailContract && <><SavingsContractDetails contract={detailContract} paid={payments.summaries.find(s => s.contractId === detailContract.id)!} review={latest(detailContract.id)} onEdit={() => { setError(""); openEditor(detailContract); }} onResearch={() => { setError(""); setResearching(detailContract); }} onResults={() => openComparison(detailContract)} /><button className="button secondary" onClick={closeDetails}>Back to services</button></>}
     </Sheet>
-    <Sheet open={Boolean(editing)} onClose={() => setEditing(null)} title={editing?.name ? "Edit contract" : "Add contract"} description="Save what you know. Missing details remain unknown." wide>
-      {editing && <SavingsContractForm key={editing.id} initial={editing} onSave={save} onClose={() => setEditing(null)} />}
+    <Sheet open={Boolean(editing)} onClose={closeEditor} title={editing?.name ? "Edit contract" : "Add contract"} description="Save what you know. Missing details remain unknown." wide>
+      {editing && <SavingsContractForm key={editing.id} initial={editing} onSave={save} onClose={closeEditor} />}
     </Sheet>
-    <Sheet open={Boolean(researching)} onClose={() => !starting && setResearching(null)} title="Compare public offers" description="Review the summary sent to your paired PC and Codex for public research.">
-      {researching && <div className="view-stack">{error && <Notice error>{error}</Notice>}<p>Only category, recognized provider, province, entered costs and numeric comparison requirements are sent. Names, notes, documents, raw spending and account identifiers are excluded from public research.</p><details open><summary>Summary to analyze</summary><pre className="savings-context">{JSON.stringify(publicBaseline(researching), null, 2)}</pre></details>{publicBaseline(researching).provider === "Provider not disclosed" && <p className="muted">This custom provider name stays private. Current-provider offers cannot be checked until a recognized provider is selected.</p>}<p>Public prices are estimates. No information is submitted to providers, no personalized quotes are requested and no contracts are changed.</p>{!hub.worker.Endpoint || !hub.worker.ApiKey ? <button className="button secondary" onClick={() => { setResearching(null); onNavigate("more"); }}>Connectez votre PC dans Plus → Réglages et outils</button> : <button className="button" disabled={starting} onClick={() => void startResearch()}><Search size={17} />{starting ? "Starting…" : "Start public comparison"}</button>}</div>}
+    <Sheet open={Boolean(researching)} onClose={closeResearch} title="Compare public offers" description="Review the summary sent to your paired PC and Codex for public research.">
+      {researching && <div className="view-stack">{error && <Notice error>{error}</Notice>}<p>Only category, recognized provider, province, entered costs and numeric comparison requirements are sent. Names, notes, documents, raw spending and account identifiers are excluded from public research.</p><details open><summary>Summary to analyze</summary><pre className="savings-context">{JSON.stringify(publicBaseline(researching), null, 2)}</pre></details>{publicBaseline(researching).provider === "Provider not disclosed" && <p className="muted">This custom provider name stays private. Current-provider offers cannot be checked until a recognized provider is selected.</p>}<p>Public prices are estimates. No information is submitted to providers, no personalized quotes are requested and no contracts are changed.</p>{!hub.worker.Endpoint || !hub.worker.ApiKey ? <button className="button secondary" onClick={() => { setResearching(null); onNavigate("more"); }}>Connect your PC in More → Settings and tools</button> : <button className="button" disabled={starting} onClick={() => void startResearch()}><Search size={17} />{starting ? "Starting…" : "Start public comparison"}</button>}</div>}
     </Sheet>
-    <Sheet open={Boolean(openResult)} onClose={closeComparison} title={focusedContract ? focusedContract.name + " : comparaison" : "Comparaison"} wide className="savings-comparison-dialog">
-      {!focusedReview && <Notice>Cette comparaison n’est pas disponible dans les sources chargées. Actualisez les contrats ou revenez au dossier.</Notice>}
+    <Sheet open={Boolean(openResult)} onClose={closeComparison} title={focusedContract ? focusedContract.name + ": comparison" : "Comparison"} wide className="savings-comparison-dialog">
+      {!focusedReview && <Notice>This comparison is not in the loaded sources. Refresh contracts or return to the record.</Notice>}
       {focusedReview && focusedContract && <div className="view-stack">
-        <label>Result history<select value={focusedReview.job.id} onChange={event => { setResultJob(event.target.value); setResultOffer(null); }}>{reviews.filter(review => review.job.contractId === focusedContract.id).slice().reverse().map(review => <option key={review.job.id} value={review.job.id}>{new Date(review.job.createdAt).toLocaleString()} · {review.job.scheduledDate ? "Daily" : "Requested"} · {review.job.status}</option>)}</select></label>
+        <label>Result history<select value={focusedReview.job.id} onChange={event => { setResultJob(event.target.value); setResultOffer(null); }}>{reviews.filter(review => review.job.contractId === focusedContract.id).slice().reverse().map(review => <option key={review.job.id} value={review.job.id}>{new Date(review.job.createdAt).toLocaleString("en-CA")} · {review.job.scheduledDate ? "Daily" : "Requested"} · {review.job.status}</option>)}</select></label>
         {stale && <Notice error>Your contract changed after this research. Results are excluded from totals. Run a new comparison.</Notice>}
         {(focusedReview.job.status === "queued" || focusedReview.job.status === "running") && <Notice>Public research is {focusedReview.job.status}. The job is saved on your PC; returning to Savings resumes checking its status.</Notice>}
         {focusedReview.job.status === "failed" && <Notice error>{focusedReview.job.error || "Research failed."}</Notice>}
-        <p className="muted">Started {new Date(focusedReview.job.createdAt).toLocaleString()}{focusedReview.job.completedAt && " · Finished " + new Date(focusedReview.job.completedAt).toLocaleString()}</p>
-        {focusedReview.job.report && <><details className="comparison-context"><summary>Résumé et limites {focusedReview.job.report.missing.length > 0 ? `· ${focusedReview.job.report.missing.length} point(s) à confirmer` : ""}</summary><div className="view-stack"><SourceText text={focusedReview.job.report.summary} />{focusedReview.job.report.missing.length > 0 && <div className="savings-checklist"><h3>Still needed</h3><ul>{focusedReview.job.report.missing.map((item, index) => <li key={index}>{item}</li>)}</ul></div>}</div></details>
+        <p className="muted">Started {new Date(focusedReview.job.createdAt).toLocaleString("en-CA")}{focusedReview.job.completedAt && " · Finished " + new Date(focusedReview.job.completedAt).toLocaleString("en-CA")}</p>
+        {focusedReview.job.report && <><details className="comparison-context"><summary>Summary and limitations {focusedReview.job.report.missing.length > 0 ? `· ${focusedReview.job.report.missing.length} points to confirm` : ""}</summary><div className="view-stack"><SourceText text={focusedReview.job.report.summary} />{focusedReview.job.report.missing.length > 0 && <div className="savings-checklist"><h3>Still needed</h3><ul>{focusedReview.job.report.missing.map((item, index) => <li key={index}>{item}</li>)}</ul></div>}</div></details>
           {!focusedReview.job.report.offers.length && <p>No verified public offers were returned. This is not a personalized quote or a completed market comparison.</p>}
-          <h3>{focusedReview.job.report.offers.length} offre(s) enregistrée(s)</h3>
+          <h3>{focusedReview.job.report.offers.length} saved offers</h3>
           {focusedReview.job.report.offers.map((offer, index) => <details className="saved-offer" id={`comparison-offer-${focusedReview.job.id}-${index}`} key={focusedReview.job.id + ":" + index} open={resultOffer === index || undefined}>
-            <summary><span>{offer.provider} · {offer.title}</span><strong>{offer.monthlyPrice === null ? "Tarif à confirmer" : currency.format(offer.monthlyPrice) + "/mois"}</strong></summary>
+            <summary><span>{offer.provider} · {offer.title}</span><strong>{offer.monthlyPrice === null ? "Price to confirm" : currency.format(offer.monthlyPrice) + "/month"}</strong></summary>
             <SavingsOfferCard contract={focusedContract} offer={offer} decision={focusedReview.decisions[String(index)] ?? "review"} stale={Boolean(stale)} onDecision={decision => hub.setSavings(previous => ({ ...previous, Reviews: (previous.Reviews ?? []).map(review => review.job.id === focusedReview.job.id ? { ...review, decisions: { ...review.decisions, [String(index)]: decision } } : review) }))} />
           </details>)}
         </>}

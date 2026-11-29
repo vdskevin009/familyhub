@@ -1,5 +1,10 @@
 # FamilyHub
 
+## Gmail plugin migration foundation
+
+An opt-in local plugin runtime preserves full MIME and original attachments while reusing existing collectors, manual triggers and the daily lifecycle. Source-policy validation, account-bound retrieval and paired attachment/Drive paths are implemented locally; no production policy or schedule is activated. See [scope and remaining gates](docs/GMAIL-PLUGIN-MIGRATION.md).
+
+
 ## Proactive mobile home
 
 Achats explains incomplete comparisons and opens each blocked line. Dated product/format candidates can be inspected, explicitly confirmed for that purchase and reversed without rewriting the receipt. Exact source references can reuse fresh confirmed formats through the existing scanner; unknown identity and stale prices remain unresolved. See [purchase resolution rules and acceptance](docs/requirements/FH-GROCERY-012.md).
@@ -20,16 +25,20 @@ Every feature should do at least one of three things:
 2. prevent something important from being missed,
 3. reduce avoidable spending.
 
-The current default experience is **Claims**. Invoices and insurer source records are one tap away; the household tools remain under **Other**.
+The default experience is **Aujourd’hui**. Primary navigation: Aujourd’hui, Remboursements, Finances, Projets and Plus. Source libraries and household tools remain accessible. See [existing-screen visual readiness](docs/VISUAL-READINESS.md) for the current refinement and verification boundaries.
+
+## Appearance
+
+In **Settings & tools → Appearance**, use **System** to follow this device’s light/dark setting, or choose **Light** or **Dark**. The choice stays in the current browser profile and does not change settings for other devices or the paired PC.
 
 ## Current experience
 
 - **Notifications** — a separate private history with source links and shared sending preferences. Opt-in PWA Web Push uses generic lock-screen content; details remain behind pairing. The PC must be running. Per-device permission, registration, revocation and an explicit receipt check are separate from service acceptance. See [setup, evidence rules and limitations](docs/NOTIFICATIONS.md).
 
-- **Claims** — the default healthcare reconciliation experience with its existing alerts and actions.
+- **Claims / Remboursements** — healthcare reconciliation with its existing alerts and actions.
 - **Documents** — one navigation entry with separate Invoices, Desjardins and Blue Cross libraries. Existing source links, reconciliation and manual choices remain available.
 - **Savings** — shared household contracts, missing-information checklists, documents and public market comparisons on the paired PC. An explicitly enabled daily agent schedule saves dated results for paired phones; previous review choices are retained. Reviewed estimates include promotions, fees and lost discounts; incompatible options do not inflate totals. See [scope and setup](docs/SAVINGS.md).
-- **Other → Today / Assistant** — prioritized household insights, quick actions, and an optional local AI assistant.
+- **Today / Aujourd’hui** — prioritized household insights, quick actions, and an optional local AI assistant.
 - **Important Mail** — review time-sensitive and administrative results prepared by the paired PC agent; promotions/newsletters are filtered and uncertain classifications remain reviewable.
 - **Reimbursements** — a healthcare reconciliation screen with paid, primary-insurer, secondary-insurer and outstanding totals; match-specific confidence/evidence; persistent manual confirm/reject decisions; and a dedicated mobile-first **À réconcilier** queue that presents one genuinely unmatched insurer record at a time with ranked expense candidates, in-place search and nearby context.
 - **Daily PC collection** — optional offline Gmail authorization, a Windows daily task, Codex classification, bounded PDF/text attachment reading, phone retrieval, attachment downloads and remembered corrections. Low-confidence items go to **À vérifier**. See [setup and limitations](docs/DAILY-INVOICES.md).
@@ -167,7 +176,7 @@ Each household account is connected independently. Tokens are short-lived and re
 
 The scheduled PC scan is the authoritative mailbox-analysis path when a worker is paired. It starts with a bounded Gmail query, then applies a second deterministic filter. Marketing headers, Gmail promotion labels, bulk precedence and common newsletter/sales language lower confidence or remove the candidate. A generic mention of “benefits” or “insurance” is not enough on its own to classify an email as a claim. Browser scanning remains only as an unpaired fallback for older setups.
 
-Detected amounts and document types are heuristics. Review them before filing a claim or treating them as financial records. Full message bodies and attachment bytes are not persisted by the app.
+Detected amounts and document types are heuristics. Review them before filing a claim or treating them as financial records. Full message bodies remain transient. In the opt-in plugin source, original attachment bytes and minimal source identities are cached privately on the worker for reliable later download; this source is not activated by the code change.
 
 ## Money data
 
@@ -208,3 +217,26 @@ Daily insurer previews (FH-REIMB-041): on Windows, run `scripts/Install-InsurerP
 Mortgage decision analysis reuses the existing daily source automation and the authoritative paired worker. It adds private source-dated reports, same-maturity net comparisons, explicit variable scenarios, material alerts and mobile charts while preserving the frozen baseline and all original evidence. See [Mortgage assistant](docs/MORTGAGE-ASSISTANT.md).
 
 Purchase comparisons (FH-GROCERY-013/014) separate verified current-local prices from explicit estimated scenarios. Compact Achats cards show qualified equivalent cost and covered/estimated counts for Walmart, Costco, Fresh St. Market and Save-On-Foods. “Plus d’infos” opens the accessible detail modal with sources, assumptions and whole-package outlay; Back closes that modal without rebuilding the page. Unverified price leads stay outside calculated coverage. Missing independent prices remain unavailable. Estimates never authorize substitutions or feed certain-savings alerts.
+
+The local Gmail plugin candidate includes bounded original-file preparation/polling for slow cold reads. Source retrieval checks passed for the reviewed frozen queries, but this is not a production cutover or classifier/parser parity claim; follow the remaining gates in docs/GMAIL-PLUGIN-MIGRATION.md.
+
+Manual Blue Cross email import clients must use the advertised bluecross-import-jobs-v1 request-ID/status protocol; requests without an ID fail before any work. This local candidate has not been activated in production.
+
+The local private-classifier candidate now validates inherited tool restrictions and narrow sandbox input access before analysis, with bounded child-process lifecycle and no unsandboxed fallback. Availability depends on the verified sandbox backend; production cutover remains a separate reviewed step.
+
+Source-native expense snapshots keep their immutable private store. The local FH-FIN-031 candidate presents them in the expense register with archived identity proofs; unmatched records stay visibly outside its subtotal. See [source expense contract and limitations](docs/FINANCE-SOURCE-EXPENSES.md); deployment and private source activation are separate from synthetic tests.
+
+Tendances uses the unified historical register for comparable monthly calculations. Uncorroborated source rows remain visible in Dépenses, outside calculated subtotals, with their scoped count in the coverage information. The approved monthly overview opens a reconciled category-difference panel; collection remains distinct from unknown bank freshness. See [Tendances implementation and release gates](docs/FINANCE-TRENDS-AB-WORK-IN-PROGRESS.md). No collection is triggered by this UI.
+
+## Monthly account versions
+
+The approved compact Accounts view uses month arrows, one selected capture and currency-qualified observed totals. New source accounts remain independent from hash-verified historical register versions, and unknown bank freshness stays explicit. Implementation and activation gates: [monthly account captures](docs/FINANCE-ACCOUNT-CAPTURES.md) and [UI acceptance](docs/FINANCE-MONTHLY-ACCOUNTS-UI.md). No scheduled collection or installed runtime is activated by the source change alone.
+
+
+Scheduled Finances pre-operation cancellation is an isolated candidate under FH-FIN-027 (#281), not an installed recovery. Source-tool availability must be checked before admission. A new, still-unstarted live reservation may be abandoned without falsely claiming success; old pending cycles remain operator-review-only. See docs/FINANCE-DAILY-GATE.md.
+
+Local Finances navigation/register integration and its release gates are described in [the implementation checkpoint](docs/FINANCE-UNIFIED-WORK-IN-PROGRESS.md). No production data migration or scheduled collection is implied.
+
+## Vehicle shortlist foundation
+
+FH-VEHICLE-001 adds separate private vehicle evidence and owner decisions through vehicle-project-v1, with a compact project view and guarded intake helper. No live collector or schedule is claimed until verified. See docs/VEHICLE-PROJECT.md.
