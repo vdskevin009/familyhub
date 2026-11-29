@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateSales, projectDecision, vehicleAsks, localDay, newSale } from '../src/opportunity-analysis';
+import { evaluateSales, projectDecision, vehicleAsks, localDay, newSale, priceQualification, listingStatus, criteriaLabel } from '../src/opportunity-analysis';
 import type { PropertyCard } from '../src/property-api';
 import type { VehicleCard } from '../src/vehicle-api';
 
@@ -10,6 +10,19 @@ const fact=<T>(value:T,t=at)=>({value,checkedAt:new Date(t).toISOString(),source
 const property={address:'Lot A',listingId:'A',url:'https://listing.invalid/a',observedAt:date(0),status:'active',statusEvidence:fact('active'),priceCad:fact(530000),criteria:[{id:'budget',pass:true}]} as PropertyCard;
 const rows=[500000,530000,550000].map((value,i)=>({...newSale(),address:'Distinct '+i,kind:'sold' as const,amount:String(value),area:'1000',source:'https://sales.invalid/'+i,eventDate:'2026-11-01',checkedDate:'2026-11-25',rationale:'Appartement similaire, même état.',comparable:true}));
 const evaluate=(rs=rows,subject=property,t=at)=>evaluateSales(subject,rs,t,'1000','https://subject.invalid/area');
+
+test('price and availability use each fact date independently at the 48-hour boundary',()=>{
+  const boundary=at-48*3_600_000;
+  assert.equal(priceQualification(fact(530000,boundary),at),null);
+  assert.equal(priceQualification(fact(530000,boundary-1),at),'Price observed 2026-11-25');
+  assert.equal(priceQualification(fact(530000,at+1),at),'Price date unconfirmed');
+  assert.equal(priceQualification({...fact(530000),value:null},at),null);
+  const prior={...property,statusEvidence:fact('active',boundary-1)};
+  assert.equal(listingStatus(prior,at),'Recheck availability');
+  assert.equal(listingStatus({...prior,status:'sold'},at),'Sold');
+  assert.equal(listingStatus({...property,statusEvidence:fact('active',boundary)},at),'For sale');
+  assert.deepEqual(criteriaLabel({...property,priceCad:fact(530000,boundary-1)},at),{text:'Criteria 0/1 · 1 to verify',complete:false});
+});
 
 test('dated concluded sales place the ask relative to the actual interval',()=>{
   const result=evaluate();assert.deepEqual(result.range,{low:500000,high:550000});
