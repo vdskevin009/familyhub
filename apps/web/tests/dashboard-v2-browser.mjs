@@ -35,6 +35,10 @@ const server = createServer(async (req, res) => {
 function goalsResponse(mode) {
   const snapshot = contributionRingFixture();
   snapshot.evaluatedOn = sourceDay;
+  snapshot.tfsaTransfers = {
+    from: "2026-01-01", through: sourceDay, currency: "CAD",
+    sourcePersonalGoal: sentGoalFixture("tfsa", null, 98765, "partial", sourceDay),
+  };
   if (mode === "gap") snapshot.transactionGaps = [{
     from: "2026-11-07", through: "2026-11-08", expected: null, received: 0, added: 0,
     alreadyRecorded: 0, pending: 0, excluded: 0, reasons: ["missing-rows"],
@@ -274,6 +278,11 @@ async function collectDashboard(page, mode, width, height, motion) {
   await page.goto(origin + "/familyhub/");
   await awaitPercent("rrsp", 60);
   await page.getByRole("link", { name: /Explore weekly spending/ }).waitFor();
+  const tfsa = page.getByRole("button", { name: /TFSA.*987\.65.*Posted transfers observed/ });
+  await tfsa.waitFor();
+  assert.equal(await tfsa.locator(".goal-summary-track").count(), 1);
+  assert.equal(await tfsa.locator("[data-goal-percent], .goal-summary-arc").count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
   if (motion === "no-preference") today = await viewportEvidence(page, width, height, "today-goals");
   await checkGoalSheet(page, "rrsp");
   const preview = page.getByRole("link", { name: /Explore weekly spending/ });
