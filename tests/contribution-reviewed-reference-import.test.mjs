@@ -127,7 +127,9 @@ for (const withDestinationAccounts of [true,false]) {
                     assert.equal(state.data.transactions.find(t=>t.id===existing.get(row.transaction_id)).description,label);
                 }
                 const legacy=await view(false), requested=await view(true);
-                assert.deepEqual(requested.plans.map(({sourcePersonalGoal,...rest})=>rest),legacy.plans);
+                assert(requested.plans.every(plan=>plan.from===from));
+                assert(legacy.plans.every(plan=>!Object.hasOwn(plan,'from')));
+                assert.deepEqual(requested.plans.map(({sourcePersonalGoal,from,...rest})=>rest),legacy.plans);
                 assert.deepEqual(requested.plans.map(p=>p.sourcePersonalGoal.sentCents),[7133+3125,4235]);
                 assert.deepEqual(requested.plans.map(p=>p.sourcePersonalGoal.payments.map(t=>t.id)),
                     [[canonicalId(rrsp),existing.get('verified-original')],[canonicalId(resp)]]);

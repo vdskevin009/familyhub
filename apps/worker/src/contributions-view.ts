@@ -29,8 +29,10 @@ function weeklyProjection(plan:ContributionDisplayPlan,today:string,included:{id
 }
 export function contributionsView(state:FinanceState,config:ContributionsConfig,today:string, requestedGoals=false, goalEvidence?:ContributionSourceEvidence, reviewed:ReviewedGoalDebits=new Map()){
  if(config.schema!==1||!Number.isFinite(config.daysPerMonth)||config.daysPerMonth<=0||!Array.isArray(config.plans)||config.plans.length>20||new Set(config.plans.map(p=>p.id)).size!==config.plans.length)throw new Error('Invalid private contribution configuration.');
- const policies=config.sourcePersonalGoals ?? [];
- if (!Array.isArray(policies) || policies.length>20 || policies.some(p=>!p || typeof p.planId!=='string')) throw new Error('Invalid private goal policy.');
+ const configured=config.sourcePersonalGoals ?? [];
+ const validPolicies=Array.isArray(configured) && configured.length<=20 && configured.every(p=>p && typeof p.planId==='string');
+ if(requestedGoals && !validPolicies)throw new Error('Invalid private goal policy.');
+ const policies=validPolicies ? configured : [];
  const plans=config.plans.map(plan=>{
   if(!plan.id||!['rrsp','resp'].includes(plan.kind)||!['confirmed','unconfirmed'].includes(plan.attribution)||!plan.title.trim())throw new Error('Invalid private contribution configuration.');
   const policy=policies.find(p=>p.planId===plan.id);
@@ -40,7 +42,7 @@ export function contributionsView(state:FinanceState,config:ContributionsConfig,
   const progress=contributionProgress(state,plan,today,requestedGoals || !!policy);
   const payments=progress.included.map(r=>({...r,kind:(plan.weeklyTransactionIds??[]).includes(r.id)?'weekly':'one-off'})).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
   const unassigned=(plan.unassignedSourceObservations??[]).filter(r=>r.date>=plan.from&&r.date<=plan.through&&r.date<=today);
-  return {id:plan.id,kind:plan.kind,title:plan.title,...(plan.beneficiaryName?{beneficiaryName:plan.beneficiaryName}:{}),attribution:plan.attribution,beneficiaryConfirmed:plan.attribution==='confirmed',currency:plan.currency,personalGoalCents:plan.personalGoalCents,identifiedCents:progress.observedTransferCents,from:plan.from,deadline:plan.through,remainingCents:progress.remainingAgainstObservedCents,sourceFreshness:'unknown',sourceAsOf:null,retrievedAt:plan.retrievedAt,status:'partial',warnings:progress.warnings,payments,unassigned,weeklyProjection:weeklyProjection(plan,today,progress.included),...(sent?{sourcePersonalGoal:sent}:{})};
+  return {id:plan.id,kind:plan.kind,title:plan.title,...(plan.beneficiaryName?{beneficiaryName:plan.beneficiaryName}:{}),attribution:plan.attribution,beneficiaryConfirmed:plan.attribution==='confirmed',currency:plan.currency,personalGoalCents:plan.personalGoalCents,identifiedCents:progress.observedTransferCents,deadline:plan.through,remainingCents:progress.remainingAgainstObservedCents,sourceFreshness:'unknown',sourceAsOf:null,retrievedAt:plan.retrievedAt,status:'partial',warnings:progress.warnings,payments,unassigned,weeklyProjection:weeklyProjection(plan,today,progress.included),...(sent?{from:plan.from,sourcePersonalGoal:sent}:{})};
  });
  return {schema:1,evaluatedOn:today,daysPerMonth:config.daysPerMonth,plans};
 }

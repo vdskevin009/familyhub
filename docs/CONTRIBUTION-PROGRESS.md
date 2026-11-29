@@ -10,6 +10,8 @@ ContributionReportStore saves immutable content-addressed projection files in a 
 
 ## Personal goals measured by transfers sent
 
+Worker 2.30.4 serves the sending-side projection to paired clients that request `?sourceGoals=1`. The query-free response keeps its existing fields, including when the optional policy is malformed. A newer PWA paired with an earlier worker displays the legacy contribution view when the response omits the sending-side projection.
+
 In **Finances → Contributions**, the RRSP and RESP personal goals can use posted outgoing transfers. The card displays **Transfers sent**. A source account and its association with the specific plan must be established. An RESP also needs source-side attribution to its beneficiary. An absent receiving account, an unknown receiving-bank date or an unconfirmed legacy destination does not disqualify a verified debit. No transaction is created or reclassified by this read-only projection.
 
 The private policy binds the plan, its owner or beneficiary, and the identities of the sending accounts. Positive attribution can use an explicitly reviewed transfer identity or an exact, reviewed plan-specific reference on that sending account. An amount, recurring schedule, generic description, date or beneficiary display label alone is insufficient. A shared or conflicting assignment stays out of the total. Count only the originating posted debit; a replay or the corresponding credit adds nothing. Exclude pending, reversed, cancelled and unresolved transfers. A description or matching amount alone cannot establish a reversal.
