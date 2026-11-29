@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { checkMaterialDates, checkMaterialEvidence } from './project-listing-dates.mjs';
+import { listingDates } from '../apps/worker/src/listing-dates.js';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +9,7 @@ import { PropertyStore, PropertyConflict, validateProperty, propertyCard } from 
 const at='2026-11-16T10:00:00Z';
 const fact=(value:any)=>({value,sourceUrl:value===null?null:'https://example.com/listing',checkedAt:value===null?null:at,note:'Synthetic source'});
 const fixture=()=>({id:'observation-1',listingId:'synthetic-listing',observedAt:at,address:'Synthetic address',url:'https://example.com/listing',status:'active',statusEvidence:fact('active'),priceCad:fact(1600000),bedrooms:fact(3),lowerLonsdale:fact(true),separateEntrances:fact(true),airbnb:{status:'unknown',evidence:[]}});
+test('material timestamps withhold uncertain changes and validate listing publication evidence',()=>checkMaterialEvidence({fixture:fixture(),validate:validateProperty,dates:listingDates}));
 test('all four criteria evidenced; opportunity never fabricated',()=>{const c=propertyCard(fixture(),new Date(at));assert.equal(c.matchPercent,100);assert.equal(c.available,true);assert.equal(c.opportunity.score,null);});
 test('unknown entrance is not a match or failure',()=>{const p=fixture();p.separateEntrances=fact(null);const c=propertyCard(p,new Date(at));assert.equal(c.matchPercent,null);assert.equal(c.evidenceCoveragePercent,75);assert.equal(c.eligibility,'needs-verification');});
 test('hard mismatch remains visible; stale listing is not available',()=>{const p=fixture();p.priceCad=fact(1700001);const c=propertyCard(p,new Date('2026-11-20T10:00:00Z'));assert.equal(c.matchPercent,75);assert.equal(c.eligibility,'does-not-match');assert.equal(c.available,false);});
@@ -37,6 +40,7 @@ test('isolated worker HTTP respects pairing, origin, payload limits and idempote
   const preview=await cli(process.execPath,['scripts/property-ingest.mjs','--file',input],{windowsHide:true});assert.equal(JSON.parse(preview.stdout).writes,0);
   const applied=await cli(process.execPath,['scripts/property-ingest.mjs','--file',input,'--apply','--endpoint',`http://127.0.0.1:${port}`,'--key-file',join(dir,'pairing-key.txt')],{windowsHide:true});assert.equal(JSON.parse(applied.stdout).duplicates,1);assert.equal(JSON.parse(applied.stdout).verified,true);
   const following={requestId:'http-follow',listingId:'synthetic-listing',followed:true,expectedRevision:0};
+  await checkMaterialDates({kind:'property',fixture:fixture(),endpoint,headers,input,keyFile:join(dir,'pairing-key.txt')});
   assert.equal((await fetch(endpoint+'/following',{method:'POST',body:JSON.stringify(following)})).status,401);
   assert.equal((await fetch(endpoint+'/following',{method:'POST',headers,body:JSON.stringify(following)})).status,200);
   assert.equal((await (await fetch(endpoint,{headers})).json()).cards[0].followed,true);

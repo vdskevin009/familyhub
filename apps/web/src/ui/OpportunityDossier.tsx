@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useOfferTime } from './useOfferTime';
 import type { PropertyCard } from '../property-api';
 import type { VehicleCard } from '../vehicle-api';
 import type { Evidence } from '../../../worker/src/property-model';
@@ -50,13 +50,7 @@ function VehicleAnalysis({card,pool,at}:{card:VehicleCard;pool:VehicleCard[];at:
 }
 export function OpportunityDossier(props:Props) {
   const {card}=props;
-  const [at,setAt]=useState(Date.now);
-  useEffect(()=>{
-    const refresh=()=>setAt(Date.now());
-    const timer=window.setInterval(refresh,30_000);
-    window.addEventListener('focus',refresh);
-    return ()=>{clearInterval(timer);window.removeEventListener('focus',refresh);};
-  },[]);
+  const at = useOfferTime();
   return <section className="opportunity-dossier" aria-label="Opportunity analysis">
     <p className="decision-date">Analysis date: <time dateTime={new Date(at).toISOString()}>{localDay(at)}</time></p>
     <h3>{projectDecision(card,at)}</h3>
