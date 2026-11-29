@@ -186,6 +186,14 @@ export function validateFinanceState(value: unknown): FinanceState {
         }
         for (const [id, op] of operations) if (counts.get(id)?.size !== op.count) bad();
     }
+    if (s.plaidLabelReviews !== undefined) {
+        const seen = new Set<string>();
+        for (const receipt of array(s.plaidLabelReviews,10000)) {
+            if (![receipt.archiveHash,receipt.evidenceHash].every(h => typeof h === "string" && /^[a-f0-9]{64}$/.test(h)) ||
+                seen.has(receipt.evidenceHash) || !Number.isFinite(Date.parse(txt(receipt.at,100)))) bad();
+            seen.add(receipt.evidenceHash);
+        }
+    }
     array(s.imports, 10000).forEach((i) => {
         if (!/^[a-f0-9]{64}$/.test(txt(i.hash, 64))) bad();
         num(i.added);

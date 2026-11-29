@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { FinanceState } from "../../../worker/src/finance-model";
-import type { reconcileFinanceRegister } from "../finance-register";
+import { transactionLabel, type reconcileFinanceRegister } from "../finance-register";
 import { weeklySpending, type SpendingWeek, type WeeklySpendingModel } from "../finance-weekly-spending";
 import { useFinanceDialogHistory } from "../use-finance-dialog-history";
 import { Sheet } from "../ui/primitives";
@@ -61,7 +61,7 @@ export default function WeeklySpending({ state, register, accountId, currency, s
             {model.weeks.map(w => <tr key={w.to}><th scope="row">{dateLabel(w.to,true)}</th><td>{w.cents === null ? "Not established" : money(w.cents,currency)}</td></tr>)}
           </tbody></table>
           {week.included.length > 0 && <details onToggle={event => setShowRows(event.currentTarget.open)}><summary>Included transactions ({week.included.length})</summary><ul>{orderedRows.map(row =>
-            <li key={row.id}><span>{row.description} · {dateLabel(row.date)}</span><strong>{money(row.outflowCents,currency)}</strong></li>)}</ul></details>}
+            <li key={row.id}><span>{transactionLabel(row)} · {dateLabel(row.date)}</span><strong>{money(row.outflowCents,currency)}</strong></li>)}</ul></details>}
         </div>}
       </Sheet>
     </> : <p className="weekly-unavailable" role="status">{loading ? "Loading the saved spending register…" : "Weekly spending is not established. A dated register of posted transactions is needed."}</p>}

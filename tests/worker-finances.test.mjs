@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile, rm, readdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile, rm, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -8,6 +8,7 @@ import { createServer } from "node:net";
 import { once } from "node:events";
 import { createHash } from "node:crypto";
 import { financeFixture } from "./finance-fixture.mjs";
+import { collection as plaidCapture, plaidRow, bankLabel, groceryRow } from "./plaid-exact-intake-fixture.mjs";
 
 test("private finance HTTP authorization, preview/apply, conflict and restart preserve source and unrelated state", async () => {
     const dir = await mkdtemp(join(tmpdir(), "familyhub-finance-api-"));
@@ -100,6 +101,11 @@ test("private finance HTTP authorization, preview/apply, conflict and restart pr
             "Read must not initialize finance storage",
         );
         const bundle = financeFixture();
+        const originalStatement = '04/15/2026,' + bankLabel + ',124.50,,988.81\r\n';
+        const statementHash = createHash("sha256").update(originalStatement).digest("hex");
+        const grocery = bundle.bankActivities.find(row => row.id === "groceries");
+        grocery.descriptionOriginal = bankLabel;
+        grocery.source = {file:"synthetic-statement.csv",sha256:statementHash,record:1};
         assert.equal((await post("/finances/import", { bundle })).status, 200);
         assert.ok(
             !(await readdir(dir)).includes("finances"),
@@ -244,6 +250,56 @@ test("private finance HTTP authorization, preview/apply, conflict and restart pr
         })).json();
         assert.deepEqual(outdated.state.transactionGaps,[]);
         assert.equal(outdated.state.revision,recovered.state.revision);
+        const capability = "finance-plaid-corroborated-labels-v1";
+        const health = await (await call("/health", {headers})).json();
+        assert.ok(health.capabilities.includes(capability));
+        assert.ok(!health.capabilities.includes("finance-plaid-id-intake-v1"));
+        const incoming = plaidCapture(outdated.state, [groceryRow(), plaidRow("http-fixture-nov-absent",
+            {date:"2026-11-20",amount:137.83, name:"NEW FIXTURE NOV TRANSFER"})]);
+        const inspect = {plaidLabelCollection:incoming, apply:false};
+        assert.equal((await post("/finances/import", inspect, {"x-familyhub-key":"wrong-fixture-key"})).status, 401);
+        assert.equal((await post("/finances/import", inspect, {Origin:"https://untrusted.invalid"})).status, 403);
+        const old = {plaidCollection:{...incoming,schema:"familyhub.plaid-transactions-get.v1"},apply:false};
+        assert.ok((await post("/finances/import", old)).status >= 400);
+        assert.ok((await post("/finances/import", {...old,apply:true,expectedRevision:outdated.state.revision})).status >= 400);
+        assert.ok((await post("/finances/import", inspect)).status >= 400, "request cannot attest its own account");
+        const financeDir = join(dir,"finances");
+        const statementDir = join(financeDir,"plaid-label-statement-sources");
+        await mkdir(statementDir);
+        await writeFile(join(statementDir,statementHash+".csv"),originalStatement);
+        const { makePlaidLabelAccountProof } = await import("../apps/worker/dist/finance-plaid-label-account-proof.js");
+        const accountProof = makePlaidLabelAccountProof(outdated.state, incoming,
+            {linkedSourceSha256:"a".repeat(64),archivedResponseSha256:"b".repeat(64)});
+        await writeFile(join(financeDir,"plaid-label-account-proof.json"),JSON.stringify(accountProof));
+        const checked = await post("/finances/import", inspect);
+        assert.equal(checked.status, 200);
+        const planned = await checked.json();
+        assert.equal(planned.capability, capability);
+        assert.equal(planned.counts.added, 0);
+        assert.equal(planned.counts.missing, 1);
+        assert.equal(planned.counts.relabelled, 1);
+        assert.equal(planned.counts.aliasesAdded, 1);
+        assert.equal((await (await call("/finances", {headers})).json()).revision, outdated.state.revision);
+        const submit = {...inspect, apply:true, expectedRevision:planned.revision, previewToken:planned.previewToken};
+        assert.equal((await post("/finances/import", {...submit, previewToken:"invalid-fixture-token"})).status, 409);
+        const written = await post("/finances/import", submit);
+        assert.equal(written.status, 200);
+        const receipt = await written.json();
+        assert.equal(receipt.archiveHash, planned.archiveHash);
+        assert.equal(Object.hasOwn(receipt, "state"), false);
+        await stop();
+        await start();
+        const observed = await (await call("/finances", {headers})).json();
+        assert.equal(observed.revision, receipt.revision);
+        const expectedData = structuredClone(outdated.state.data);
+        expectedData.transactions.find(row => row.id === "groceries").displayDescription = groceryRow().original_description;
+        assert.deepEqual(observed.data, expectedData);
+        assert.deepEqual(observed.decisions,outdated.state.decisions);
+        const repeated = await (await post("/finances/import", inspect)).json();
+        assert.equal(repeated.alreadyImported, true);
+        assert.equal(repeated.counts.added, 0);
+        assert.equal(repeated.counts.aliasesAdded, 0);
+        assert.ok(!logs.includes("http-fixture-nov-absent"));
         assert.ok(!logs.includes("fiction-account"));
         assert.ok(!logs.includes(key));
         assert.ok(!logs.includes("TWIG + OWL"));

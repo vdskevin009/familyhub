@@ -59,6 +59,8 @@ export type FinanceTransaction = {
     accountId: string;
     date: string;
     description: string;
+    /** Provider label for display. The original description remains the basis for classification and matching. */
+    displayDescription?: string;
     currency: string;
     outflowCents: number;
     status: string;
@@ -175,6 +177,7 @@ export type FinanceState = {
     operations?: FinanceOperation[];
     transactionRefreshes?: FinanceRefreshReceipt[];
     transactionGaps?: FinanceImportGap[];
+    plaidLabelReviews?: {archiveHash: string; evidenceHash: string; at: string}[];
     imports: { hash: string; at: string; added: number; collection?: FinanceCollection | null }[];
 };
 export type FinanceAuditEvent = {
