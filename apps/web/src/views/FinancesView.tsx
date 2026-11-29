@@ -8,6 +8,7 @@ import WeeklySpending from "./WeeklySpendingDetail";
 import { weeklySpendingHref } from "../finance-weekly-spending";
 import { useDashboardContributions } from "../useDashboardContributions";
 import { GoalProgressSummary } from "../ui/GoalProgressSummary";
+import { contributionGaps } from "../contributions";
 import FinanceRegisterSources, { RegisterProvenance } from "./FinanceRegisterSources";
 import { reconcileFinanceRegister, filterFinanceRegister } from "../finance-register";
 import { useFinanceRegisterBindings } from "../use-finance-register-bindings";
@@ -759,7 +760,8 @@ export default function FinancesView({
                         registerReadFailed={registerReadFailed} sourcesUnavailable={registerReadFailed || sourceExpenses.status !== "ready" || bindingRead.status !== "ready" || Boolean(bindingRead.value?.unavailableArchiveCount)}>
                         {paired && <section className="weekly-context" aria-label="Contribution goals"><h3>Contribution goals</h3>
                             {goals.contributions?.plans.map(plan => <GoalProgressSummary key={plan.kind} variant="compact" plan={plan}
-                                evaluatedOn={goals.contributions!.evaluatedOn} scopeKey={goalScope} onOpen={() => onNavigate("contributions")} />)}
+                                evaluatedOn={goals.contributions!.evaluatedOn} hasImportGap={contributionGaps(plan, goals.contributions!).length > 0}
+                                scopeKey={goalScope} onOpen={() => onNavigate("contributions")} />)}
                             {goals.contributionsStatus === "error" && <p role="status">{goals.contributions ? "Could not refresh the goals. Showing the last received values." : "Contribution goals are unavailable."}</p>}
                             {goals.contributionsStatus === "loading" && !goals.contributions && <p role="status">Loading contribution goals…</p>}
                             {goals.contributionsStatus === "ready" && goals.contributions?.plans.length === 0 && <p>No contribution goals were returned.</p>}

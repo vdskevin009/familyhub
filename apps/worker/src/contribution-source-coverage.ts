@@ -8,6 +8,7 @@ import { prepareSourceExpenses } from "./finance-source-expenses-prepare.js";
 import { FinanceSourceExpensesStore, sourceExpenseKey } from "./finance-source-expenses-store.js";
 import { financeFeedQueries } from "./finances-full-feed.js";
 import { contributionTransferReference } from "./contribution-inference.js";
+import { normalizeInstitutionName, ownerRuleDestination, type OwnerTransferRules } from "./contribution-owner-rules.js";
 
 type SourceAccount = { accountId: string; sourceKey: string };
 type ArchiveScope = { from: string; through: string; collectedAt: string; keys: string[]; refreshAccountKeys?: Record<string,string>; snapshot?: SourceExpensesSnapshot };
@@ -17,6 +18,11 @@ export type ContributionSourceEvidence = {
     canonicalReviewedReferences?: Record<string,{sourceAccountKey:string;reference:string|null}>;
     archives: ArchiveScope[];
     unavailableArchiveCount?: number;
+    ownerEvidence?: {
+        accounts: Map<string,string>;
+        originals: Map<string, {sourceKey:string; kind:ReturnType<typeof ownerRuleDestination>; reference:string|null}>;
+        pending: {sourceKey:string; date:string; currency:string; kind:ReturnType<typeof ownerRuleDestination>}[];
+    };
 };
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -56,17 +62,53 @@ export function archiveGoalCoverage(bundle: Record<string, any>, now: Date): Arc
     return scope;
 }
 
-export async function readContributionSourceEvidence(directory:string, state:FinanceState, now:Date): Promise<ContributionSourceEvidence> {
+export async function readContributionSourceEvidence(directory:string, state:FinanceState, now:Date, ownerRules?:OwnerTransferRules): Promise<ContributionSourceEvidence> {
     const archives: ArchiveScope[] = [];
     const observations = new Map<string,{sourceAccountKey:string;reference:string|null;nativeIds:Set<string>}>();
+    const issuers = new Map<string,string|null>();
+    const originals: NonNullable<ContributionSourceEvidence["ownerEvidence"]>["originals"] = new Map();
+    const pending = new Map<string,{sourceKey:string;date:string;currency:string;kind:ReturnType<typeof ownerRuleDestination>;at:string;pending:boolean}>();
     let unreadable = 0;
     const proof = await readFinanceRegisterBindings(join(directory,"finances"), state, (bundle,bindings) => {
+        if (ownerRules) {
+            const feed = bundle.pluginFeedEvidence;
+            if (feed?.schema === "familyhub.finances-full-feed.v1" && feed.retrievedAt === bundle.pluginEvidence.retrievedAt &&
+                feed.evidence && hash(feed.evidence) === feed.rawSha256 &&
+                Array.isArray(feed.evidence.transactions?.pages) && hash(feed.evidence.transactions.pages) === bundle.pluginEvidence.rawSha256) {
+                for (const issuer of feed.evidence.linkedAccounts?.institutions ?? []) {
+                    const names = [issuer.institution_name,issuer.name].map(normalizeInstitutionName).filter(Boolean);
+                    if (!names.length) continue;
+                    const name = new Set(names).size === 1 ? names[0] : null;
+                    for (const account of issuer.accounts ?? []) {
+                        if (typeof account.item_id !== "string" || typeof account.account_id !== "string") continue;
+                        const key = sourceExpenseKey("account",account.item_id,account.account_id);
+                        if (bindings.accounts[key]) issuers.set(key, issuers.has(key) && issuers.get(key)!==name ? null : name);
+                    }
+                }
+            }
+        }
         for (const page of bundle.pluginEvidence.pages) for (const row of page.result.items) {
-            if (row.pending) continue;
             const nativeId = sourceExpenseKey("transaction",row.item_id,row.transaction_id,row.account_id);
             const id = bindings.transactions[nativeId];
-            if (!id) continue;
             const sourceAccountKey = sourceExpenseKey("account",row.item_id,row.account_id);
+            if (ownerRules && row.amount > 0) {
+                const labels = [row.name,row.merchant_name].filter((s):s is string=>typeof s === "string");
+                const kinds = labels.map(label=>ownerRuleDestination(ownerRules,label)).filter(Boolean);
+                const references = new Set(labels.map(label=>contributionTransferReference(label.trim().replace(/\s+/g," ").toUpperCase())).filter(Boolean));
+                const reference = references.values().next().value ?? null;
+                const kind = references.size > 1 || new Set(kinds).size > 1 ? "ambiguous" : kinds[0] ?? null;
+                const at = new Date(bundle.pluginEvidence.retrievedAt).toISOString();
+                const seen = pending.get(nativeId);
+                if (!seen || seen.at < at || (seen.at===at && row.pending)) {
+                    pending.set(nativeId,{sourceKey:sourceAccountKey,date:row.date,currency:row.iso_currency_code,kind,at,pending:row.pending === true});
+                }
+                if (id && !row.pending) {
+                    const prior = originals.get(id);
+                    originals.set(id,{sourceKey:sourceAccountKey,reference,
+                        kind:prior && (prior.sourceKey!==sourceAccountKey || prior.kind!==kind || prior.reference!==reference) ? "ambiguous" : kind});
+                }
+            }
+            if (row.pending || !id) continue;
             const description = row.merchant_name || row.name;
             const reference = typeof description === "string" ? contributionTransferReference(description) : null;
             const existing = observations.get(id);
@@ -89,7 +131,23 @@ export async function readContributionSourceEvidence(directory:string, state:Fin
             [...nativeIds].every(key=>proof.bindings.transactions[key]===id);
         canonicalReviewedReferences[id]={sourceAccountKey,reference:matches?reference:null};
     }
-    return {source, bindings:proof.bindings, archives, canonicalReviewedReferences, unavailableArchiveCount:unreadable + proof.unavailableArchiveCount};
+    const ownerAccounts = new Map<string,string>();
+    if (ownerRules) for (const [key,issuer] of issuers) {
+        const accountId = proof.bindings.accounts[key];
+        if (issuer !== normalizeInstitutionName(ownerRules.institution) || !accountId) continue;
+        // A second provider identity bound to this account makes statement-only labels ambiguous.
+        if (Object.values(proof.bindings.accounts).filter(value=>value===accountId).length===1) ownerAccounts.set(accountId,key);
+    }
+    for (const [id,original] of originals) {
+        const observed = observations.get(id);
+        if (!observed || observed.nativeIds.size !== 1 ||
+            proof.bindings.transactions[[...observed.nativeIds][0]] !== id ||
+            ownerAccounts.get(ledger.get(id)?.accountId ?? "") !== original.sourceKey) original.kind="ambiguous";
+    }
+    return {source, bindings:proof.bindings, archives, canonicalReviewedReferences, unavailableArchiveCount:unreadable + proof.unavailableArchiveCount,
+        ...(ownerRules ? {ownerEvidence:{accounts:ownerAccounts,originals,pending:[...pending].filter(([key,row])=>row.pending &&
+            !archives.some(a=>a.snapshot && a.keys.includes(row.sourceKey) && a.from<=row.date && a.through>=row.date &&
+                a.collectedAt>row.at && !a.snapshot.rows.some(r=>r.sourceKey===key && r.pending))).map(([,row])=>row)}} : {})};
 }
 
 export function sourceGoalCoverage(state:FinanceState, sources:SourceAccount[], from:string, through:string,

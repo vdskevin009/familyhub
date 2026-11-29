@@ -1,106 +1,93 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { contributionGoalEvidence, contributionMetrics, validateContributions, type ContributionCard, type SourcePersonalGoal } from "../src/contributions";
-const card: ContributionCard = { kind: "rrsp", currency: "CAD", goalCents: 600000, identifiedCents: 100000, deadline: "2030-03-01", attribution: "confirmed", beneficiary: null, beneficiaryConfirmed: false, weeklyPaid: [{id: "fixture-1", date: "2030-01-01", amountCents: 100000}], oneOffPaid: [], unassigned: [], weeklyForecast: {amountCents: 25000, count: 4, totalCents: 100000, assumption: "Rythme fictif maintenu."}, warnings: [] };
-const snapshot = { schema: "familyhub.contributions-ui.v1" as const, evaluatedOn: "2030-01-01", daysPerMonth: 30, plans: [card] };
-test("forecast reduces remaining effort but never progress or reached status", () => {
-  const m = contributionMetrics(card, snapshot);
-  assert.equal(m.remainingCents, 400000); assert.equal(m.forecastCents, 100000);
-  assert.ok(Math.abs(m.percent - 100 / 6) < 0.000001); assert.equal(m.reached, false); assert.equal(m.effort, true);
-});
-test("strict monthly threshold, configurable month convention", () => {
-  const p = {...card, deadline: "2030-01-31", goalCents: 200000, weeklyForecast: null};
-  assert.equal(contributionMetrics(p, snapshot).effort, false);
-  assert.equal(contributionMetrics({...p, goalCents: 200001}, snapshot).effort, true);
-  assert.equal(contributionMetrics(p, {...snapshot, daysPerMonth: 31}).effort, true);
-});
-test("expired deadline drops future forecast and avoids infinite monthly amount", () => {
-  const m = contributionMetrics(card, {...snapshot, evaluatedOn: "2031-01-01"});
-  assert.equal(m.remainingDays, 0); assert.equal(m.monthlyCents, null); assert.equal(m.forecastCents, 0);
-  assert.equal(m.remainingCents, 500000);
-});
-test("confirmed attribution and beneficiary are required for achieved REEE", () => {
-  const p = {...card, kind: "resp" as const, identifiedCents: 700000, weeklyForecast: null};
-  assert.equal(contributionMetrics(p, snapshot).reached, false);
-  assert.equal(contributionMetrics({...p, beneficiaryConfirmed: true}, snapshot).reached, true);
-  assert.equal(contributionMetrics({...p, beneficiaryConfirmed: true, attribution: "unconfirmed"}, snapshot).reached, false);
-});
-test("unknown and malformed values fail closed", () => {
-  assert.equal(validateContributions(snapshot), snapshot);
-  for (const change of [{goalCents: 0}, {goalCents: Infinity}, {deadline: "2030-02-31"}, {identifiedCents: 200000}, {weeklyForecast: undefined}, {weeklyPaid: [{id: "bad", date: "2032-01-01", amountCents: 100000}]}]) assert.throws(() => validateContributions({...snapshot, plans: [{...card, ...change}]}));
-  assert.throws(() => validateContributions({...snapshot, daysPerMonth: 0}));
-  assert.throws(() => validateContributions({...snapshot, plans: [card, card]}));
-});
-test("unassigned amounts never enter progress or remaining", () => {
-  const p = {...card, unassigned: [{id: "unassigned", date: "2030-01-01", amountCents: 900000}]};
-  validateContributions({...snapshot, plans: [p]});
-  assert.deepEqual(contributionMetrics(p, snapshot), contributionMetrics(card, snapshot));
-});
+import { validateContributions, formatContributionPercent, type SourcePersonalGoal } from "../src/contributions";
 
-const inferredRow = { id: "inferred-source", date: "2030-01-01", amountCents: 12345, attribution: "inferred" as const, rationale: "Même référence que des virements précédents.", evidenceTransactionIds: ["historic-1", "historic-2"], sourceKey: "fsi_" + "a".repeat(64), collectedAt: "2030-01-01T12:00:00Z", bankReceiptConfirmed: false as const };
-test("inferred payments are separate from identified totals, forecast and achieved status", () => {
-  const p = {...card, inferredCents: 12345, inferredPayments: [inferredRow]};
-  validateContributions({...snapshot, plans: [p]});
-  assert.deepEqual(contributionMetrics(p, snapshot), contributionMetrics(card, snapshot));
-});
-test("inference rejects duplicate identities, unsupported receipt claims and inconsistent totals", () => {
-  const valid = {...card, inferredCents: 12345, inferredPayments: [inferredRow]};
-  for (const patch of [
-    {inferredCents: 1}, {inferredCents: undefined}, {inferredPayments: undefined},
-    {inferredPayments: [{...inferredRow, id: "fixture-1"}]},
-    {inferredPayments: [{...inferredRow, bankReceiptConfirmed: true}]},
-    {inferredPayments: [{...inferredRow, rationale: " "}]},
-    {inferredPayments: [{...inferredRow, evidenceTransactionIds: []}]},
-    {inferredPayments: [{...inferredRow, collectedAt: "unknown"}]},
-    {inferredCents: 24690, inferredPayments: [inferredRow, {...inferredRow, id: "other"}]},
-  ]) assert.throws(() => validateContributions({...snapshot, plans: [{...valid, ...patch}]}));
-});
+const row = { id: "synthetic-debit", date: "2030-01-10", amountCents: 725 };
+const complete: SourcePersonalGoal = { basis: "verified-outgoing-transfers", status: "complete",
+  sentCents: 725, remainingCents: 9275, payments: [row], warnings: [] };
+const plan = { kind: "rrsp", currency: "CAD", from: "2030-01-01", deadline: "2030-12-31",
+  personalGoalCents: 10000, sourcePersonalGoal: complete };
+const response = (plans: unknown[]) => ({ schema: 1, goalProjection: "owner-classified-outgoing-v1", evaluatedOn: "2030-02-01", plans });
+const read = (updates: Record<string, unknown>) => validateContributions(response([{ ...plan, ...updates }])).plans[0];
 
-test("unknown inference total remains null rather than an assumed zero", () => {
-  const p = {...card, inferredCents: null, inferredPayments: [], inferenceStatus: "source-unavailable" as const};
-  assert.equal(validateContributions({...snapshot, plans:[p]}).plans[0].inferredCents, null);
-  assert.deepEqual(contributionMetrics(p,snapshot),contributionMetrics(card,snapshot));
-  assert.throws(()=>validateContributions({...snapshot,plans:[{...p,inferredPayments:[inferredRow]}]}));
-});
-
-test("source goals validate posted amounts independently for RRSP and RESP", () => {
-  const payment = { id: "fiction-source", date: snapshot.evaluatedOn, amountCents: 725 };
-  const complete: SourcePersonalGoal = { basis: "verified-outgoing-transfers", status: "complete",
-    sentCents: 725, remainingCents: card.goalCents - 725, payments: [payment], warnings: [] };
-  assert.throws(() => validateContributions({
-    ...snapshot, plans: ["rrsp","resp"].map(kind => ({...card, kind, weeklyForecast: null, sourcePersonalGoal: complete})),
-  }), "A single debit must never contribute to two personal goals.");
-  for (const kind of ["rrsp", "resp"] as const) {
-    const plan: ContributionCard = { ...card, kind, weeklyForecast: null, beneficiaryConfirmed: false, attribution: "unconfirmed" };
-    const check = (goal: SourcePersonalGoal) => validateContributions({ ...snapshot, plans: [{ ...plan, sourcePersonalGoal: goal }] });
-    check(complete);
-    check({ ...complete, payments: [], sentCents: 0, remainingCents: card.goalCents });
-    check({ ...complete, status: "partial", warnings: ["coverage-incomplete"], remainingCents: null });
-    check({ ...complete, status: "unavailable", warnings: ["source-unavailable"], sentCents: null, remainingCents: null, payments: [] });
-    for (const patch of [
-      { sentCents: 12 }, { warnings: ["coverage-incomplete"] }, { remainingCents: null }, { payments: [payment, payment] },
-      { payments: [{ ...payment, amountCents: -725 }] }, { payments: [{ ...payment, date: "2040-05-01" }] },
-      { status: "unavailable", remainingCents: null }, { status: "partial", payments: [], sentCents: 0, remainingCents: null },
-    ]) assert.throws(() => check({ ...complete, ...patch } as SourcePersonalGoal));
+test("the personal goal reads the outgoing projection without using or requiring a receiving account", () => {
+  for (const kind of ["rrsp", "resp"]) {
+    const result = read({ kind, attribution: "unconfirmed", beneficiaryConfirmed: false,
+      identifiedCents: 5600, payments: [{ ...row, id: "synthetic-credit", amountCents: 5600 }],
+      inferredCents: 9000, warnings: ["destination-unverified"] });
+    assert.deepEqual(result.sourcePersonalGoal, complete);
+    for (const field of ["identifiedCents", "inferredCents", "payments", "attribution", "beneficiaryConfirmed"])
+      assert.equal(field in result, false, field);
   }
 });
 
-test("the shared goal selector separates confirmed, partially identified and unknown values", () => {
-  const dated = { ...card, sourceAsOf: "2030-01-01T08:00:00Z" };
-  const state = (updates: Partial<ContributionCard> = {}) =>
-    contributionGoalEvidence({ ...dated, ...updates }, snapshot.evaluatedOn);
+test("an older worker retains a valid goal and deadline with unknown progress, regardless of register amounts", () => {
+  for (const identifiedCents of [0, 5600]) {
+    const observed = read({ sourcePersonalGoal: undefined, identifiedCents, attribution: "confirmed",
+      beneficiaryConfirmed: true, sourceFreshness: "dated", sourceAsOf: "2030-02-01", status: "complete" });
+    assert.equal(observed.goalCents, plan.personalGoalCents);
+    assert.equal(observed.deadline, plan.deadline);
+    assert.deepEqual(observed.sourcePersonalGoal, { basis: "verified-outgoing-transfers", status: "unavailable",
+      sentCents: null, remainingCents: null, payments: [], warnings: ["sending-evidence-unavailable"] });
+  }
+});
 
-  assert.equal(state(), "confirmed");
-  assert.equal(state({ identifiedCents: 0, weeklyPaid: [] }), "confirmed");
-  assert.equal(state({ warnings: ["coverage-incomplete"] }), "identified");
-  assert.equal(state({ sourceAsOf: null }), "identified");
-  assert.equal(state({ warnings: ["coverage-incomplete"], identifiedCents: 0, weeklyPaid: [] }), "unknown");
-  assert.equal(state({ warnings: ["source-unavailable"] }), "unknown");
-  assert.equal(state({ warnings: ["new-unrecognised-warning"] }), "unknown");
-  assert.equal(state({ sourceAsOf: "2030-01-02T01:00:00Z" }), "unknown");
-  assert.equal(state({ attribution: "unconfirmed" }), "unknown");
-  assert.equal(state({ kind: "resp", beneficiaryConfirmed: false }), "unknown");
-  assert.equal(state({ kind: "resp", beneficiaryConfirmed: true, beneficiary: "Sample" }), "confirmed");
-  assert.equal(state({ inferredCents: 12_345, inferredPayments: [inferredRow] }), "confirmed");
-  assert.equal(contributionMetrics({ ...dated, inferredCents: 12_345 }, snapshot).percent, contributionMetrics(dated, snapshot).percent);
+test("complete zero, a partial observation and missing source evidence remain distinct", () => {
+  for (const value of [
+    { ...complete, sentCents: 0, remainingCents: plan.personalGoalCents, payments: [] },
+    { ...complete, status: "partial", remainingCents: null, warnings: ["coverage-incomplete"] },
+    { ...complete, status: "partial", sentCents: null, remainingCents: null, payments: [], warnings: ["attribution-incomplete"] },
+    { ...complete, status: "unavailable", sentCents: null, remainingCents: null, payments: [], warnings: ["source-unavailable"] },
+  ]) assert.deepEqual(read({ sourcePersonalGoal: value }).sourcePersonalGoal, value);
+});
+
+test("a numerically valid projection from an older worker cannot certify the owner's current rules", () => {
+  for (const goalProjection of [undefined, "different-policy-v1"]) {
+    const result = validateContributions({ ...response([plan]), goalProjection }).plans[0];
+    assert.equal(result.goalCents, plan.personalGoalCents);
+    assert.equal(result.sourcePersonalGoal.status, "unavailable");
+    assert.equal(result.sourcePersonalGoal.sentCents, null);
+    assert.equal(result.sourcePersonalGoal.remainingCents, null);
+    assert.deepEqual(result.sourcePersonalGoal.payments, []);
+  }
+});
+
+test("one posted debit cannot masquerade as multiple transfers or be assigned to both goals", () => {
+  assert.throws(() => read({ sourcePersonalGoal: { ...complete, payments: [row, row], sentCents: 1450, remainingCents: 8550 } }));
+  assert.throws(() => validateContributions(response([plan, { ...plan, kind: "resp" }])));
+  const mixed = validateContributions(response([plan, { ...plan, kind: "resp", sourcePersonalGoal: {
+    ...complete, payments: [{ ...row, id: "independent-synthetic-debit" }] } }]));
+  assert.deepEqual(mixed.plans.map(p => p.sourcePersonalGoal.sentCents), [725, 725]);
+});
+
+test("inconsistent source goals, invalid dates or unknown contracts fail closed", () => {
+  for (const patch of [
+    { sentCents: 12 }, { remainingCents: null }, { basis: "unverified" }, { warnings: ["coverage-incomplete"] },
+    { payments: [{ ...row, date: "2029-12-31" }] }, { payments: [{ ...row, date: "2030-02-11" }] },
+    { payments: [{ ...row, date: "2030-02-31" }] }, { payments: [{ ...row, id: " " }] },
+    { payments: [{ ...row, amountCents: -725 }] }, { payments: [{ ...row, amountCents: 12.5 }] },
+    { status: "unavailable", remainingCents: null }, { status: "partial", sentCents: 0, payments: [], remainingCents: null },
+  ]) assert.throws(() => read({ sourcePersonalGoal: { ...complete, ...patch } }));
+  for (const patch of [
+    { personalGoalCents: 0 }, { currency: "USD" }, { from: "2031-01-01" },
+    { deadline: "2030-01-05", sourcePersonalGoal: complete }, { sourcePersonalGoal: null },
+  ]) assert.throws(() => read(patch));
+  assert.throws(() => validateContributions(response([plan, plan])));
+  assert.throws(() => validateContributions({ ...response([plan]), evaluatedOn: "2030-02-30" }));
+});
+
+test("weekly forecasts remain separate from the confirmed amount and remainder", () => {
+  const forecast = { amountCents: 500, remainingOccurrences: 2, futureCents: 1000, assumption: "Synthetic plan." };
+  const result = read({ weeklyProjection: forecast });
+  assert.deepEqual(result.weeklyForecast, { amountCents: 500, count: 2, totalCents: 1000, assumption: "Synthetic plan." });
+  assert.deepEqual(result.sourcePersonalGoal, complete);
+  assert.throws(() => read({ weeklyProjection: { ...forecast, futureCents: 900 } }));
+  assert.throws(() => read({ kind: "resp", weeklyProjection: forecast }));
+});
+
+test("partial percent and rounding around a goal never present unsupported milestones", () => {
+  assert.equal(formatContributionPercent(0.001), "< 0.01%");
+  assert.equal(formatContributionPercent(99.997), "< 100%");
+  assert.equal(formatContributionPercent(100), "100%");
+  assert.equal(formatContributionPercent(100.003), "> 100%");
 });

@@ -1,4 +1,4 @@
-import type { ContributionsSnapshot } from "../contributions";
+import { contributionGaps, type ContributionsSnapshot } from "../contributions";
 import { GoalProgressSummary } from "../ui/GoalProgressSummary";
 
 type Props = {
@@ -27,7 +27,7 @@ export function TodayContributionGoals({ snapshot, status, scopeKey, onOpen }: P
         const plan = snapshot?.plans.find(item => item.kind === kind);
         if (plan && snapshot) {
           return <GoalProgressSummary key={kind} plan={plan} evaluatedOn={snapshot.evaluatedOn}
-            scopeKey={scopeKey} variant="cockpit" onOpen={onOpen} />;
+            scopeKey={scopeKey} hasImportGap={contributionGaps(plan, snapshot).length > 0} variant="cockpit" onOpen={onOpen} />;
         }
         return <div key={kind} className="today-goal-missing">
           <span className="today-goal-empty-ring" aria-hidden="true" />

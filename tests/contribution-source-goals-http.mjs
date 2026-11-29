@@ -19,7 +19,7 @@ test('paired Contributions GET preserves the legacy envelope and opts both plans
         for (const account of state.data.accounts) Object.assign(account, { asOf: today, balanceCents: null });
         for (const plan of config.plans) {
             plan.through = today;
-            plan.targetAccountId = 'another-account';
+            plan.targetAccountId = 'absent-synthetic-destination';
             plan.exactTransferDescriptions = ['SYNTHETIC LEGACY TRANSFER'];
         }
         const configFile = join(data, 'contributions', 'config.json');
@@ -68,29 +68,65 @@ test('paired Contributions GET preserves the legacy envelope and opts both plans
         const original = await read();
         assert.deepEqual(original.plans.map(plan => plan.kind).sort(), ['resp','rrsp']);
         assert(original.plans.every(plan => !Object.hasOwn(plan, 'sourcePersonalGoal') && !Object.hasOwn(plan, 'from')));
+        assert(original.plans.every(plan => plan.warnings.includes('destination-unverified')));
         const unavailable = await read('?sourceGoals=1');
         assert.equal(unavailable.plans.length, 2);
         for (const plan of unavailable.plans) {
-            assert.deepEqual(plan.sourcePersonalGoal, {
+            const { warnings, ...amounts } = plan.sourcePersonalGoal;
+            assert.deepEqual(amounts, {
                 basis:'verified-outgoing-transfers', status:'unavailable', sentCents:null, remainingCents:null,
-                payments:[], warnings:['source-account-unverified','beneficiary-unverified'],
+                payments:[],
             });
+            assert.deepEqual([...warnings].sort(), ['beneficiary-unverified','source-account-unverified']);
+            assert.equal(plan.identifiedCents, 0, 'an older client expects a numeric sum of the identified rows');
+            assert.equal(plan.remainingCents, null);
+            assert.deepEqual(plan.payments, []);
         }
         await writeFile(configFile, JSON.stringify({ ...legacyConfig, sourcePersonalGoals }));
         assert.deepEqual(await read(), original, 'the whole legacy response is independent of the sent-goal policy');
         const enriched = await read('?sourceGoals=1');
         assert(enriched.plans.every(plan => plan.from === config.plans.find(item => item.id === plan.id).from));
-        const goals = Object.fromEntries(enriched.plans.map(plan => [plan.kind,plan.sourcePersonalGoal]));
+        const byKind = Object.fromEntries(enriched.plans.map(plan => [plan.kind, plan]));
         for (const [kind, sentCents, id] of [['rrsp',4500,'retirement-one'], ['resp',9000,'sent-one']]) {
-            assert.equal(goals[kind].basis, 'verified-outgoing-transfers');
-            assert.equal(goals[kind].status, 'partial');
-            assert.ok(goals[kind].warnings.includes('coverage-incomplete'));
-            assert.equal(goals[kind].sentCents, sentCents);
-            assert.deepEqual(goals[kind].payments.map(payment => payment.id), [id]);
+            const plan = byKind[kind];
+            const goal = plan.sourcePersonalGoal;
+            assert.equal(goal.basis, 'verified-outgoing-transfers');
+            assert.equal(goal.status, 'partial');
+            assert.ok(goal.warnings.includes('coverage-incomplete'));
+            assert.equal(goal.sentCents, sentCents);
+            assert.deepEqual(goal.payments.map(payment => payment.id), [id]);
+            assert.deepEqual(plan.payments.map(payment => payment.id), [id]);
+            assert.equal(plan.identifiedCents, sentCents);
+            assert.equal(plan.remainingCents, null);
+            assert.ok(!plan.warnings.includes('destination-unverified'));
+        }
+        const ownerOnly = await read('?sourceGoals=1&ownerRules=1');
+        assert.equal(ownerOnly.goalProjection, 'owner-classified-outgoing-v1');
+        assert.deepEqual(ownerOnly.plans.map(p => [p.id, p.title, p.personalGoalCents, p.deadline]),
+            config.plans.map(p => [p.id, p.title, p.personalGoalCents, p.through]));
+        for (const plan of ownerOnly.plans) {
+            assert.equal(plan.sourcePersonalGoal.status, 'unavailable');
+            assert.deepEqual(plan.sourcePersonalGoal.warnings, ['owner-rules-unavailable']);
+            assert.equal(plan.sourcePersonalGoal.sentCents, null);
+            assert.equal(plan.identifiedCents, null, 'absent owner rules cannot establish a zero or reuse a legacy total');
+            assert.equal(plan.remainingCents, null);
+            assert.deepEqual(plan.payments, []);
+            assert.ok(!plan.warnings.includes('destination-unverified'));
         }
         assert.deepEqual(await read('?sourceGoals=1'), enriched);
         assert.deepEqual(await readFile(ledgerFile), originalLedger);
         assert.deepEqual(await readFile(configFile), Buffer.from(JSON.stringify({ ...legacyConfig, sourcePersonalGoals })));
+
+        const rulesDirectory = join(data, 'finance');
+        await mkdir(rulesDirectory, { recursive: true });
+        const rulesFile = join(rulesDirectory, 'plaid-td-transfer-rules.json');
+        await writeFile(rulesFile, JSON.stringify({ version: 1, institution: 'Fiction institution', rules: [] }));
+        assert.deepEqual(await read('?sourceGoals=1&ownerRules=1'), ownerOnly,
+            'a malformed policy keeps plan details available and all strict totals unknown');
+        assert.deepEqual(await read('?sourceGoals=1'), enriched,
+            'the older client is independent of the owner-only rules file');
+        assert.deepEqual(await read(), original);
+        await rm(rulesFile);
 
         await writeFile(configFile, JSON.stringify({ ...legacyConfig, sourcePersonalGoals: [null] }));
         assert.deepEqual(await read(), original, 'an invalid opt-in policy must leave the legacy reader usable');

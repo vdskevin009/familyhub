@@ -12,7 +12,8 @@ test("two source-only plans use separately evidenced references without a receiv
     const f=respSentFixture(), snapshot=structuredClone(f);
     assert.ok(f.config.plans.every(p=>p.targetAccountId===undefined && p.attribution==="unconfirmed"));
     const accountView=view(f);
-    assert.deepEqual(accountView.plans.map(p=>[p.identifiedCents,p.beneficiaryConfirmed]), [[0,false],[0,false]]);
+    assert.deepEqual(accountView.plans.map(p=>p.identifiedCents), [9000,4500]);
+    assert.ok(accountView.plans.every(p=>!p.warnings.includes("destination-unverified")));
     const [resp,rrsp]=goals(f);
     assert.deepEqual([resp.status,resp.sentCents,resp.remainingCents,resp.payments.map(p=>p.id)],["complete",9000,16000,["sent-one"]]);
     assert.deepEqual([rrsp.status,rrsp.sentCents,rrsp.remainingCents,rrsp.payments.map(p=>p.id)],["complete",4500,5500,["retirement-one"]]);
