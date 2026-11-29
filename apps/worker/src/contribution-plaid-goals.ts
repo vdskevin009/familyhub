@@ -5,7 +5,7 @@ import {contributionTransferReference} from "./contribution-inference.js";
 import {describesReversal} from "./contribution-source-coverage.js";
 import {sentGoalPlanIdentity} from "./contribution-sent-goal.js";
 import {ownerRuleDestination, type OwnerTransferRules} from "./contribution-owner-rules.js";
-import type {ProvenPlaidDebitSource} from "./contribution-plaid-proof.js";
+import type {ProvenPlaidDebitSource, PlaidContributionCapture} from "./contribution-plaid-proof.js";
 
 type Kind = "rrsp"|"resp"|"tfsa";
 type Payment = {id:string;date:string;amountCents:number};
@@ -14,12 +14,13 @@ const group = ():PaymentGroup => ({payments:[],warnings:new Set(["coverage-incom
 const groupKey = (row:FinanceTransaction) => JSON.stringify([row.accountId,row.currency,Math.abs(row.outflowCents)]);
 const hash = (v:unknown) => typeof v==="string" && /^[a-f0-9]{64}$/.test(v);
 
-function sent(g:PaymentGroup, evidence:boolean) {
+function sent(g:PaymentGroup, evidence:boolean, target?:number) {
     g.payments.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
     const sum=g.payments.reduce((s,r)=>s+r.amountCents,0);
     if(!Number.isSafeInteger(sum)) throw new Error("Contribution total could not be verified.");
-    return {basis:"verified-outgoing-transfers" as const,status:evidence?"partial" as const:"unavailable" as const,
-        sentCents:g.payments.length?sum:null,remainingCents:null,payments:g.payments,
+    const complete=evidence && target!==undefined && !g.warnings.size;
+    return {basis:"verified-outgoing-transfers" as const,status:complete?"complete" as const:evidence?"partial" as const:"unavailable" as const,
+        sentCents:g.payments.length||complete?sum:null,remainingCents:complete?Math.max(0,target-sum):null,payments:g.payments,
         warnings:evidence?[...g.warnings].sort():["source-unavailable"]};
 }
 
@@ -47,7 +48,8 @@ function assigns(plan:ContributionDisplayPlan, config:ContributionsConfig, fact:
 }
 
 export function plaidContributionGoals(state:FinanceState, config:ContributionsConfig, today:string,
-    rules:OwnerTransferRules|null, facts:ProvenPlaidDebitSource[]|null) {
+    rules:OwnerTransferRules|null, capture:PlaidContributionCapture|null) {
+    const facts=capture?.facts??null;
     const plans=new Map(config.plans.map(p=>[p.id,group()]));
     const unmatched={rrsp:group(),resp:group(),tfsa:group()};
     const from=today.slice(0,4)+"-01-01";
@@ -91,7 +93,21 @@ export function plaidContributionGoals(state:FinanceState, config:ContributionsC
         target.payments.push({id:row.id,date:row.date,amountCents:row.outflowCents});
     }
     const section=(kind:Kind)=>({from,through:today,currency:"CAD",sourcePersonalGoal:sent(unmatched[kind],evidence)});
-    return {plans:new Map([...plans].map(([id,bucket])=>[id,sent(bucket,evidence)])),
+    const planTotals=config.plans.map(plan=>{
+        const bucket=plans.get(plan.id)!;
+        const coverage=capture?.coverage;
+        const through=plan.through<today?plan.through:today;
+        const rangeCovered=coverage && plan.from<=through && coverage.from<=plan.from && coverage.through>=through &&
+            plan.debitAccounts.length>0 && plan.debitAccounts.every(id=>coverage.accountIds.has(id));
+        const target=plan.personalGoalCents;
+        if(rangeCovered && config.ownerConfirmedPlaidGoals?.[plan.kind]===plan.id &&
+            typeof target==="number" && Number.isSafeInteger(target) && target>0) {
+            bucket.warnings.delete("coverage-incomplete");
+            return [plan.id,sent(bucket,evidence,target)] as const;
+        }
+        return [plan.id,sent(bucket,evidence)] as const;
+    });
+    return {plans:new Map(planTotals),
         tfsaTransfers:section("tfsa"),
         unallocatedTransfers:(["rrsp","resp"] as const).filter(kind=>unmatched[kind].payments.length)
             .map(kind=>({kind,...section(kind)}))};

@@ -85,7 +85,7 @@ export async function readContributionsView(directory:string,state:FinanceState,
          const sent=result.plans.get(plan.id)!;
          const display=config.plans[i];
          return {...plan,sourcePersonalGoal:sent,status:sent.status,identifiedCents:sent.sentCents,
-           remainingCents:null,warnings:sent.warnings,unassigned:[],payments:sent.payments.map(p=>({...p,
+           remainingCents:sent.remainingCents,warnings:sent.warnings,unassigned:[],payments:sent.payments.map(p=>({...p,
              kind:(display.weeklyTransactionIds??[]).includes(p.id)?"weekly":"one-off"})),
            weeklyProjection:weeklyProjection(display,today,sent.payments)};
        })};
