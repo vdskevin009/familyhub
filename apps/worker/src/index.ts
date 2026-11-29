@@ -80,7 +80,7 @@ type ResearchWatch = {
 };
 type PersistedState = { watches: ResearchWatch[] };
 
-const version = "2.30.3";
+const version = "2.30.4";
 let claimOperationBusy = false;
 const host = process.env.FAMILYHUB_WORKER_HOST?.trim() || "127.0.0.1";
 const port = Number(process.env.FAMILYHUB_WORKER_PORT || "4713");
@@ -454,7 +454,8 @@ const server = createServer(async (request, response) => {
       if (parts.length === 4 && parts[2] === "sources" && request.method === "GET") { const source = await groceryStore.source(parts[1], parts[3]); if (!source) { json(response, 404, { error: "Source not found." }, origin); return; } json(response, 200, source, origin); return; }
     }
     if (parts.length === 2 && parts[0] === "contributions" && parts[1] === "progress" && request.method === "GET") {
-      json(response, 200, await readContributionsView(stateDir, await financeLibrary.read()), origin); return;
+      const requestedGoals = new URL(request.url || "/", "http://familyhub.local").searchParams.get("sourceGoals") === "1";
+      json(response, 200, await readContributionsView(stateDir, await financeLibrary.read(), new Date(), requestedGoals), origin); return;
     }
     if (parts.length === 2 && parts[0] === "finance" && parts[1] === "source-expenses") {
       if (request.method === "GET") { json(response, 200, { capability: SOURCE_EXPENSES_CAPABILITY, state: await financeSourceExpenses.read() }, origin); return; }

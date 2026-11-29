@@ -13,7 +13,8 @@ const hash = (raw: string) => createHash("sha256").update(raw).digest("hex");
 
 /** Only immutable, hash-verified successful imports can establish a cross-provider identity.
  * No discovery by names/amounts, no raw provider IDs/paths, no private-store writes. */
-export async function readFinanceRegisterBindings(directory: string, state: FinanceState): Promise<FinanceRegisterProof> {
+export async function readFinanceRegisterBindings(directory: string, state: FinanceState,
+  inspectVerifiedArchive?: (bundle: Record<string, any>, bindings:FinanceRegisterBindings) => void): Promise<FinanceRegisterProof> {
   const bindings: FinanceRegisterBindings = { accounts: {}, transactions: {} };
   const conflicts = new Set<string>(), seen = new Set<string>();
   let unavailableArchiveCount = 0, totalBytes = 0;
@@ -63,6 +64,7 @@ export async function readFinanceRegisterBindings(directory: string, state: Fina
         }
       }
       for (const kind of ["accounts", "transactions"] as const) for (const [key, value] of Object.entries(proposed[kind])) put(kind, key, value);
+      inspectVerifiedArchive?.(bundle, proposed);
     } catch { unavailableArchiveCount++; } finally { await file?.close(); }
   }
   return { capability: FINANCE_REGISTER_CAPABILITY, ledgerRevision: state.revision, bindings, unavailableArchiveCount: unavailableArchiveCount + conflicts.size };
