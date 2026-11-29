@@ -72,19 +72,20 @@ function goalsResponse(mode) {
   return snapshot;
 }
 
-function financeResponse() {
+function financeResponse(signed = false) {
   const data = parseFinancePreparation(financeFixture());
   const account = data.accounts.find(x => x.id === "card");
   const example = data.transactions.find(x => x.accountId === "card");
-  const values = [42000, 39000, 46000, 36000];
+  const values = signed ? [-12000, null, 46000, 36000] : [42000, 39000, 46000, 36000];
   const transactions = values.map((cents, index) => {
     const id = "week-" + index;
     const day = sourceDay.slice(0, 8) + String((index + 1) * 7).padStart(2, "0");
+    if (cents === null) return null;
     return { ...example, id, accountId: account.id, date: day, outflowCents: cents,
       description: "Fictional purchase " + day, status: "posted" };
-  });
+  }).filter(Boolean);
   const decisions = Object.fromEntries(transactions.map(row => [row.id,
-    { nature: "expense", category: "groceries", note: "Fictional purchase", updatedAt: now.toISOString() }]));
+    { nature: row.outflowCents < 0 ? "refund" : "expense", category: "groceries", note: "Fictional purchase", updatedAt: now.toISOString() }]));
   return { schema: 1, revision: "synthetic-weekly", importedAt: now.toISOString(), imports: [], decisionHistory: [], decisions,
     data: { ...data, scope: { from: "2026-11-01", to: sourceDay }, collectedOn: sourceDay, accounts: [account, { ...account, id: "unobserved-usd", name: "Fictional USD account", currency: "USD" }], transactions,
       coverage: [{ accountId: account.id, earliest: "2026-11-01", latest: sourceDay, warning: null }],
@@ -110,7 +111,7 @@ const responses = {
 };
 
 async function pairThroughSettings(page, endpoint, pairingKey, version) {
-  const nav = page.getByRole("navigation", { name: "Mobile navigation" });
+  const nav = page.getByRole("navigation", { name: /^(Main|Mobile) navigation$/ });
   await nav.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: /Settings and tools/ }).click();
   await page.getByLabel("Worker endpoint").fill(endpoint);
@@ -155,7 +156,7 @@ async function checkGoalSheet(page, kind) {
 async function checkWeeklyReload(page, mode) {
   const select = page.getByRole("combobox", { name: "Week ending" });
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-  const net = page.locator(".weekly-net");
+  const net = page.locator(".weekly-net [aria-hidden=true]");
   const comparison = page.locator(".weekly-comparison");
   const chart = page.locator(".weekly-bars .weekly-bar-amount");
   const assertRetained = async () => {
@@ -208,6 +209,55 @@ async function checkWeeklyReload(page, mode) {
   await filters.getByRole("combobox", {name: "Currency"}).selectOption("CAD");
   await filters.getByRole("button", {name: "View results"}).click();
   await comparison.filter({hasText: /\$70 more/}).waitFor();
+}
+
+async function checkSignedReveal(page, mode, motion) {
+  mode.signed = true;
+  try {
+    await page.goto(origin + "/familyhub/");
+    const preview = page.getByRole("link", {name: "Explore weekly spending"});
+    const frames = await page.evaluate(async () => {
+      return new Promise((resolve, reject) => {
+        const samples = [], start = performance.now();
+        const collect = () => {
+          const card = document.querySelector(".weekly-preview");
+          const entries = [...card?.querySelectorAll(".weekly-bars li") ?? []];
+          if (entries.length === 4) {
+            if (!samples.length) card.scrollIntoView({block:"center"});
+            const bars = entries.map(row => {
+              const amount = row.querySelector(".weekly-bar-amount");
+              const column = row.querySelector(".weekly-column")?.getBoundingClientRect();
+              const top = row.querySelector(".weekly-bar-plot").getBoundingClientRect();
+              const axis = row.querySelector(".weekly-axis").getBoundingClientRect();
+              return {cents: amount.dataset.visualCents ?? null, text: amount.textContent,
+                column: column ? {y:column.y,bottom:column.bottom,height:column.height} : null,
+                plot:top.height, axis:axis.y, zero:(axis.y - top.y)/top.height};
+            });
+            samples.push(bars);
+            if (+bars[0].cents === -12000 && +bars[2].cents === 46000) return resolve(samples);
+          }
+          if (performance.now() - start > 4000) return reject(new Error("Signed chart did not settle"));
+          requestAnimationFrame(collect);
+        };
+        collect();
+      });
+    });
+    const currency = new Intl.NumberFormat("en-CA", {style:"currency",currency:"CAD",minimumFractionDigits:0,maximumFractionDigits:2});
+    for (const sample of frames) {
+      assert.equal(sample[1].cents, null); assert.equal(sample[1].column, null);
+      for (const [index, sign] of [[0,-1],[2,1],[3,1]]) {
+        const {cents,text,column,plot,axis,zero} = sample[index];
+        assert.equal(text, currency.format(Number(cents) / 100));
+        assert.ok(Math.abs(column.height / plot - Math.abs(Number(cents)) / 58000) < .003, "drawn signed bar and monetary frame disagree");
+        assert.ok(Math.abs((sign < 0 ? column.y : column.bottom) - axis) < .1, "bar should stay attached to the signed zero baseline");
+        assert.ok(Math.abs(zero - 46000 / 58000) < .001);
+      }
+    }
+    assert.equal(frames.some(frame => +frame[0].cents < 0 && +frame[0].cents > -12000), motion !== "reduce");
+    await page.evaluate(() => scrollTo(0, 0));
+    await preview.scrollIntoViewIfNeeded();
+    assert.equal(await preview.locator('[data-visual-cents="-12000"]').count(), 1, "Scrolling out and back does not replay");
+  } finally { mode.signed = false; }
 }
 
 async function collectDashboard(page, mode, width, height, motion) {
@@ -286,11 +336,19 @@ async function collectDashboard(page, mode, width, height, motion) {
   if (motion === "no-preference") today = await viewportEvidence(page, width, height, "today-goals");
   await checkGoalSheet(page, "rrsp");
   const preview = page.getByRole("link", { name: /Explore weekly spending/ });
+  await preview.scrollIntoViewIfNeeded();
+  await preview.locator('[data-visual-cents="36000"]').waitFor();
+  assert.equal(await preview.locator('button, input, select, [tabindex]').count(), 0, "The preview has exactly one interactive surface");
   assert.match(await preview.innerText(), /\$360/);
   assert.match(await preview.innerText(), /Nov\.? 28/);
   await preview.scrollIntoViewIfNeeded();
   await preview.evaluate(el => el.addEventListener("click", () => { window.dashboardOriginScroll = scrollY; }, {capture: true, once: true}));
+  if (width === 1440) {
+    await preview.focus();
+    await page.keyboard.press("Enter");
+  } else {
   await preview.click();
+  }
   await page.getByRole("heading", { name: "Weekly spending", exact: true }).waitFor();
   const select = page.getByRole("combobox", { name: "Week ending" });
   await select.waitFor();
@@ -314,10 +372,18 @@ async function collectDashboard(page, mode, width, height, motion) {
   await page.waitForFunction(() => !history.state?.financeDialog);
   await page.goBack(); await goal.waitFor(); await awaitPercent("rrsp", 60);
   await preview.waitFor();
+  assert.equal(await preview.locator('[data-visual-cents="36000"]').count(), 1, "Back does not replay the reveal");
+  await page.waitForFunction(() => document.activeElement?.classList.contains("weekly-preview"));
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.waitForFunction(y => Math.abs(scrollY - y) <= 2, originScroll).catch(async () => {
     throw new Error("Back to Today scroll at " + width + " px: expected " + originScroll + ", got " + await page.evaluate(() => scrollY));
   });
+  if (await page.evaluate(() => Boolean(document.startViewTransition))) {
+    if (motion === "no-preference") {
+      await page.waitForFunction(() => window.weeklyTransitions.some(({before,after}) => before?.includes("weekly-preview") && after?.includes("weekly-board")) &&
+        window.weeklyTransitions.some(({before,after}) => before?.includes("weekly-board") && after?.includes("weekly-preview")));
+    } else assert.deepEqual(await page.evaluate(() => window.weeklyTransitions), []);
+  }
 
   mode.name = "error";
   const failedReading = page.waitForResponse(r => r.url() === goalsUrl && r.status() === 503);
@@ -359,8 +425,8 @@ let browser;
 try {
   browser = await chromium.launch({ channel: process.env.FAMILYHUB_TEST_BROWSER_CHANNEL || (process.platform === "win32" ? "chrome" : undefined), headless: true });
   const evidence = [];
-  for (const [width, height] of [[390, 844], [320, 700]]) for (const motion of ["no-preference", "reduce"]) {
-    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, colorScheme: "light", locale: "en-CA", timezoneId: "UTC", reducedMotion: motion, serviceWorkers: "block" });
+  for (const [width, height] of [[390, 844], [320, 700], [1440, 1000]]) for (const motion of ["no-preference", "reduce"]) {
+    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: width < 860, hasTouch: width < 860, colorScheme: "light", locale: "en-CA", timezoneId: "UTC", reducedMotion: motion, serviceWorkers: "block" });
     try {
       const page = await context.newPage(); page.setDefaultTimeout(10000);
       const errors = [], forbidden = [];
@@ -368,6 +434,19 @@ try {
       const mode = { name: "previous", pending: null, goalReads: 0, weeklyPending: null, weeklyFail: false };
       const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "content-type,x-familyhub-key", "access-control-allow-methods": "GET, OPTIONS" };
       await page.clock.setFixedTime(now);
+      await page.addInitScript(() => {
+        window.weeklyTransitions = [];
+        if (!document.startViewTransition) return;
+        const start = document.startViewTransition.bind(document);
+        document.startViewTransition = update => {
+          const before = document.querySelector(".weekly-shared-surface")?.className;
+          const transition = start(update);
+          void transition.ready.then(() => {
+            window.weeklyTransitions.push({before, after: document.querySelector(".weekly-shared-surface")?.className});
+          }, () => {});
+          return transition;
+        };
+      });
       page.on("pageerror", e => errors.push(e.message));
       await context.route("**/*", async route => {
         const request = route.request(), url = new URL(request.url());
@@ -390,7 +469,7 @@ try {
         }
         if (url.pathname === "/contributions/progress" && mode.pending) await mode.pending;
         if (url.pathname === "/contributions/progress" && mode.name === "error") return route.fulfill({ status: 503, headers, json: { error: "Fictional unavailable source" } });
-        const body = url.pathname === "/contributions/progress" ? goalsResponse(mode.name) : responses[url.pathname];
+        const body = url.pathname === "/contributions/progress" ? goalsResponse(mode.name) : url.pathname === "/finances" && mode.signed ? financeResponse(true) : responses[url.pathname];
         return route.fulfill({ status: body ? 200 : 404, headers, json: body ?? { error: "No synthetic fixture for this path" } });
       });
       await page.goto(origin + "/familyhub/");
@@ -434,6 +513,7 @@ try {
         await page.getByText(/Weekly spending is not established/).waitFor();
         assert.equal(await page.locator(".weekly-net, [data-goal-amount]").count(), 0);
       }
+      if (width === 1440) await checkSignedReveal(page, mode, motion);
       assert.deepEqual(errors, []); assert.deepEqual(forbidden, []);
       console.log("PASS", width, height, motion, "paired dashboard, refresh, states, motion, weekly detail and keyboard return");
     } finally { await context.close(); }

@@ -179,13 +179,8 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
           {visible.length ? <div className="opportunity-list">{opportunityCard(visible[0], 0)}</div> : feed.loading ? <CardSkeleton layout="lines" /> : <div className="today-empty"><CheckCircle2 size={25} aria-hidden="true" /><h3>{managed.length ? "Your opportunities are set aside" : sourceErrors.length ? "Priorities are incomplete" : "No actionable items found"}</h3><p>{sourceErrors.length ? "Some sources did not respond. Check their status before assuming everything is up to date." : managed.length ? "Find your snoozed, hidden or handled items below." : "This result covers only the sources checked. No savings are assumed."}</p><button type="button" className="button secondary" onClick={() => setSourceOpen(true)}>View sources</button></div>}
         </section>
         <div className="today-weekly-slot">
-          {feed.finances ? <WeeklySpendingPreview state={feed.finances} onOpen={() => onOpenTarget(weeklySpendingHref)} /> :
-            <section className="today-weekly-empty" aria-labelledby="today-weekly-title" aria-busy={financeSource?.status === "loading"}>
-              <h2 id="today-weekly-title">Weekly spending</h2>
-              {financeSource?.status === "loading" ? <CardSkeleton layout="lines" /> : <p>Spending records are unavailable.</p>}
-              <button type="button" className="text-action" onClick={() => onOpenTarget(weeklySpendingHref)}>Open weekly spending</button>
-            </section>}
-          {feed.finances && financeSource?.status === "error" && <p className="today-dashboard-note" role="status">Could not refresh. Showing the last spending read.</p>}
+          <WeeklySpendingPreview state={feed.finances ?? null} status={financeSource?.status}
+            onOpen={() => onOpenTarget(weeklySpendingHref)} />
         </div>
       </div>
       {visible.length > 1 && <section className="today-additional-actions" aria-labelledby="today-other-actions">
