@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {preparePlaidOwnerGoalsFixture} from './plaid-owner-goals-fixture.mjs';
+import {preparePlaidOwnerGoalsFixture,sha} from './plaid-owner-goals-fixture.mjs';
+import {FinanceLibrary} from '../apps/worker/src/finance-library.ts';
+import {readContributionsView} from '../apps/worker/src/contributions-view.ts';
 async function fixture(t) {
   const dir=await mkdtemp(join(tmpdir(),'fh-plaid-goals-fixture-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   return preparePlaidOwnerGoalsFixture(dir);
@@ -52,4 +54,30 @@ test('product-level tracking survives missing personal plans without creating a 
   assert.equal(group(result,'rrsp').sentCents,9341);
   assert.equal(result.tfsaTransfers.sourcePersonalGoal.sentCents,7080);
   assert.equal(result.tfsaTransfers.personalGoalCents,undefined);
+});
+
+test('a newly committed posted debit invalidates the prior seal until its original row is attested',async t=>{
+  const f=await fixture(t), library=new FinanceLibrary(join(f.directory,'finances'));
+  const read=async()=>readContributionsView(f.directory,await library.read(),new Date('2026-11-29T17:00:00Z'),true,true);
+  assert.equal((await read()).tfsaTransfers.sourcePersonalGoal.payments.length,1);
+  const earlier=structuredClone(f.proof);
+  const original={transaction_id:'fiction-later-debit',account_id:'fiction-source',date:'2026-11-27',
+    pending:false,amount:17.23,iso_currency_code:'CAD',original_description:'FIXTURE SAVINGS'};
+  const page=Buffer.from(JSON.stringify({transactions:[original]})), fingerprint=sha(JSON.stringify(['plaid','transactions','fiction-item',original.transaction_id]));
+  const row={...f.canonical[4],id:'plaid:'+fingerprint,fingerprint,date:original.date,outflowCents:1723,
+    description:original.original_description,sources:[{name:'Plaid Transactions',sha256:sha(page),page:3,record:1}]};
+  f.state.data.transactions.push(row);f.state.revision='fixture-revision-after-normal-import';await f.save();
+  const ledger=join(f.directory,'finances','ledger.json'), committed=await readFile(ledger);
+  const stale=await read();assert.equal(stale.tfsaTransfers.sourcePersonalGoal.status,'unavailable');
+  assert.equal(stale.tfsaTransfers.sourcePersonalGoal.sentCents,null);assert.deepEqual(stale.unallocatedTransfers,[]);
+  // Only the synthetic operator fixture supplies a new attestation. The worker
+  // cannot mint one from the changed ledger or from the previous seal.
+  f.proof.pages.push(sha(page));f.proof.through='2026-11-27';f.proof.capturedAt='2026-11-28T10:00:00Z';
+  f.proof.rows.push({id:row.id,accountId:row.accountId,date:row.date,currency:row.currency,
+    outflowCents:row.outflowCents,labelSha256:sha(row.description),page:3,record:1});await f.seal();
+  const fresh=await read();assert.equal(fresh.tfsaTransfers.sourcePersonalGoal.payments.length,2);
+  assert.equal(fresh.tfsaTransfers.sourcePersonalGoal.sentCents,8803);assert.equal(fresh.tfsaTransfers.sourcePersonalGoal.status,'partial');
+  assert.deepEqual(await read(),fresh);
+  Object.assign(f.proof,earlier);await f.seal();assert.equal((await read()).tfsaTransfers.sourcePersonalGoal.sentCents,null);
+  assert.deepEqual(await readFile(ledger),committed);
 });
