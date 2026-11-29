@@ -1,5 +1,6 @@
 import { classifiedRows, summarizeSpending, type FinanceState } from "../../worker/src/finance-model";
 import { localToday } from "./finance-trends";
+import { gapsInPeriod } from "./finance-import-coverage";
 import type { reconcileFinanceRegister, RegisterObservation } from "./finance-register";
 
 export const weeklySpendingHref = "?view=finances&tab=weekly";
@@ -41,7 +42,7 @@ export function weeklySpending(state: FinanceState, { accountId = "", currency =
     const to = shiftDay(through, (index - 3) * 7), from = shiftDay(to, -6);
     const included = total.included.filter(r => r.date >= from && r.date <= to && r.date >= start);
     const coverage = data.coverage ?? [];
-    const bounded = start <= from && accounts.length > 0 && accounts.every(a =>
+    const bounded = start <= from && accounts.length > 0 && !gapsInPeriod(state.transactionGaps, from, to).length && accounts.every(a =>
       coverage.some(c => c.accountId === a.id && c.earliest && c.latest && c.earliest <= from && c.latest >= to && !c.warning));
     const unresolved = register?.unresolved.filter(item => item.observations.some(o => matchesSource(o, from, to))).length ?? 0;
     const hasPending = pending.some(r => r.date >= from && r.date <= to) || Boolean(register?.pending.some(obs => obs.some(o => matchesSource(o, from, to))));

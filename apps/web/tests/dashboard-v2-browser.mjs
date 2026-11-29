@@ -34,6 +34,10 @@ const server = createServer(async (req, res) => {
 function goalsResponse(mode) {
   const snapshot = contributionRingFixture();
   snapshot.evaluatedOn = sourceDay;
+  if (mode === "gap") snapshot.transactionGaps = [{
+    from: "2026-11-07", through: "2026-11-08", expected: null, received: 0, added: 0,
+    alreadyRecorded: 0, pending: 0, excluded: 0, reasons: ["missing-rows"],
+  }];
   for (const plan of snapshot.plans) {
     const rrsp = plan.kind === "rrsp";
     plan.sourceAsOf = sourceDay;
@@ -41,7 +45,8 @@ function goalsResponse(mode) {
     plan.deadline = "2026-12-31";
     plan.personalGoalCents = rrsp ? 600000 : 250000;
     plan.identifiedCents = mode === "previous" ? (rrsp ? 300000 : 80000) : (rrsp ? 360000 : 100000);
-    if (mode === "zero") plan.identifiedCents = 0;
+    if (mode === "zero" || mode === "gap") plan.identifiedCents = 0;
+    if (mode === "gap") plan.from = rrsp ? "2026-11-01" : "2026-11-09";
     plan.payments = plan.identifiedCents ? [{ id: "fixture-" + plan.kind, amountCents: plan.identifiedCents, kind: "one-off", date: sourceDay }] : [];
     plan.inferredPayments = [];
     plan.inferredCents = 0;
@@ -305,6 +310,10 @@ async function collectDashboard(page, mode, width, height, motion) {
   assert.equal(await goal.locator("[data-goal-amount]").innerText(), "$3,600");
   mode.name = "zero"; await refresh.click(); await awaitPercent("rrsp", 0);
   assert.equal(await goal.getAttribute("data-goal-state"), "confirmed");
+  mode.name = "gap"; await refresh.click();
+  await page.waitForFunction(() => document.querySelector('[data-goal-kind="rrsp"]')?.dataset.goalState === "unknown");
+  assert.equal(await goal.locator("[data-goal-percent], [data-goal-amount]").count(), 0);
+  assert.equal(await resp.getAttribute("data-goal-state"), "confirmed");
   mode.name = "partial"; await refresh.click();
   await page.waitForFunction(() => document.querySelector('[data-goal-kind="rrsp"]')?.dataset.goalState === "identified");
   assert.equal(await resp.getAttribute("data-goal-state"), "unknown");

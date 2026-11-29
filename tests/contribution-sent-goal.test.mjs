@@ -44,6 +44,28 @@ test("explicit reversed or cancelled debits stay excluded despite matching an ex
     assert.deepEqual(goals(f).map(g=>g.sentCents),[0,0]);
 });
 
+test("an unresolved native import gap withholds remaining and zero until the period is covered", () => {
+    const gap = {from:"2026-04-15", through:"2026-04-18", expected:null, received:0,
+        added:0, alreadyRecorded:0, pending:0, excluded:0, reasons:["pagination"]};
+    const known = respSentFixture(), empty = respSentFixture("empty");
+    known.state.transactionGaps = [gap];
+    empty.state.transactionGaps = [gap];
+    const amounts = f => goals(f).map(g => [g.status, g.sentCents, g.remainingCents]);
+    assert.deepEqual(amounts(known), [["partial",9000,null], ["partial",4500,null]]);
+    assert.deepEqual(amounts(empty), [["partial",null,null], ["partial",null,null]]);
+    assert.ok(view(known,false).plans.every(p => !Object.hasOwn(p,"sourcePersonalGoal") && p.from));
+    empty.state.transactionGaps = [{...gap,from:"2025-01-01", through:"2025-01-07"}];
+    assert.deepEqual(amounts(empty), [["complete",0,25000], ["complete",0,10000]]);
+    empty.state.transactionGaps = [gap];
+    const accountKey = Object.values(empty.goalEvidence.archives[0].refreshAccountKeys)[0];
+    const receipt = {sourceKey:"a".repeat(64), evidenceHash:"b".repeat(64),
+        retrievedAt:"2026-04-20T18:00:00Z", accountKeys:["c".repeat(64)], run:gap};
+    empty.state.transactionRefreshes = [receipt];
+    assert.deepEqual(amounts(empty), [["complete",0,25000], ["complete",0,10000]]);
+    receipt.accountKeys = [accountKey];
+    assert.deepEqual(amounts(empty), [["partial",null,null], ["partial",null,null]]);
+});
+
 test("donor/beneficiary/kind or source ownership drift fails closed; display name alone cannot activate another goal", () => {
     for (const mutate of [
         f=>{f.config.plans[0].beneficiaryName="Changed";}, f=>{f.config.plans[0].beneficiaryId="changed-student";},

@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Check, ChevronRight, CircleAlert } from "lucide-react";
 import type { WorkerConfig } from "../types";
 import { PageHeader, Sheet } from "../ui/primitives";
-import { contributionGoalEvidence, contributionMetrics, contributionSourceDay as sourceDay, formatContributionPercent as formattedPercent, hasCurrentSourceEvidence, type ContributionCard, type ContributionPayment, type ContributionsSnapshot, type SourcePersonalGoal } from "../contributions";
+import { contributionGaps, contributionGoalEvidence, contributionMetrics, contributionSourceDay as sourceDay, formatContributionPercent as formattedPercent, hasCurrentSourceEvidence, type ContributionCard, type ContributionPayment, type ContributionsSnapshot, type SourcePersonalGoal } from "../contributions";
 import { fetchContributions } from "../contributions-api";
+import FinanceImportNotice from "./FinanceImportNotice";
 import "../finance-visual.css";
 import "../contributions.css";
 
@@ -202,18 +203,20 @@ export default function ContributionsView({ worker, embedded = false }: { worker
   return <section className="view-stack contributions-view">
     {embedded ? <div className="compact-heading"><h2>Contributions</h2><button type="button" className="button secondary" aria-disabled={loading} onClick={() => { if (!loading) setAttempt(n => n + 1); }}>Refresh contributions</button></div> : <PageHeader title="Contributions"><button type="button" className="button secondary" aria-disabled={loading} onClick={() => { if (!loading) setAttempt(n => n + 1); }}>Refresh</button></PageHeader>}
     <div role="status" className={loading || error ? "notice" : "sr-only"}>{loading ? "Loading contributions…" : error || "Contributions loaded."}</div>
+    {snapshot && <FinanceImportNotice gaps={[...new Set(snapshot.plans.flatMap(plan => contributionGaps(plan, snapshot)))]} />}
     <div className="contribution-cards">{(["rrsp", "resp"] as const).map(kind => {
       const plan = snapshot?.plans.find(p => p.kind === kind);
       if (plan?.sourcePersonalGoal) return <TransferGoalCard key={kind} plan={plan} goal={plan.sourcePersonalGoal} onOpen={() => setSelected(plan)} />;
       if (plan?.warnings.includes("source-unavailable")) return <article className="contribution-card unavailable" key={kind}><h2>{title(kind)}</h2><p>Financial source unavailable</p><span>No amount assumed</span></article>;
       if (!plan || !snapshot) return <article className="contribution-card unavailable" key={kind}><h2>{title(kind)}</h2><p>{loading ? "Loading…" : error ? "Data unavailable" : "Private goal not configured"}</p><span>No amount assumed</span></article>;
       const m = contributionMetrics(plan, snapshot);
+      const partialImport = contributionGaps(plan, snapshot).length > 0;
       const evidence = contributionGoalEvidence(plan, snapshot.evaluatedOn);
       const reliable = evidence === "confirmed";
       const identifiedOnly = evidence === "identified";
       const reached = reliable && m.reached;
       const gap = Math.max(0, plan.goalCents - plan.identifiedCents);
-      const coverage = plan.warnings.length > 0 || !hasCurrentSourceEvidence(plan, snapshot.evaluatedOn);
+      const coverage = partialImport || plan.warnings.length > 0 || !hasCurrentSourceEvidence(plan, snapshot.evaluatedOn);
       const attribution = kind === "resp" && !plan.beneficiaryConfirmed ? "Beneficiary needs confirmation" : plan.attribution !== "confirmed" ? "Allocation needs confirmation" : null;
       return <article key={kind} className={`contribution-card${reached ? " reached" : ""}`} aria-labelledby={`contribution-${kind}`}>
         <header>
@@ -222,7 +225,7 @@ export default function ContributionsView({ worker, embedded = false }: { worker
         </header>
         <div className="contribution-figure has-ring">
           <dl className="contribution-summary">
-            <div className="contribution-identified"><dt>Identified contributions</dt><dd>{plan.identifiedCents > 0 || reliable ? money(plan.identifiedCents, plan.currency) : "Unconfirmed"}</dd></div>
+            <div className="contribution-identified"><dt>{partialImport ? "Identified contributions (partial)" : "Identified contributions"}</dt><dd>{plan.identifiedCents > 0 || reliable ? money(plan.identifiedCents, plan.currency) : "Unconfirmed"}</dd></div>
             <div><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
             {reliable && <div><dt>Amount remaining</dt><dd>{money(gap, plan.currency)}</dd></div>}
           </dl>

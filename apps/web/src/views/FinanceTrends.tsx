@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from "react";
 import { expenseCategories, type ExpenseCategory, type FinanceState } from "../../../worker/src/finance-model";
 import { baselineWindowMonths, shiftMonth, type SpendingTrend } from "../finance-trends";
+import { gapsInPeriod } from "../finance-import-coverage";
+import FinanceImportNotice from "./FinanceImportNotice";
 import { Sheet } from "../ui/primitives";
 import { useFinanceDialogHistory } from "../use-finance-dialog-history";
 import { attributeSpendingDifference, leadingSpendingDifferences } from "../finance-trend-attribution";
@@ -60,6 +62,7 @@ export default function FinanceTrends({ state, trend, account, currency, onMonth
     const leaderScale = Math.max(1, ...leaders.map(row => Math.abs(row.displayDifferenceCents)));
     const signed = (cents:number)=>`${cents>0?"+":""}${money(cents,currency)}`;
     const collection = state.imports.at(-1)?.collection;
+    const importGaps = gapsInPeriod(state.transactionGaps, trend.from, trend.to);
     const close = ()=>{setDetail(false);requestAnimationFrame(()=>trigger.current?.focus());};
     useFinanceDialogHistory(detail,close);
     const openMonth = (month:string)=>{if(/^\d{4}-(0[1-9]|1[0-2])$/.test(month))onMonth(month);};
@@ -78,6 +81,7 @@ export default function FinanceTrends({ state, trend, account, currency, onMonth
         </details>
     </div>;
     return <div className="finance-trends view-stack">
+        <FinanceImportNotice gaps={importGaps} />
         <div className="trend-month-navigation" aria-label="Navigation mensuelle">
             <button type="button" className="icon-button" aria-label="Previous month" onClick={()=>openMonth(shiftMonth(trend.month,-1))}>‹</button>
             {[-2,-1,0,1].map(offset=>{const month=shiftMonth(trend.month,offset);return <button type="button" key={month} data-trend-month={month} className={month===trend.month?"selected":""} aria-current={month===trend.month?"date":undefined} aria-label={monthName(month)} onClick={()=>openMonth(month)}>{monthName(month,true)}</button>;})}
@@ -85,7 +89,7 @@ export default function FinanceTrends({ state, trend, account, currency, onMonth
         </div>
         <div className="compact-heading trend-period-heading"><h2 id="trends-month-title" tabIndex={-1}>{monthName(trend.month)}</h2><label><span className="sr-only">Month analysed</span><input type="month" aria-label="Month analysed" value={trend.month} onChange={e=>openMonth(e.target.value)}/></label></div>
         <section className="surface view-stack trend-overview" aria-label="Monthly summary">
-            <div className="trend-headline"><span>Net spending · {currency}</span><strong className="trend-total" data-trend-actual={trend.actualCents ?? "unknown"}>{money(trend.actualCents,currency)}</strong>
+            <div className="trend-headline"><span>{importGaps.length ? "Net spending (partial)" : "Net spending"} · {currency}</span><strong className="trend-total" data-trend-actual={trend.actualCents ?? "unknown"}>{money(trend.actualCents,currency)}</strong>
                 {attribution.available ? <button type="button" ref={trigger} className={`trend-difference ${attribution.displayDifferenceCents!<0?"favorable":attribution.displayDifferenceCents!>0?"higher":"equal"}`} data-trend-delta={attribution.displayDifferenceCents} aria-haspopup="dialog" aria-expanded={detail} onClick={()=>setDetail(true)}>{signed(attribution.displayDifferenceCents!)} vs. baseline <span aria-hidden="true">›</span></button> : <p className="trend-no-reference">{attribution.unavailableReason==="observed-unavailable" ? "Difference not established: observed amount unavailable." : attribution.unavailableReason==="inconsistent-categories" ? "A breakdown of the difference is not available." : "Baseline unavailable"}</p>}
                 <p className="trend-reference-status" role="status">{trend.baselineReady ? `${trend.referenceIndicative ? "Indicative baseline" : "Observed baseline"} : ${money(trend.baselineCents,currency)} · same period` : "No baseline amount is assumed."}{trend.partial ? ` · ${trend.elapsedDays} first days` : ""}</p>
             </div>
