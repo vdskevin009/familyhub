@@ -102,3 +102,32 @@ test("owner-approved Plaid goal selection allocates the exact recognized transfe
   assert.equal(mismatched.plans.find(p=>p.kind==="resp").sourcePersonalGoal.sentCents,null);
   assert.equal(group(mismatched,"resp").sentCents,6190);
 });
+
+test("Plaid coverage requires all sealed pages and covers the elapsed goal period, not future dates",async t=>{
+  const f=await fixture(t);
+  f.config.ownerConfirmedPlaidGoals=Object.fromEntries(f.config.plans.map(p=>[p.kind,p.id]));
+  for(const plan of f.config.plans) plan.debitAccounts=["bank"];
+  const reversed=new Set(f.canonical.filter(row=>Math.abs(row.outflowCents)===813).map(row=>row.id));
+  f.state.data.transactions=f.state.data.transactions.filter(row=>!reversed.has(row.id));
+  f.proof.rows=f.proof.rows.filter(row=>!reversed.has(row.id));
+  f.proof.through="2026-11-29";
+  f.proof.capturedAt="2026-11-29T16:00:00.000Z";
+  let offset=0;
+  const pages=f.proof.pages.map((_,i)=>{
+    const pending=1,returned=f.proof.rows.filter(row=>row.page===i+1).length+pending;
+    const result={offset,returned,pending};offset+=returned;return result;
+  });
+  f.proof.pagination={total:offset,pages};
+  await f.save();await f.seal();
+  const complete=await f.read();
+  assert.ok(complete.plans.every(p=>p.sourcePersonalGoal.status==="complete"));
+  for(const p of complete.plans){
+    const target=f.config.plans.find(goal=>goal.id===p.id).personalGoalCents;
+    assert.equal(p.sourcePersonalGoal.remainingCents,Math.max(0,target-p.sourcePersonalGoal.sentCents));
+  }
+  f.proof.pagination.pages[0].offset=1;
+  await f.seal();
+  const gap=await f.read();
+  assert.ok(gap.plans.every(p=>p.sourcePersonalGoal.status==="partial"));
+  assert.deepEqual(gap.plans.map(p=>p.sourcePersonalGoal.sentCents),complete.plans.map(p=>p.sourcePersonalGoal.sentCents));
+});

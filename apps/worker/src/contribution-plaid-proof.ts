@@ -8,8 +8,9 @@ type Account = {accountId:string; identitySha256:string; currency:string; ownerI
 type NativeRow = {id:string; accountId:string; date:string; currency:string; outflowCents:number;
     labelSha256:string; page:number; record:number};
 type OwnerProof = {schema:string; institution:string; issuerEvidenceSha256:string; mappingEvidenceSha256:string;
-    capturedAt:string; from:string; through:string; accounts:Account[]; pages:string[]; rows:NativeRow[]};
+    capturedAt:string; from:string; through:string; accounts:Account[]; pages:string[]; rows:NativeRow[]; pagination?:{total:number; pages:{offset:number; returned:number; pending:number}[]}};
 export type ProvenPlaidDebitSource = {row:FinanceTransaction; account:Account};
+export type PlaidContributionCapture = {facts:ProvenPlaidDebitSource[]; coverage:null|{from:string;through:string;accountIds:Set<string>}};
 const sha = (value:string|Buffer) => createHash("sha256").update(value).digest("hex");
 const hash = (v:unknown):v is string => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
 const id = (v:unknown):v is string => typeof v === "string" && v.trim().length > 0 && v.length <= 200;
@@ -42,14 +43,14 @@ async function readFixed(root:string, name:string, maximum:number) {
 /** The operator seals this bounded, derived document after verifying the authenticated
  * issuer and original account crosswalk. No API creates the document or its seal.
  * Distinct local evidence of both checks is required, even if a row says "Plaid". */
-export async function readPlaidContributionRows(directory:string, state:FinanceState, rules:OwnerTransferRules, now:Date) {
+export async function readPlaidContributionRows(directory:string, state:FinanceState, rules:OwnerTransferRules, now:Date):Promise<PlaidContributionCapture> {
     try {
         const root=await realpath(directory);
         const sealed=(await readFixed(root,"plaid-owner-proof.sha256",68)).toString("ascii").trim();
         const bytes=await readFixed(root,"plaid-owner-proof.json",12_000_000);
         if(!hash(sealed) || sha(bytes)!==sealed) throw failure();
         const p:OwnerProof=JSON.parse(bytes.toString("utf8"));
-        if(!state.data || !keys(p,["schema","institution","issuerEvidenceSha256","mappingEvidenceSha256","capturedAt","from","through","accounts","pages","rows"]) ||
+        if(!state.data || !keys(p,["schema","institution","issuerEvidenceSha256","mappingEvidenceSha256","capturedAt","from","through","accounts","pages","rows"],["pagination"]) ||
             p.schema!=="familyhub.plaid-owner-goals.v1" || normalizeInstitutionName(p.institution)!==rules.institution ||
             !hash(p.issuerEvidenceSha256) || !hash(p.mappingEvidenceSha256) ||
             !day(p.from) || !day(p.through) || p.from>p.through || typeof p.capturedAt!=="string" ||
@@ -89,6 +90,24 @@ export async function readPlaidContributionRows(directory:string, state:FinanceS
         // A silently omitted active row could be a reversal. Only the verified
         // account subset is evaluated; wholly unverified accounts stay outside it.
         if(state.data.transactions.some(row=>accounts.has(row.accountId) && row.id.startsWith("plaid:") && !seen.has(row.id))) throw failure();
-        return facts;
+        let coverage:PlaidContributionCapture["coverage"]=null;
+        const paging=p.pagination;
+        if(paging && keys(paging,["total","pages"]) && Number.isSafeInteger(paging.total) && paging.total>=0 &&
+            Array.isArray(paging.pages) && paging.pages.length===p.pages.length &&
+            !state.data.transactions.some(row=>row.id.startsWith("plaid:") && !accounts.has(row.accountId))) {
+            const postedPerPage=new Map<number,number>();
+            for(const native of p.rows) postedPerPage.set(native.page,(postedPerPage.get(native.page)??0)+1);
+            let offset=0;
+            const coherent=paging.pages.every((page,i)=>{
+                if(!keys(page,["offset","returned","pending"]) || page.offset!==offset ||
+                    !Number.isSafeInteger(page.returned) || page.returned<0 || page.returned>500 ||
+                    (page.returned===0 && (paging.total!==0 || paging.pages.length!==1)) ||
+                    !Number.isSafeInteger(page.pending) || page.pending<0 || page.pending>page.returned ||
+                    (postedPerPage.get(i+1)??0)!==page.returned-page.pending) return false;
+                offset+=page.returned;return true;
+            });
+            if(coherent && offset===paging.total) coverage={from:p.from,through:p.through,accountIds:new Set(accounts.keys())};
+        }
+        return {facts,coverage};
     } catch {throw failure();}
 }
