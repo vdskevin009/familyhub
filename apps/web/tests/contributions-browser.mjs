@@ -71,8 +71,31 @@ try {
       await page.waitForFunction(() => document.querySelector(".contributions-view button[aria-disabled]")?.getAttribute("aria-disabled") === "false");
     };
     const words = locator => locator.innerText().then(content => content.replace(/\s+/g, " "));
+    async function sampleRing(final, from = 0) {
+      const frames = await page.evaluate(async final => {
+        const sampled = [];
+        const start = performance.now();
+        return new Promise((done, fail) => {
+          function sample() {
+            const ring = document.querySelector("[data-contribution-ring]");
+            const number = Number(ring?.querySelector(".contribution-ring-number")?.textContent.replace(/[^0-9.]/g, ""));
+            const arc = ring?.querySelector("[data-ring-fill]");
+            if (Number.isFinite(number) && arc) sampled.push({ number, sweep: 100 - parseFloat(getComputedStyle(arc).strokeDashoffset) });
+            if (number === final) return done(sampled);
+            if (performance.now() - start > 3000) return fail(new Error("Goal animation did not finish"));
+            requestAnimationFrame(sample);
+          }
+          sample();
+        });
+      }, final);
+      assert.ok(frames.every(({ number, sweep }) => Math.abs(number - sweep) < .06), JSON.stringify(frames));
+      const inFlight = frames.filter(({ number }) => number > from && number < final);
+      assert.equal(inFlight.length > 0, motion === "no-preference" && from < final);
+      return inFlight.length;
+    }
     await page.goto(base + "?view=contributions");
     await show.waitFor();
+    await sampleRing(37.5);
     assert.equal(await page.locator("html").getAttribute("lang"), "en-CA", "System/browsing language must not override the product language");
     assert.equal(await page.getByRole("heading", { name: "RRSP", exact: true }).count(), 1);
     assert.equal(await page.getByRole("heading", { name: "RESP", exact: true }).count(), 1);
@@ -91,7 +114,6 @@ try {
     assert.match(await words(resp), /40\s*%/);
     assert.equal(await rrsp.locator("time").count(), 0, "History remains in the detail sheet");
     assert.doesNotMatch(await words(rrsp), /\$123\.45|\$400\.00/);
-    assert.equal(await rrsp.locator("[data-ring-fill]").evaluate(el => el.getAnimations().length), 0, "No fake initial animation from zero");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     const contrast = await rrsp.evaluate(el => {
       const text = getComputedStyle(el.querySelector(".contribution-ring-number"));
@@ -122,12 +144,6 @@ try {
     await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" });
     assert.ok(await show.evaluate(el => el === document.activeElement));
 
-    await page.evaluate(() => {
-      window.observedRingMotion = [];
-      document.addEventListener("animationstart", event => {
-        if (event.target.matches("[data-ring-fill]")) window.observedRingMotion.push(event.animationName);
-      });
-    });
     mode = "increase";
     let resolveRequest;
     releaseRequest = new Promise(resolve => { resolveRequest = resolve; });
@@ -139,13 +155,7 @@ try {
     await page.waitForFunction(() => document.querySelector(".contribution-card progress")?.value === 40);
     assert.ok(await refresh.evaluate(el => el === document.activeElement));
     assert.equal(requested.filter(x => x === "increase").length, 1, "Pending refresh blocks a second Enter without dropping focus");
-    if (motion === "no-preference") await page.waitForFunction(() => window.observedRingMotion.length > 0);
-    else {
-      assert.equal(await rrsp.locator("[data-ring-fill]").evaluate(el => el.getAnimations().length), 0);
-      assert.deepEqual(await page.evaluate(() => window.observedRingMotion), []);
-    }
-    const countAtChange = await page.evaluate(() => window.observedRingMotion.length);
-    assert.equal(countAtChange, motion === "reduce" ? 0 : 1);
+    const countAtChange = await sampleRing(40, 37.5);
     await reload("increase");
     await page.waitForFunction(() => document.querySelector(".contribution-card progress")?.value === 40);
     assert.equal(await rrsp.locator("[data-ring-fill]").evaluate(el => el.getAnimations().length), 0, "Equal authoritative refresh is not animated");

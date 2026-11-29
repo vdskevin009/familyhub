@@ -33,7 +33,7 @@
 .contribution-ring circle { fill: none; stroke-width: 10; }
 .contribution-ring-outline { stroke: var(--control-line, var(--line)); stroke-width: 12px; }
 .contribution-ring-track { stroke: var(--soft, var(--line)); }
-.contribution-ring-fill { stroke: var(--ring-ink); stroke-dasharray: 100; stroke-dashoffset: var(--ring-end); }
+.contribution-ring-fill { stroke: var(--ring-ink); stroke-dasharray: 100; }
 .contribution-ring .contribution-ring-dashed { stroke: var(--muted); stroke-width: 4px; stroke-dasharray: 2.6 3.65; stroke-linecap: round; }
 .contribution-ring-centre {
   display: grid;
@@ -80,8 +80,6 @@
 
 @media (min-width: 760px) { .contribution-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
 @media (prefers-reduced-motion: no-preference) {
-  .contribution-ring-fill.is-updating { animation: contribution-ring-change var(--motion-data) var(--motion-ease); }
-  @keyframes contribution-ring-change { from { stroke-dashoffset: var(--ring-start); } to { stroke-dashoffset: var(--ring-end); } }
 }
 @media (forced-colors: active) {
   .contribution-ring circle { forced-color-adjust: none; }

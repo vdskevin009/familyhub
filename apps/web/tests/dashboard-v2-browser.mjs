@@ -394,7 +394,30 @@ try {
         return route.fulfill({ status: body ? 200 : 404, headers, json: body ?? { error: "No synthetic fixture for this path" } });
       });
       await page.goto(origin + "/familyhub/");
-      await pairThroughSettings(page, worker, pairingKey, "dashboard-fixture");
+      async function verifyInitialGoal() {
+        // Sample the first painted confirmed goal, before waiting for the final value.
+        const initialFrames = await page.evaluate(async () => {
+          const frames = [];
+          const deadline = performance.now() + 5000;
+          return new Promise((resolve, reject) => {
+            function sample() {
+              const goal = document.querySelector('[data-goal-kind="rrsp"][data-goal-state="confirmed"]');
+              const arc = goal?.querySelector("[data-goal-arc]");
+              if (arc) {
+                const value = parseFloat(goal.querySelector("[data-goal-percent]").textContent);
+                frames.push({ value, sweep: 100 - parseFloat(getComputedStyle(arc).strokeDashoffset) });
+                if (value === 50) return resolve(frames);
+              }
+              if (performance.now() > deadline) return reject(new Error("Initial RRSP animation did not finish"));
+              requestAnimationFrame(sample);
+            }
+            sample();
+          });
+        });
+        assert.ok(initialFrames.every(({ value, sweep }) => Math.abs(value - sweep) <= .12));
+        assert.equal(initialFrames.some(({ value }) => value > 0 && value < 50), motion === "no-preference");
+      }
+      await Promise.all([verifyInitialGoal(), pairThroughSettings(page, worker, pairingKey, "dashboard-fixture")]);
       evidence.push(await collectDashboard(page, mode, width, height, motion));
       if (width === 390 && motion === "no-preference") {
         const plan = page.locator('button[data-goal-kind="rrsp"]');
