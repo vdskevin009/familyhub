@@ -1,5 +1,7 @@
 # Assisted claim preparation
 
+Clients using the manual fill action must send an explicit upload confirmation when the operator selects an original PDF. This applies to Desjardins and Blue Cross. Leaving the attachment empty still permits the operator to review fields alone. A confirmation authorizes the selected attachment only. Successful upload, insurer review and submission are separate events.
+
 Missing imported primary evidence is now a warning, not a block on opening preparation. Unknown amounts remain blank. A received adjudication can be recorded through **Review / correct your other-insurer response** with an explicit exact-invoice acknowledgement, known amount (including zero), and reason. This saves a private owner-confirmation overlay and audit history, not an insurer statement or a claim. Editing or clearing retains that distinction. Original source facts and existing associations remain unchanged; changed invoice facts invalidate reuse of the confirmation. If the portal asks for an explanation document, supply the genuine insurer document; an app screenshot or owner confirmation does not replace it. Source conflicts, recorded duplicates, invalid form values and upload uncertainty retain their existing guards.
 
 Issue #110 adds **Prepare claim** to an original open healthcare expense when the paired worker is version 2.12.0 or newer. Insurer-only projections need the original invoice first.

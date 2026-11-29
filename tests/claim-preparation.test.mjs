@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareClaim, exactServiceOption } from '../apps/worker/dist/claim-preparation.js';
+import { prepareClaim, exactServiceOption, requireClaimUploadConfirmation } from '../apps/worker/dist/claim-preparation.js';
+
+test('a reviewed manual fill requires separate confirmation for a selected original PDF for either insurer', () => {
+  for (const insurer of ['desjardins', 'blue-cross']) {
+    const name = insurer === 'desjardins' ? /Desjardins/ : /Blue Cross/;
+    for (const missing of [undefined, false, 'true']) {
+      assert.throws(() => requireClaimUploadConfirmation(insurer, 'fixture:original', missing), name);
+    }
+    assert.doesNotThrow(() => requireClaimUploadConfirmation(insurer, undefined, false));
+    assert.doesNotThrow(() => requireClaimUploadConfirmation(insurer, 'fixture:original', true));
+  }
+});
 import { blueCrossSuggestion, blueCrossTextField } from '../apps/worker/dist/bluecross-claim-form.js';
 
 const expense = { Id:'expense', Category:0, DocumentRole:'expense', Member:'Kevin', ServiceDate:'2026-09-01',
