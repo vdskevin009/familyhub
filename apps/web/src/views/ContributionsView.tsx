@@ -53,20 +53,18 @@ function UnconfirmedGoalRing() {
   </div>;
 }
 
-function TransferGoalCard({ plan, previous, evaluatedOn, onOpen, unassigned, onOpenSummary }: { plan: ContributionCard; previous?: RingValue; evaluatedOn: string; onOpen: () => void;
-  unassigned?: TransferSummary; onOpenSummary: (selection: SummarySelection) => void }) {
+function TransferGoalCard({ plan, previous, evaluatedOn, onOpen }: { plan: ContributionCard; previous?: RingValue; evaluatedOn: string; onOpen: () => void }) {
   const goal = plan.sourcePersonalGoal;
   const { sentCents, remainingCents, status } = goal;
   const reached = status === "complete" && remainingCents === 0;
   return <article className={`contribution-card${reached ? " reached" : ""}`} aria-labelledby={`contribution-${plan.kind}`}>
     <header>
-      <div><h2 id={`contribution-${plan.kind}`}>{title(plan.kind)}</h2>{plan.beneficiary && !unassigned && <p>{plan.beneficiary}</p>}</div>
+      <div><h2 id={`contribution-${plan.kind}`}>{title(plan.kind)}</h2>{plan.beneficiary && <p>{plan.beneficiary}</p>}</div>
       {reached && <span className="contribution-achieved"><Check size={16} aria-hidden="true" />Personal goal reached</span>}
     </header>
-    {unassigned && <TransferAmount heading={title(plan.kind)} summary={unassigned} unallocated onOpen={onOpenSummary} />}
     <div className="contribution-figure has-ring">
       <dl className="contribution-summary">
-        <div className="contribution-identified"><dt>{unassigned ? (plan.beneficiary ? `Sent toward the goal for ${plan.beneficiary}` : "Sent toward this goal") : "Transfers sent"}</dt><dd>{sentCents === null ? "Not established" : money(sentCents, plan.currency)}</dd></div>
+        <div className="contribution-identified"><dt>Transfers sent</dt><dd>{sentCents === null ? "Not established" : money(sentCents, plan.currency)}</dd></div>
         <div><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
         {remainingCents !== null && <div><dt>Remaining to send</dt><dd>{money(remainingCents, plan.currency)}</dd></div>}
       </dl>
@@ -106,20 +104,20 @@ function RecordedTransfers({ goal, currency }: { goal: SourcePersonalGoal; curre
 }
 
 type SummarySelection = { heading: string; summary: TransferSummary };
-function TransferAmount({ heading, summary, onOpen, unallocated = false }: {
-  heading: string; summary: TransferSummary; onOpen: (selection: SummarySelection) => void; unallocated?: boolean;
+function TransferAmount({ heading, summary, onOpen }: {
+  heading: string; summary: TransferSummary; onOpen: (selection: SummarySelection) => void;
 }) {
   const goal = summary.sourcePersonalGoal;
   const observed = goal.status === "partial";
-  return <div className={unallocated ? "contribution-unassigned" : undefined}>
+  return <div>
       <div className="contribution-figure"><dl className="contribution-summary"><div className="contribution-identified">
-        <dt>{unallocated ? `${heading} transfers without a goal assignment` : observed ? "Posted transfers observed" : "Transfers sent"}</dt>
+        <dt>{observed ? "Posted transfers observed" : "Transfers sent"}</dt>
         <dd>{goal.sentCents === null ? "Not established" : money(goal.sentCents, summary.currency)}</dd>
       </div></dl></div>
       <p className="contribution-state"><span>{goal.status === "complete" ? "Year to date." :
-        observed ? "Partial transfer history." : "Transfer history unavailable."}{unallocated && " Excluded from personal goal progress."}</span></p>
-      <button type="button" className="contribution-open" onClick={() => onOpen({ heading: unallocated ? `Unassigned ${heading} transfers` : heading + " transfers", summary })}>
-        {unallocated ? "View unassigned transfers" : "View transfers sent"}<ChevronRight size={18} aria-hidden="true" />
+        observed ? "Partial transfer history." : "Transfer history unavailable."}</span></p>
+      <button type="button" className="contribution-open" onClick={() => onOpen({ heading: heading + " transfers", summary })}>
+        View transfers sent<ChevronRight size={18} aria-hidden="true" />
       </button>
   </div>;
 }
@@ -160,11 +158,9 @@ export default function ContributionsView({ worker, embedded = false }: { worker
     {snapshot && <FinanceImportNotice gaps={[...new Set(snapshot.plans.flatMap(plan => contributionGaps(plan, snapshot)))]} />}
     <div className="contribution-cards">{(["rrsp", "resp"] as const).map(kind => {
       const plan = snapshot?.plans.find(p => p.kind === kind);
-      const unassigned = snapshot?.unallocatedTransfers?.find(summary => summary.kind === kind);
       if (!plan || !snapshot) return <article className="contribution-card unavailable" key={kind} aria-label={title(kind)}><h2>{title(kind)}</h2>
-        {unassigned && <TransferAmount heading={title(kind)} summary={unassigned} unallocated onOpen={setSelected} />}
-        <p>{loading ? "Loading." : error ? "Data unavailable" : "Private goal not configured"}</p>{!unassigned && <span>No amount assumed</span>}</article>;
-      return <TransferGoalCard key={kind} plan={plan} previous={previous[kind]} evaluatedOn={snapshot.evaluatedOn} onOpen={() => setSelected(plan)} unassigned={unassigned} onOpenSummary={setSelected} />;
+        <p>{loading ? "Loading." : error ? "Data unavailable" : "Private goal not configured"}</p><span>No amount assumed</span></article>;
+      return <TransferGoalCard key={kind} plan={plan} previous={previous[kind]} evaluatedOn={snapshot.evaluatedOn} onOpen={() => setSelected(plan)} />;
     })}
       {snapshot && <article className="contribution-card" aria-label="TFSA"><header><h2>TFSA</h2></header>
         {snapshot.tfsaTransfers ? <TransferAmount heading="TFSA" summary={snapshot.tfsaTransfers} onOpen={setSelected} /> :
