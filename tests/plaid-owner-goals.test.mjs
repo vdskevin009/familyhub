@@ -81,3 +81,24 @@ test('a newly committed posted debit invalidates the prior seal until its origin
   Object.assign(f.proof,earlier);await f.seal();assert.equal((await read()).tfsaTransfers.sourcePersonalGoal.sentCents,null);
   assert.deepEqual(await readFile(ledger),committed);
 });
+
+test("owner-approved Plaid goal selection allocates the exact recognized transfers without destination credit",async t=>{
+  const f=await fixture(t);
+  const expected={rrsp:8080,resp:6190};
+  f.config.ownerConfirmedPlaidGoals=Object.fromEntries(f.config.plans.map(p=>[p.kind,p.id]));
+  await f.save();
+  const result=await f.read();
+  for(const plan of result.plans) {
+    assert.equal(plan.sourcePersonalGoal.sentCents,expected[plan.kind]);
+    assert.equal(plan.sourcePersonalGoal.remainingCents,null);
+    assert.equal(group(result,plan.kind)?.sentCents,plan.kind==="rrsp" ? 1261 : undefined);
+  }
+  assert.equal(result.tfsaTransfers.sourcePersonalGoal.sentCents,7080);
+  const payments=result.plans.flatMap(p=>p.sourcePersonalGoal.payments);
+  assert.equal(new Set(payments.map(p=>p.id)).size,payments.length);
+  f.config.ownerConfirmedPlaidGoals.resp="not-the-resp-goal";
+  await f.save();
+  const mismatched=await f.read();
+  assert.equal(mismatched.plans.find(p=>p.kind==="resp").sourcePersonalGoal.sentCents,null);
+  assert.equal(group(mismatched,"resp").sentCents,6190);
+});
