@@ -2,6 +2,8 @@
 
 Status: implemented locally, synthetic checks passed; live acceptance tracked separately. Extends FH-FIN-020 without changing the ledger, fiscal interpretation, source collection or pairing permissions.
 
+FH-FIN-034 supersedes the destination-confirmation and forecast-based display rules below for the personal goal and its coverage badge. The current sending-side projection is documented in [Personal goals measured by transfers sent](../CONTRIBUTION-PROGRESS.md#personal-goals-measured-by-transfers-sent).
+
 ## Accepted interface
 
 - Contributions presents REER then REEE in FamilyHub's existing white/light grey/blue language. Mobile stacks the cards; wide screens may place them side by side.

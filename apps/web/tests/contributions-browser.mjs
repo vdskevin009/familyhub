@@ -64,7 +64,7 @@ try {
     const dialog = page.getByRole("dialog");
     const reload = async state => {
       mode = state;
-      const response = page.waitForResponse(res => res.request().method() === "GET" && res.url() === fake + "/contributions/progress");
+      const response = page.waitForResponse(res => res.request().method() === "GET" && res.url() === fake + "/contributions/progress?sourceGoals=1");
       await refresh.click();
       await response;
       await page.waitForFunction(() => document.querySelector(".contributions-view button[aria-disabled]")?.getAttribute("aria-disabled") === "false");
