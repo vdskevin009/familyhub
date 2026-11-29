@@ -45,6 +45,7 @@ function addToIndex<T>(map: Map<string, T[]>, key: string, value: T) {
 /** Prepare an append-only register import from the proved native observations, without I/O. */
 export function prepareTransactionRefresh(
     collection: TransactionCollection, state: FinanceState, bindings: FinanceRegisterBindings,
+    plaidAliases: ReadonlyMap<string,string> = new Map(),
 ) {
     const normalized = normalizeTransactionPages(collection);
     const { from, through, retrievedAt } = collection;
@@ -87,7 +88,10 @@ export function prepareTransactionRefresh(
             exclude("invalid-rows"); continue;
         }
         const key = pluginTransactionKey(row);
-        const binding = bindings.transactions[sourceExpenseKey("transaction", row.item_id, row.transaction_id, row.account_id)];
+        const native = bindings.transactions[sourceExpenseKey("transaction", row.item_id, row.transaction_id, row.account_id)];
+        const alias = plaidAliases.get(row.transaction_id);
+        if (native !== undefined && alias !== undefined && native !== alias) { exclude("ambiguous-identity"); continue; }
+        const binding = native ?? alias;
         const ledgerId = binding ?? "finances:" + key;
         const factsKey = facts(account.id, row.date, account.currency, amount);
         const candidate = { row, key, account, sourceAccount, amount, description, factsKey, ledgerId,
