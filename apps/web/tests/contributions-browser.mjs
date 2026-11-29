@@ -225,15 +225,17 @@ try {
     await reload("known-type-only");
     for (const [kind, amount] of [["RRSP","$17.50"],["RESP","$11.25"],["TFSA","$8.25"]]) {
       const card = page.getByRole("article", {name:kind, exact:true});
+      assert.equal(await card.getByRole("progressbar").count(), 0);
+      if (kind !== "TFSA") {
+        assert.doesNotMatch(await words(card), /without a goal assignment|View unassigned transfers/i);
+        assert.equal(await card.getByText(amount, {exact:true}).count(), 0);
+        assert.equal(await card.locator("[data-contribution-unconfirmed]").count(),1);
+        continue;
+      }
       await card.getByText(amount, {exact:true}).waitFor();
       assert.match(await words(card), /Partial transfer history/);
-      assert.equal(await card.getByRole("progressbar").count(), 0);
-      if (kind === "TFSA") assert.doesNotMatch(await words(card), /personal goal|%|remaining/i);
-      else {
-        assert.match(await words(card), /without a goal assignment/);
-        assert.equal(await card.locator("[data-contribution-unconfirmed]").count(),1);
-      }
-      const details = card.getByRole("button",{name:kind === "TFSA" ? "View transfers sent" : "View unassigned transfers",exact:true});
+      assert.doesNotMatch(await words(card), /personal goal|%|remaining/i);
+      const details = card.getByRole("button",{name:"View transfers sent",exact:true});
       await details.focus(); await page.keyboard.press("Enter"); await dialog.waitFor();
       assert.deepEqual(await dialog.locator(".contribution-payments strong").allTextContents(),[amount]);
       assert.deepEqual(await dialog.locator("p time").evaluateAll(nodes=>nodes.map(n=>n.dateTime)),["2030-01-01","2030-01-04"]);
