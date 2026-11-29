@@ -30,7 +30,7 @@ try {
   browser = await chromium.launch({ headless: true, channel: process.env.FAMILYHUB_TEST_BROWSER_CHANNEL || (process.platform === "win32" ? "chrome" : undefined) });
   const matrix = [[320, "no-preference"], [390, "no-preference"], [390, "reduce"], [768, "no-preference"], [1440, "no-preference"]];
   for (const [width, motion] of matrix) {
-    const context = await browser.newContext({ viewport: { width, height: 844 }, locale: width === 390 && motion === "reduce" ? "en-CA" : "fr-CA", serviceWorkers: "block", reducedMotion: motion });
+    const context = await browser.newContext({ viewport: { width, height: 844 }, locale: width === 390 && motion === "reduce" ? "en-CA" : "fr-CA", serviceWorkers: "block", reducedMotion: motion, colorScheme: motion === "reduce" ? "dark" : "light" });
     const page = await context.newPage(), errors = [], allWrites = [], unexpected = [];
     page.setDefaultTimeout(9000); page.on("pageerror", e => errors.push(e.message));
     await page.addInitScript(endpoint => localStorage.setItem("familyhub.worker.v1", JSON.stringify({ Endpoint: endpoint, ApiKey: "fixture-only" })), fake);
@@ -54,7 +54,8 @@ try {
       if (mode === "ready") fixture.plans[0].inferredPayments[0].rationale = "Même référence de destination que des virements antérieurs explicitement attribués. Réception bancaire non vérifiée.";
       return route.fulfill({ status: mode === "offline" ? 503 : 200, json: fixture, headers });
     });
-    const rrsp = page.locator(".contribution-card").first(), resp = page.locator(".contribution-card").last();
+    const rrsp = page.locator(".contribution-card").filter({has:page.getByRole("heading",{name:"RRSP",exact:true})});
+    const resp = page.locator(".contribution-card").filter({has:page.getByRole("heading",{name:"RESP",exact:true})});
     const rings = page.locator("[data-contribution-ring]");
     const neutralRings = page.locator("[data-contribution-unconfirmed]");
     const identifiedRings = page.locator("[data-contribution-identified]");
@@ -211,6 +212,34 @@ try {
     await page.getByRole("button", { name: "Contributions", exact: true }).click(); await show.waitFor();
     await page.goBack(); await page.getByRole("heading", { name: "More", exact: true }).waitFor();
     await page.goForward(); await page.getByRole("button", { name: "Contributions", exact: true }).click(); await show.waitFor();
+    await reload("known-type-only");
+    for (const [kind, amount] of [["RRSP","$17.50"],["RESP","$11.25"],["TFSA","$8.25"]]) {
+      const card = page.getByRole("article", {name:kind, exact:true});
+      await card.getByText(amount, {exact:true}).waitFor();
+      assert.match(await words(card), /Partial transfer history/);
+      assert.equal(await card.getByRole("progressbar").count(), 0);
+      if (kind === "TFSA") assert.doesNotMatch(await words(card), /personal goal|%|remaining/i);
+      else {
+        assert.match(await words(card), /without a goal assignment/);
+        assert.equal(await card.locator("[data-contribution-unconfirmed]").count(),1);
+      }
+      const details = card.getByRole("button",{name:kind === "TFSA" ? "View transfers sent" : "View unassigned transfers",exact:true});
+      await details.focus(); await page.keyboard.press("Enter"); await dialog.waitFor();
+      assert.deepEqual(await dialog.locator(".contribution-payments strong").allTextContents(),[amount]);
+      assert.deepEqual(await dialog.locator("p time").evaluateAll(nodes=>nodes.map(n=>n.dateTime)),["2030-01-01","2030-01-04"]);
+      await page.keyboard.press("Escape"); await dialog.waitFor({state:"hidden"});
+      assert.ok(await details.evaluate(el=>document.activeElement===el));
+    }
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    if (width <= 390) {
+      await page.getByRole("heading", {name:"Finances", exact:true}).click();
+      await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));
+      await page.screenshot({path:resolve(output,`posted-transfers-${width}-${motion}.png`),fullPage:true});
+    }
+    await reload("no-tfsa-observation");
+    const tfsa = page.getByRole("article",{name:"TFSA",exact:true});
+    await tfsa.getByText("Not established",{exact:true}).waitFor();
+    assert.doesNotMatch(await words(tfsa), /\$0\.00|%/);
     assert.deepEqual(errors, []); assert.deepEqual(allWrites, []); assert.deepEqual(unexpected, []);
     measurements.push({ width, motion, locale: width === 390 && motion === "reduce" ? "en-CA" : "fr-CA", contrast, geometry, countAtChange, workerRequests: requested.length, writes: allWrites.length });
     await context.close();

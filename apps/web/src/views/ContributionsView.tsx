@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Check, ChevronRight, CircleAlert } from "lucide-react";
 import type { WorkerConfig } from "../types";
 import { PageHeader, Sheet } from "../ui/primitives";
-import { contributionGaps, formatContributionPercent as formattedPercent, transferWarning, type ContributionCard, type ContributionsSnapshot } from "../contributions";
+import { contributionGaps, formatContributionPercent as formattedPercent, transferWarning, type ContributionCard, type ContributionsSnapshot, type SourcePersonalGoal, type TransferSummary } from "../contributions";
 import { fetchContributions } from "../contributions-api";
 import FinanceImportNotice from "./FinanceImportNotice";
 import "../finance-visual.css";
@@ -50,18 +50,20 @@ function UnconfirmedGoalRing() {
   </div>;
 }
 
-function TransferGoalCard({ plan, previous, onOpen }: { plan: ContributionCard; previous?: RingValue; onOpen: () => void }) {
+function TransferGoalCard({ plan, previous, onOpen, unassigned, onOpenSummary }: { plan: ContributionCard; previous?: RingValue; onOpen: () => void;
+  unassigned?: TransferSummary; onOpenSummary: (selection: SummarySelection) => void }) {
   const goal = plan.sourcePersonalGoal;
   const { sentCents, remainingCents, status } = goal;
   const reached = status === "complete" && remainingCents === 0;
   return <article className={`contribution-card${reached ? " reached" : ""}`} aria-labelledby={`contribution-${plan.kind}`}>
     <header>
-      <div><h2 id={`contribution-${plan.kind}`}>{title(plan.kind)}</h2>{plan.beneficiary && <p>{plan.beneficiary}</p>}</div>
+      <div><h2 id={`contribution-${plan.kind}`}>{title(plan.kind)}</h2>{plan.beneficiary && !unassigned && <p>{plan.beneficiary}</p>}</div>
       {reached && <span className="contribution-achieved"><Check size={16} aria-hidden="true" />Personal goal reached</span>}
     </header>
+    {unassigned && <TransferAmount heading={title(plan.kind)} summary={unassigned} unallocated onOpen={onOpenSummary} />}
     <div className="contribution-figure has-ring">
       <dl className="contribution-summary">
-        <div className="contribution-identified"><dt>Transfers sent</dt><dd>{sentCents === null ? "Not established" : money(sentCents, plan.currency)}</dd></div>
+        <div className="contribution-identified"><dt>{unassigned ? (plan.beneficiary ? `Sent toward the goal for ${plan.beneficiary}` : "Sent toward this goal") : "Transfers sent"}</dt><dd>{sentCents === null ? "Not established" : money(sentCents, plan.currency)}</dd></div>
         <div><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
         {remainingCents !== null && <div><dt>Remaining to send</dt><dd>{money(remainingCents, plan.currency)}</dd></div>}
       </dl>
@@ -75,7 +77,6 @@ function TransferGoalCard({ plan, previous, onOpen }: { plan: ContributionCard; 
 
 function TransferGoalDetails({ plan, evaluatedOn }: { plan: ContributionCard; evaluatedOn: string }) {
   const goal = plan.sourcePersonalGoal;
-  const payments = [...goal.payments].sort((a, b) => b.date.localeCompare(a.date));
   const forecast = plan.weeklyForecast;
   return <div className="contribution-details">
     <p>This personal goal counts posted transfers sent to {plan.beneficiary ? `the ${title(plan.kind)} for ${plan.beneficiary}` : `this ${title(plan.kind)}`} when the destination is identified.</p>
@@ -86,11 +87,37 @@ function TransferGoalDetails({ plan, evaluatedOn }: { plan: ContributionCard; ev
       <div><dt>Deadline</dt><dd><time dateTime={plan.deadline}>{date(plan.deadline)}</time></dd></div>
       <div><dt>Evaluated on</dt><dd><time dateTime={evaluatedOn}>{date(evaluatedOn)}</time></dd></div>
     </dl>
+    <RecordedTransfers goal={goal} currency={plan.currency} />
+    {forecast && <details className="contribution-forecast"><summary>Weekly forecast</summary><p>{forecast.count} planned × {money(forecast.amountCents, plan.currency)} = {money(forecast.totalCents, plan.currency)}. Excluded from transfers sent.</p><p>{forecast.assumption}</p></details>}
+  </div>;
+}
+
+function RecordedTransfers({ goal, currency }: { goal: SourcePersonalGoal; currency: string }) {
+  const payments = [...goal.payments].sort((a, b) => b.date.localeCompare(a.date));
+  return <>
     {payments.length ? <section className="contribution-payments"><h3>Recorded transfers</h3>
-      <ul>{payments.map(row => <li key={row.id}><time dateTime={row.date}>{date(row.date)}</time><strong>{money(row.amountCents, plan.currency)}</strong></li>)}</ul>
+      <ul>{payments.map(row => <li key={row.id}><time dateTime={row.date}>{date(row.date)}</time><strong>{money(row.amountCents, currency)}</strong></li>)}</ul>
     </section> : <p>{goal.status === "complete" ? "No eligible transfers were sent during this period." : "The available records do not establish a transfer total."}</p>}
     {goal.warnings.length > 0 && <section><h3>Source limitations</h3><ul>{[...new Set(goal.warnings.map(transferWarning))].map(w => <li key={w}>{w}</li>)}</ul></section>}
-    {forecast && <details className="contribution-forecast"><summary>Weekly forecast</summary><p>{forecast.count} planned × {money(forecast.amountCents, plan.currency)} = {money(forecast.totalCents, plan.currency)}. Excluded from transfers sent.</p><p>{forecast.assumption}</p></details>}
+  </>;
+}
+
+type SummarySelection = { heading: string; summary: TransferSummary };
+function TransferAmount({ heading, summary, onOpen, unallocated = false }: {
+  heading: string; summary: TransferSummary; onOpen: (selection: SummarySelection) => void; unallocated?: boolean;
+}) {
+  const goal = summary.sourcePersonalGoal;
+  const observed = goal.status === "partial";
+  return <div className={unallocated ? "contribution-unassigned" : undefined}>
+      <div className="contribution-figure"><dl className="contribution-summary"><div className="contribution-identified">
+        <dt>{unallocated ? `${heading} transfers without a goal assignment` : observed ? "Posted transfers observed" : "Transfers sent"}</dt>
+        <dd>{goal.sentCents === null ? "Not established" : money(goal.sentCents, summary.currency)}</dd>
+      </div></dl></div>
+      <p className="contribution-state"><span>{goal.status === "complete" ? "Year to date." :
+        observed ? "Partial transfer history." : "Transfer history unavailable."}{unallocated && " Excluded from personal goal progress."}</span></p>
+      <button type="button" className="contribution-open" onClick={() => onOpen({ heading: unallocated ? `Unassigned ${heading} transfers` : heading + " transfers", summary })}>
+        {unallocated ? "View unassigned transfers" : "View transfers sent"}<ChevronRight size={18} aria-hidden="true" />
+      </button>
   </div>;
 }
 
@@ -99,7 +126,7 @@ export default function ContributionsView({ worker, embedded = false }: { worker
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
-  const [selected, setSelected] = useState<ContributionCard | null>(null);
+  const [selected, setSelected] = useState<ContributionCard | SummarySelection | null>(null);
   const lastVerified = useRef<Partial<Record<ContributionCard["kind"], RingValue>>>({});
   const [previous, setPrevious] = useState<Partial<Record<ContributionCard["kind"], RingValue>>>({});
   useEffect(() => { lastVerified.current = {}; }, [worker.Endpoint, worker.ApiKey]);
@@ -130,11 +157,21 @@ export default function ContributionsView({ worker, embedded = false }: { worker
     {snapshot && <FinanceImportNotice gaps={[...new Set(snapshot.plans.flatMap(plan => contributionGaps(plan, snapshot)))]} />}
     <div className="contribution-cards">{(["rrsp", "resp"] as const).map(kind => {
       const plan = snapshot?.plans.find(p => p.kind === kind);
-      if (!plan || !snapshot) return <article className="contribution-card unavailable" key={kind}><h2>{title(kind)}</h2><p>{loading ? "Loading." : error ? "Data unavailable" : "Private goal not configured"}</p><span>No amount assumed</span></article>;
-      return <TransferGoalCard key={kind} plan={plan} previous={previous[kind]} onOpen={() => setSelected(plan)} />;
-    })}</div>
-    <Sheet open={selected !== null} onClose={() => setSelected(null)} title="Transfers sent" className="contribution-sheet" resetScrollOnOpen>
-      {selected && snapshot && <TransferGoalDetails plan={selected} evaluatedOn={snapshot.evaluatedOn} />}
+      const unassigned = snapshot?.unallocatedTransfers?.find(summary => summary.kind === kind);
+      if (!plan || !snapshot) return <article className="contribution-card unavailable" key={kind} aria-label={title(kind)}><h2>{title(kind)}</h2>
+        {unassigned && <TransferAmount heading={title(kind)} summary={unassigned} unallocated onOpen={setSelected} />}
+        <p>{loading ? "Loading." : error ? "Data unavailable" : "Private goal not configured"}</p>{!unassigned && <span>No amount assumed</span>}</article>;
+      return <TransferGoalCard key={kind} plan={plan} previous={previous[kind]} onOpen={() => setSelected(plan)} unassigned={unassigned} onOpenSummary={setSelected} />;
+    })}
+      {snapshot && <article className="contribution-card" aria-label="TFSA"><header><h2>TFSA</h2></header>
+        {snapshot.tfsaTransfers ? <TransferAmount heading="TFSA" summary={snapshot.tfsaTransfers} onOpen={setSelected} /> :
+          <p className="contribution-state">This PC has not supplied TFSA transfer history.</p>}</article>}
+    </div>
+    <Sheet open={selected !== null} onClose={() => setSelected(null)} title={selected && "summary" in selected ? selected.heading : "Transfers sent"} className="contribution-sheet" resetScrollOnOpen>
+      {selected && snapshot && ("summary" in selected ? <div className="contribution-details">
+        <p><time dateTime={selected.summary.from}>{date(selected.summary.from)}</time> to <time dateTime={selected.summary.through}>{date(selected.summary.through)}</time></p>
+        <RecordedTransfers goal={selected.summary.sourcePersonalGoal} currency={selected.summary.currency} />
+      </div> : <TransferGoalDetails plan={selected} evaluatedOn={snapshot.evaluatedOn} />)}
     </Sheet>
   </section>;
 }
