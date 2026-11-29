@@ -40,6 +40,8 @@ node scripts/Complete-FinanceTransactionRefresh.mjs --cycle <same-directory> --r
 
 The first command previews only. The second revalidates the reviewed revision and makes at most one apply request. A previously verified replay needs only preview and readback. After a lost response the owner rereads the ledger and receipts without resending. It verifies the expected native identities, amounts, dates, currency and description against the actual additions, checks preservation of existing ledger facts, and reports confirmed counts. A conflicting or unverifiable result needs a fresh review. The independently scheduled balances flow retains its own scope.
 
+For an owner authorised to apply complete batches only, keep capture and admission separate. Use the staged capture and the first CLI command. A partial preview ends that cycle even when it proposes new rows. Keep the source evidence and wait for a new complete capture. The combined `runFinanceTransactionOwner` includes the apply step and is unsuitable for that policy. Apply a reviewed complete preview only under the owner's existing authorisation.
+
 ## Storage and interpretation
 
 The worker writes the native collection to its private `finances/transaction-evidence/<sha256>.json` directory before the atomic ledger update. A receipt carries that hash, the stable digest of the collection, the account-scope hashes, and counts. New transactions also use the existing content-addressed finance preparation archive. Other registers, balance observations, decisions, investments, Contribution configuration and previous financial facts are outside this mutation.

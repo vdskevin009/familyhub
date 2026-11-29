@@ -336,6 +336,20 @@ test("process CLI previews, commits and replays over the paired local worker rou
 
         await rejectedBeforePost(["--endpoint", endpoint]);
         await rejectedBeforePost([]); // No attempt has been selected.
+        // A complete-only owner can end this cycle after preview despite a verified new row.
+        const shortAt = "2026-11-02T01:00:00.000Z", shortSource = linked(shortAt);
+        const shortCycle = transactionPageCycle(shortSource);
+        const short = JSON.stringify({...collection, retrievedAt:shortAt, cycleId:shortCycle,
+            linked:{...shortSource,cycleId:shortCycle}, pages:[{query,cycleId:shortCycle,collectedAt:shortAt,
+                requestCursor:null,result:{...nativePage(rows.slice(0,3)),result_count:4}}]});
+        await writeFile(sourceFile,short);
+        await writeFile(manifestFile,selection(short));
+        const held = await cli();
+        assert.deepEqual([held.stage,held.status,held.added,held.expected,held.received],
+            ["preview","partial",1,4,3]);
+        assert.deepEqual(await library.read(),before);
+        assert.equal(await readFile(requests,"utf8"),"1","A held partial made just its preview POST");
+        await writeFile(sourceFile,original);
         await writeFile(manifestFile, selection(original));
         const preview = await cli();
         assert.equal(preview.stage, "preview");
