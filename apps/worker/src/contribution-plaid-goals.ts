@@ -72,7 +72,13 @@ export function plaidContributionGoals(state:FinanceState, config:ContributionsC
         // display-label override, an amount, or a credit on the receiving account.
         const exact=rules.rules.find(r=>"labelEquals" in r && r.labelEquals===row.description.trim().replace(/\s+/gu," ").toUpperCase());
         if(exact && "labelEquals" in exact && exact.labelEquals!==row.description) continue;
-        const linked=config.plans.filter(p=>p.kind===kind && assigns(p,config,fact));
+        const explicitGoal = kind === "tfsa" ? undefined : config.ownerConfirmedPlaidGoals?.[kind];
+        const linked=config.plans.filter(p=>p.kind===kind &&
+            (explicitGoal===undefined ? assigns(p,config,fact) :
+                typeof explicitGoal==="string" && p.id===explicitGoal && row.currency===p.currency &&
+                row.date>=p.from && row.date<=p.through &&
+                !(config.sourcePersonalGoals??[]).some(rule=>rule.transfers?.some(t=>t.id===row.id &&
+                    hash(t.evidenceSha256) && (t.outcome==="unassigned" || (rule.planId!==p.id && t.outcome==="sent"))))));
         const target=linked.length===1 ? plans.get(linked[0].id)! : row.date>=from ? unmatched[kind] : null;
         if(!target) continue;
         if(linked.length>1) target.warnings.add("attribution-incomplete");

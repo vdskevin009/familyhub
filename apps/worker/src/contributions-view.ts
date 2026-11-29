@@ -17,7 +17,7 @@ export type ContributionDisplayPlan = ContributionPlan & {
  weeklyTransactionIds?: string[];
  weeklySchedule?: { amountCents: number; weekday: number; assumption: string };
 };
-export type ContributionsConfig = {schema:1;timezone:string;daysPerMonth:number;plans:ContributionDisplayPlan[];sourcePersonalGoals?:SentGoalPolicy[]};
+export type ContributionsConfig = {schema:1;timezone:string;daysPerMonth:number;plans:ContributionDisplayPlan[];sourcePersonalGoals?:SentGoalPolicy[]; ownerConfirmedPlaidGoals?: Partial<Record<"rrsp"|"resp", string>>};
 function dateOnly(d:Date){return d.toISOString().slice(0,10)}
 function weeklyProjection(plan:ContributionDisplayPlan,today:string,included:{id:string;amountCents:number}[]) {
  if(!plan.weeklySchedule)return null;
