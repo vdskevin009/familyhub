@@ -89,19 +89,27 @@ async function checkProject(browser, kind) {
     timezoneId:'America/Toronto', locale:'en-CA'});
   try {
     const page = await context.newPage(), unexpected = [], errors = [];
-    let corruptReceipt = false;
+    let responseShape = 'current';
     page.on('pageerror', e => errors.push(e.message));
     await context.addInitScript(config => localStorage.setItem('familyhub.worker.v1', JSON.stringify(config)), {Endpoint:endpoint, ApiKey:key});
     await context.route('**/*', async route => {
       const req = route.request(), url = new URL(req.url());
       if (url.origin === origin && req.method() === 'GET') return route.continue();
       if (url.origin === endpoint && ['OPTIONS','GET'].includes(req.method())) {
-        if (corruptReceipt && url.pathname === '/'+kind+'-project' && req.method() === 'GET') {
+        if (responseShape !== 'current' && url.pathname === '/'+kind+'-project' && req.method() === 'GET') {
           const response = await route.fetch();
           const body = await response.json();
-          const future = new Date(Date.now()+day).toISOString();
-          body.sync.latestAttempt = {attemptedAt:future,finishedAt:future,status:'success',reason:null,newListings:0};
-          body.sync.lastSuccess = null;
+          if (responseShape === 'older-worker') {
+            delete body.sync;
+            for (const item of [...body.cards, ...body.observations]) {
+              delete item.materialUpdatedAt;
+              delete item.listedOn;
+            }
+          } else {
+            const future = new Date(Date.now()+day).toISOString();
+            body.sync.latestAttempt = {attemptedAt:future,finishedAt:future,status:'success',reason:null,newListings:0};
+            body.sync.lastSuccess = null;
+          }
           return route.fulfill({response,json:body});
         }
         if (['/health','/'+kind+'-project'].includes(url.pathname)) return route.continue();
@@ -129,7 +137,7 @@ async function checkProject(browser, kind) {
     };
     const dates = card.locator('.project-listing-dates');
     await heading('Sync status unknown');
-    await expect(receipt).toContainText('No sync receipt is available.');
+    await expect(receipt).toContainText('No sync receipt is available to confirm success or failure.');
     await expect(receipt.locator('time')).toHaveCount(0);
 
     // Previously stored listings have no terminal run evidence and no invented publication/change date.
@@ -188,11 +196,23 @@ async function checkProject(browser, kind) {
     await expect(card).toHaveCount(2);
     await expect(card.filter({hasText:'-two'}).locator('.project-listing-dates')).toHaveCount(0);
     // Simulate only a damaged receipt in the GET response. Actual retained cards stay visible.
-    corruptReceipt = true;
+    responseShape = 'damaged-receipt';
     await refresh.click();
     await heading('Sync status unknown');
     await expect(receipt).not.toContainText(/0 new listings/);
     await expect(card).toHaveCount(2);
+    // An earlier worker returns the same listing evidence without the new projections.
+    // Neither a previous success nor a previous material date remains on screen.
+    responseShape = 'older-worker';
+    const oldShapeRead = page.waitForResponse(r => r.url() === endpoint+'/'+kind+'-project' && r.request().method() === 'GET');
+    await refresh.click();
+    await oldShapeRead;
+    await heading('Sync status unknown');
+    await expect(receipt.locator('time')).toHaveCount(0);
+    await expect(receipt).toContainText('No sync receipt is available to confirm success or failure.');
+    await expect(receipt).not.toContainText(/0 new listings/);
+    await expect(card).toHaveCount(2);
+    await expect(dates).toHaveCount(0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1));
     assert.deepEqual(unexpected, []); assert.deepEqual(errors, []);
     console.log('PASS Projects → '+sectionName[kind]+' 390px: CLI receipts, legacy unknown, stale complete zero, partial/failed/skipped, distinct sourced dates; zero browser writes');

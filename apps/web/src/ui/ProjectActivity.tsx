@@ -25,7 +25,7 @@ export function ProjectSyncNote({ sync }: { sync: ProjectSync }) {
     <h2>{heading}</h2>
     {attempt?.status === 'success' && <p>Covers the sources reported for this run.</p>}
     {attempt?.reason && <p>{syncReasons[attempt.reason]}</p>}
-    {!attempt && <p>No sync receipt is available.</p>}
+    {!attempt && <p>No sync receipt is available to confirm success or failure.</p>}
     {attempt && <dl>
       <div><dt>Last attempt</dt><dd><Timestamp at={attempt.attemptedAt}/></dd></div>
       <div><dt>Last success</dt><dd>{lastSuccess ? <Timestamp at={lastSuccess.finishedAt}/> : 'Unknown'}</dd></div>
