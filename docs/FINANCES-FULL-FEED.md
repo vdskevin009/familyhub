@@ -1,5 +1,7 @@
 # Finances full feed source contract
 
+For the ordinary multi-account transaction refresh and its capture, partial-status and readback contract, see [Native transaction refresh](FINANCE-TRANSACTION-REFRESH.md).
+
 FH-FIN-001 / FH-FIN-003 / FH-FIN-010; presentation FH-FIN-022.
 
 Local implementation only. `finances-full-feed.ts` prepares a private additive bundle and exposes optional `syncFinanceFeed` orchestration through the existing paired Finance API. It does not start a collector, enable a schedule, install a worker, or claim a live import.

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { once } from "node:events";
+import { createHash } from "node:crypto";
 import { financeFixture } from "./finance-fixture.mjs";
 
 test("private finance HTTP authorization, preview/apply, conflict and restart preserve source and unrelated state", async () => {
@@ -186,6 +187,64 @@ test("private finance HTTP authorization, preview/apply, conflict and restart pr
             protectedBytes,
         );
         assert.equal(await readFile(join(dir, "pairing-key.txt"), "utf8"), key);
+        // The same paired import route records a source gap even when there are no usable rows.
+        const from = "2026-01-01", through = "2026-10-31";
+        const query = {query_type:"transactions", date:{op:"between",val:[from, through]}, include_transfers:true};
+        const accounts = [{item_id:"fiction-institution", account_id:"fiction-account"}];
+        const coverage = {dataset:"transactions",availability:"ready",state:"full_history",is_complete_for_query:true,warning_codes:[]};
+        const collection = (at, body) => {
+            const rawLinkedAccounts = {isError:false,structuredContent:{
+                coverage:[coverage],
+                institutions:[{accounts,status:"linked",account_coverage:{...coverage,dataset:"accounts"}}],
+            }};
+            const cycleId = createHash("sha256").update(JSON.stringify([at,rawLinkedAccounts])).digest("hex");
+            return {
+                from, through, query, retrievedAt:at, cycleId, linkedAccounts:accounts,
+                linked:{cycleId, collectedAt:at,rawLinkedAccounts},
+                pages:[{cycleId, collectedAt:at, query, requestCursor:null, result:{coverage, has_more:false, ...body}}],
+            };
+        };
+        const incomplete = collection("2026-11-01T09:00:00Z",{result_count:2});
+        const preview = await (await post("/finances/import",{collection:incomplete,apply:false})).json();
+        assert.equal(preview.transactionRun.status,"partial");
+        assert.equal(preview.transactionRun.expected,2);
+        assert.equal(preview.transactionRun.received,0);
+        assert.deepEqual((await (await call("/finances",{headers})).json()), saved);
+        const requests = await Promise.all([1,2].map(() => post("/finances/import",{
+            collection:incomplete, apply:true, expectedRevision:saved.revision,
+        })));
+        assert.deepEqual(requests.map(r => r.status).sort(),[200,409]);
+        const partial = await (await call("/finances",{headers})).json();
+        assert.deepEqual(partial.data,saved.data);
+        assert.equal(partial.importedAt,saved.importedAt);
+        assert.equal(partial.transactionGaps.length,1);
+        await stop();
+        await start();
+        const replay = await (await post("/finances/import",{
+            collection:incomplete,apply:true,expectedRevision:partial.revision,
+        })).json();
+        assert.equal(replay.alreadyImported,true);
+        assert.equal(replay.state.revision,partial.revision);
+        // A fully evidenced empty native selection may complete a later run. It never erases history.
+        const complete = collection("2026-11-01T10:00:00Z",{result_count:0,items:[]});
+        const recovered = await (await post("/finances/import",{
+            collection:complete,apply:true,expectedRevision:partial.revision,
+        })).json();
+        assert.equal(recovered.transactionRun.status,"complete");
+        assert.deepEqual(recovered.state.transactionGaps,[]);
+        assert.deepEqual(recovered.state.data,saved.data);
+        assert.deepEqual(recovered.state.decisions,saved.decisions);
+        assert.deepEqual(recovered.state.imports,saved.imports);
+        const evidence = recovered.state.transactionRefreshes.at(-1).evidenceHash;
+        const bytes = await readFile(join(dir,"finances","transaction-evidence",evidence + ".json"));
+        assert.equal(createHash("sha256").update(bytes).digest("hex"),evidence);
+        assert.deepEqual(JSON.parse(bytes),complete);
+        const outdated = await (await post("/finances/import",{
+            collection:incomplete,apply:true,expectedRevision:recovered.state.revision,
+        })).json();
+        assert.deepEqual(outdated.state.transactionGaps,[]);
+        assert.equal(outdated.state.revision,recovered.state.revision);
+        assert.ok(!logs.includes("fiction-account"));
         assert.ok(!logs.includes(key));
         assert.ok(!logs.includes("TWIG + OWL"));
     } finally {

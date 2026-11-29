@@ -2,7 +2,7 @@ import type { FinanceState } from './finance-model.js';
 
 /** Private configuration only. No household defaults or fiscal interpretation. */
 export type ContributionPlan = {
-  from: string; through: string; currency: string; targetAccountId: string;
+  from: string; through: string; currency: string; targetAccountId?: string;
   personalGoalCents: number;
   debitAccounts: string[];
   exactTransferDescriptions: string[]; unassignedTransferDescriptions?: string[]; verifiedTransferTransactionIds?: string[];
@@ -13,9 +13,10 @@ function day(value: string): string {
   return value;
 }
 /** Observed outgoing transfers are NOT confirmed contributions or contribution room. */
-export function contributionProgress(state: FinanceState, plan: ContributionPlan, asOf: string) {
+export function contributionProgress(state: FinanceState, plan: ContributionPlan, asOf: string, sourceGoalSelected = false) {
   day(plan.from); day(plan.through); day(asOf);
-  if (plan.from > plan.through || !Number.isSafeInteger(plan.personalGoalCents) || plan.personalGoalCents <= 0 || !/^[A-Z]{3}$/.test(plan.currency) || !plan.targetAccountId || !plan.debitAccounts.length || (!plan.exactTransferDescriptions.length && !(plan.verifiedTransferTransactionIds ?? []).length) || plan.exactTransferDescriptions.some(s => !s.trim()) || new Set(plan.debitAccounts).size !== plan.debitAccounts.length || plan.debitAccounts.includes(plan.targetAccountId)) throw new Error('Invalid private contribution plan.');
+  const standardFields = plan.targetAccountId && (plan.exactTransferDescriptions.length || plan.verifiedTransferTransactionIds?.length);
+  if (plan.from > plan.through || !Number.isSafeInteger(plan.personalGoalCents) || plan.personalGoalCents <= 0 || !/^[A-Z]{3}$/.test(plan.currency) || (!sourceGoalSelected && !standardFields) || !plan.debitAccounts.length || plan.exactTransferDescriptions.some(s => !s.trim()) || new Set(plan.debitAccounts).size !== plan.debitAccounts.length || (plan.targetAccountId && plan.debitAccounts.includes(plan.targetAccountId))) throw new Error('Invalid private contribution plan.');
   const end = asOf < plan.through ? asOf : plan.through;
   const data = state.data;
   // Existing ledger collection time is not a provider source-as-of timestamp.
@@ -24,7 +25,7 @@ export function contributionProgress(state: FinanceState, plan: ContributionPlan
   const excluded: { id: string; reason: string }[] = [];
   if (!data) warnings.add('source-unavailable');
   const accounts = new Map(data?.accounts.map(a => [a.id, a]) ?? []);
-  if (!accounts.has(plan.targetAccountId)) warnings.add('destination-unverified');
+  if (!plan.targetAccountId || !accounts.has(plan.targetAccountId)) warnings.add('destination-unverified');
   for (const id of plan.debitAccounts) {
     if (accounts.get(id)?.currency !== plan.currency) warnings.add('source-account-unverified');
     const coverage = data?.coverage.find(c => c.accountId === id);

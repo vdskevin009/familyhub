@@ -45,6 +45,6 @@ export default function PeriodNavigator({ range, onChange, scope, label = "Perio
             <strong aria-live="polite">{rangeLabel(range)}</strong>
             <button className="button secondary" type="button" aria-label={mode === "year" ? "Next year" : "Next month"} disabled={Boolean(scope && next.from > scope.to)} onClick={() => change(next)}><ChevronRight size={18} /></button>
         </div>}
-        {scope && <small>Reported coverage: {scope.from} to {scope.to}. Amounts are not extrapolated for incomplete months.</small>}
+        {scope && <small>Selectable dates: {scope.from} to {scope.to}. Amounts are not extrapolated for incomplete months.</small>}
     </fieldset>;
 }
