@@ -1,0 +1,94 @@
+import {createHash} from "node:crypto";
+import {open, realpath} from "node:fs/promises";
+import {join, resolve} from "node:path";
+import type {FinanceState, FinanceTransaction} from "./finance-model.js";
+import {normalizeInstitutionName, type OwnerTransferRules} from "./contribution-owner-rules.js";
+
+type Account = {accountId:string; identitySha256:string; currency:string; ownerId?:string|null};
+type NativeRow = {id:string; accountId:string; date:string; currency:string; outflowCents:number;
+    labelSha256:string; page:number; record:number};
+type OwnerProof = {schema:string; institution:string; issuerEvidenceSha256:string; mappingEvidenceSha256:string;
+    capturedAt:string; from:string; through:string; accounts:Account[]; pages:string[]; rows:NativeRow[]};
+export type ProvenPlaidDebitSource = {row:FinanceTransaction; account:Account};
+const sha = (value:string|Buffer) => createHash("sha256").update(value).digest("hex");
+const hash = (v:unknown):v is string => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
+const id = (v:unknown):v is string => typeof v === "string" && v.trim().length > 0 && v.length <= 200;
+const day = (v:unknown):v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+    Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v;
+const failure = () => new Error("The private Plaid contribution evidence could not be verified.");
+const keys = (v:unknown, required:string[], optional:string[]=[]) => v !== null && typeof v === "object" &&
+    !Array.isArray(v) && required.every(k=>Object.hasOwn(v,k)) &&
+    Object.keys(v).every(k=>required.includes(k)||optional.includes(k));
+
+async function readFixed(root:string, name:string, maximum:number) {
+    const path = join(root,"contributions",name);
+    if (resolve(await realpath(path)) !== resolve(path)) throw failure();
+    const file = await open(path,"r");
+    try {
+        const info=await file.stat();
+        if (!info.isFile() || info.size<1 || info.size>maximum) throw failure();
+        const bytes=Buffer.alloc(info.size);
+        let position=0;
+        while(position<bytes.length) {
+            const read=await file.read(bytes,position,bytes.length-position,position);
+            if(!read.bytesRead) throw failure();
+            position+=read.bytesRead;
+        }
+        if((await file.stat()).size!==bytes.length) throw failure();
+        return bytes;
+    } finally {await file.close();}
+}
+
+/** The operator seals this bounded, derived document after verifying the authenticated
+ * issuer and original account crosswalk. No API creates the document or its seal.
+ * Distinct local evidence of both checks is required, even if a row says "Plaid". */
+export async function readPlaidContributionRows(directory:string, state:FinanceState, rules:OwnerTransferRules, now:Date) {
+    try {
+        const root=await realpath(directory);
+        const sealed=(await readFixed(root,"plaid-owner-proof.sha256",68)).toString("ascii").trim();
+        const bytes=await readFixed(root,"plaid-owner-proof.json",12_000_000);
+        if(!hash(sealed) || sha(bytes)!==sealed) throw failure();
+        const p:OwnerProof=JSON.parse(bytes.toString("utf8"));
+        if(!state.data || !keys(p,["schema","institution","issuerEvidenceSha256","mappingEvidenceSha256","capturedAt","from","through","accounts","pages","rows"]) ||
+            p.schema!=="familyhub.plaid-owner-goals.v1" || normalizeInstitutionName(p.institution)!==rules.institution ||
+            !hash(p.issuerEvidenceSha256) || !hash(p.mappingEvidenceSha256) ||
+            !day(p.from) || !day(p.through) || p.from>p.through || typeof p.capturedAt!=="string" ||
+            !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(p.capturedAt) ||
+            !Number.isFinite(Date.parse(p.capturedAt)) || Date.parse(p.capturedAt)>now.getTime()+300_000 ||
+            p.through>p.capturedAt.slice(0,10) || !Array.isArray(p.accounts) || !p.accounts.length || p.accounts.length>100 ||
+            !Array.isArray(p.pages) || !p.pages.length || p.pages.length>100 || !p.pages.every(hash) ||
+            new Set(p.pages).size!==p.pages.length || !Array.isArray(p.rows) || p.rows.length>30_000) throw failure();
+        const accounts=new Map<string,Account>();
+        for(const a of p.accounts) {
+            const saved=state.data.accounts.find(account=>account.id===a?.accountId);
+            if(!keys(a,["accountId","identitySha256","currency"],["ownerId"]) ||
+                !saved || !saved.identity || accounts.has(a.accountId) || !hash(a.identitySha256) ||
+                sha(saved.identity)!==a.identitySha256 || a.currency!==saved.currency || !/^[A-Z]{3}$/.test(a.currency) ||
+                (a.ownerId!=null && !id(a.ownerId))) throw failure();
+            accounts.set(a.accountId,a);
+        }
+        const active=new Map(state.data.transactions.map(row=>[row.id,row]));
+        if(active.size!==state.data.transactions.length) throw failure();
+        const seen=new Set<string>(), coordinates=new Set<string>(), facts:ProvenPlaidDebitSource[]=[];
+        for(const native of p.rows) {
+            if(!keys(native,["id","accountId","date","currency","outflowCents","labelSha256","page","record"]) ||
+                typeof native.id!=="string" || !/^plaid:[a-f0-9]{64}$/.test(native.id) || !hash(native.labelSha256) ||
+                !day(native.date) || native.date<p.from || native.date>p.through ||
+                !Number.isSafeInteger(native.outflowCents) || !Number.isInteger(native.page) || native.page<1 || native.page>p.pages.length ||
+                !Number.isInteger(native.record) || native.record<1 || native.record>500) throw failure();
+            const account=accounts.get(native.accountId), row=active.get(native.id);
+            const coordinate=native.page+":"+native.record;
+            if(!account || !row || seen.has(row.id) || coordinates.has(coordinate) || row.accountId!==account.accountId ||
+                row.status!=="posted" || row.currency!==account.currency || row.currency!==native.currency ||
+                row.date!==native.date || row.outflowCents!==native.outflowCents || sha(row.description)!==native.labelSha256 ||
+                row.fingerprint!==row.id.slice(6) || row.occurrence!==1 || row.sources.length!==1 ||
+                row.sources[0].name!=="Plaid Transactions" || row.sources[0].sha256!==p.pages[native.page-1] ||
+                row.sources[0].page!==native.page || row.sources[0].record!==native.record) throw failure();
+            seen.add(row.id); coordinates.add(coordinate); facts.push({row,account});
+        }
+        // A silently omitted active row could be a reversal. Only the verified
+        // account subset is evaluated; wholly unverified accounts stay outside it.
+        if(state.data.transactions.some(row=>accounts.has(row.accountId) && row.id.startsWith("plaid:") && !seen.has(row.id))) throw failure();
+        return facts;
+    } catch {throw failure();}
+}
