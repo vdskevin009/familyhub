@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronRight, CircleAlert } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import type { WorkerConfig } from "../types";
 import { useAnimatedGoalCents } from "../ui/useAnimatedGoalCents";
 import { CardSkeleton } from "../ui/CardSkeleton";
@@ -16,14 +16,10 @@ const title = (kind: ContributionCard["kind"]) => kind === "rrsp" ? "RRSP" : "RE
 const money = (cents: number, currency: string) => new Intl.NumberFormat("en-CA", { style: "currency", currency, maximumFractionDigits: 2 }).format(cents / 100);
 const date = (day: string) => new Intl.DateTimeFormat("en-CA", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(day + "T12:00:00Z"));
 type RingValue = Pick<ContributionCard, "goalCents" | "beneficiary" | "deadline" | "from" | "currency"> & { cents: number; evaluatedOn: string };
-function GoalRing({ plan, sentCents, previous, evaluatedOn, identifiedOnly = false }: { plan: ContributionCard; sentCents: number; previous?: RingValue; evaluatedOn: string; identifiedOnly?: boolean }) {
-  const scope = useMemo(() => ({}), [plan.kind, plan.goalCents, plan.deadline, plan.from, plan.beneficiary, plan.currency]);
+function GoalRing({ plan, sentCents, cents, evaluatedOn, identifiedOnly = false }: { plan: ContributionCard; sentCents: number; cents: number; evaluatedOn: string; identifiedOnly?: boolean }) {
   const clamped = Math.min(100, sentCents / plan.goalCents * 100);
-  const sameGoal = previous?.goalCents === plan.goalCents && previous.deadline === plan.deadline && previous.from === plan.from && previous.beneficiary === plan.beneficiary && previous.currency === plan.currency;
-  const initial = previous ? (sameGoal && evaluatedOn >= previous.evaluatedOn ? previous.cents : sentCents) : 0;
-  const cents = useAnimatedGoalCents(sentCents, scope, evaluatedOn, !identifiedOnly, initial);
   const percent = cents / plan.goalCents * 100;
-  const label = formattedPercent(percent);
+  const label = (identifiedOnly ? "≥" : "") + formattedPercent(identifiedOnly ? Math.floor(percent * 10) / 10 : percent);
   const tone = goalVisualState(plan, evaluatedOn);
   const compact = label.length > 9;
   return <div className={`contribution-ring${identifiedOnly ? " contribution-ring-identified" : ""}`}
@@ -36,7 +32,7 @@ function GoalRing({ plan, sentCents, previous, evaluatedOn, identifiedOnly = fal
           strokeDashoffset={100 - Math.min(100, percent)} />
       </svg>
       <div className="contribution-ring-centre">
-        <span className={compact ? "contribution-ring-number compact" : "contribution-ring-number"}>{label}{identifiedOnly && <span className="sr-only"> of personal goal.</span>}</span>
+        <span className={compact ? "contribution-ring-number compact" : "contribution-ring-number"}>{label}{identifiedOnly && <span className="sr-only"> of personal goal recorded.</span>}</span>
         {tone === "reached" && percent >= 100 && <span className="goal-reached-check" aria-hidden="true"><Check strokeWidth={3} /></span>}
       </div>
     </div>
@@ -60,23 +56,25 @@ function UnconfirmedGoalRing() {
 function TransferGoalCard({ plan, previous, evaluatedOn, onOpen }: { plan: ContributionCard; previous?: RingValue; evaluatedOn: string; onOpen: () => void }) {
   const goal = plan.sourcePersonalGoal;
   const { sentCents, remainingCents, status } = goal;
+  const scope = useMemo(() => ({}), [plan.kind, plan.goalCents, plan.deadline, plan.from, plan.beneficiary, plan.currency]);
+  const sameGoal = previous?.goalCents === plan.goalCents && previous.deadline === plan.deadline && previous.from === plan.from && previous.beneficiary === plan.beneficiary && previous.currency === plan.currency;
+  const initial = previous ? (sameGoal && evaluatedOn >= previous.evaluatedOn ? previous.cents : sentCents ?? 0) : 0;
+  const cents = useAnimatedGoalCents(sentCents ?? 0, scope, evaluatedOn, sentCents !== null, initial);
   const tone = goalVisualState(plan, evaluatedOn);
   const reached = tone === "reached";
   return <article className={`contribution-card${reached ? " reached" : ""}`} aria-labelledby={`contribution-${plan.kind}`} data-goal-tone={tone}>
     <header>
       <div><h2 id={`contribution-${plan.kind}`}>{title(plan.kind)}</h2>{plan.beneficiary && <p>{plan.beneficiary}</p>}</div>
-      {tone !== "neutral" && <span className="goal-tone-caption contribution-achieved">{goalStateLabel[tone]}</span>}
+      {status === "complete" && tone !== "neutral" && <span className="goal-tone-caption contribution-achieved">{goalStateLabel[tone]}</span>}
     </header>
     <div className="contribution-figure has-ring">
-      {sentCents === null ? <UnconfirmedGoalRing /> : <GoalRing plan={plan} previous={previous} evaluatedOn={evaluatedOn} sentCents={sentCents} identifiedOnly={status !== "complete"} />}
       <dl className="contribution-summary">
-        <div className="contribution-identified"><dt>{status === "partial" && sentCents !== null ? "Transfers observed" : "Transfers sent"}</dt><dd>{sentCents === null ? "Not established" : money(sentCents, plan.currency)}</dd></div>
+        <div className="contribution-identified"><dt>{status === "partial" && sentCents !== null ? "Transfers observed" : "Transfers sent"}</dt><dd>{sentCents === null ? "Not established" : <><span data-goal-amount="" aria-label={money(sentCents, plan.currency)}>{money(cents, plan.currency)}</span></>}</dd></div>
         <div><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
         {remainingCents !== null && <div><dt>Remaining to send</dt><dd>{money(remainingCents, plan.currency)}</dd></div>}
       </dl>
+      {sentCents === null ? <UnconfirmedGoalRing /> : <GoalRing plan={plan} evaluatedOn={evaluatedOn} sentCents={sentCents} cents={cents} identifiedOnly={status !== "complete"} />}
     </div>
-    {status !== "complete" && <p className="contribution-state"><CircleAlert size={16} aria-hidden="true" />
-      <span>{status === "partial" ? "Partial transfer history." : "Transfer total unavailable."}</span></p>}
     <button type="button" className="contribution-open" onClick={onOpen}>View transfers sent<ChevronRight size={18} aria-hidden="true" /></button>
   </article>;
 }
@@ -86,6 +84,7 @@ function TransferGoalDetails({ plan, evaluatedOn }: { plan: ContributionCard; ev
   const forecast = plan.weeklyForecast;
   return <div className="contribution-details">
     <p>Only posted transfers with an identified destination count toward this goal.</p>
+    {goal.status === "partial" && <p>Partial transfer history. The amounts shown are the transfers recorded so far.</p>}
     <dl className="contribution-detail-summary">
       <div><dt>Transfers sent</dt><dd>{goal.sentCents === null ? "Not established" : money(goal.sentCents, plan.currency)}</dd></div>
       <div><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
@@ -119,8 +118,6 @@ function TransferAmount({ heading, summary, onOpen }: {
         <dt>{observed ? "Posted transfers observed" : "Transfers sent"}</dt>
         <dd>{goal.sentCents === null ? "Not established" : money(goal.sentCents, summary.currency)}</dd>
       </div></dl></div>
-      <p className="contribution-state"><span>{goal.status === "complete" ? "Year to date." :
-        observed ? "Partial transfer history." : "Transfer history unavailable."}</span></p>
       <button type="button" className="contribution-open" onClick={() => onOpen({ heading: heading + " transfers", summary })}>
         View transfers sent<ChevronRight size={18} aria-hidden="true" />
       </button>
@@ -144,7 +141,7 @@ export default function ContributionsView({ worker, embedded = false }: { worker
       const values: Partial<Record<ContributionCard["kind"], RingValue>> = {};
       for (const plan of result.plans) {
         const { status, sentCents } = plan.sourcePersonalGoal;
-        if (status === "complete" && sentCents !== null) values[plan.kind] = { goalCents: plan.goalCents, from: plan.from, deadline: plan.deadline,
+        if (status !== "unavailable" && sentCents !== null) values[plan.kind] = { goalCents: plan.goalCents, from: plan.from, deadline: plan.deadline,
           beneficiary: plan.beneficiary, currency: plan.currency, cents: sentCents, evaluatedOn: result.evaluatedOn };
       }
       setPrevious(lastVerified.current);

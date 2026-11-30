@@ -71,7 +71,7 @@ export function WeeklySpendingPreview({ state, status, onOpen }: {
       event.preventDefault();
       if (motion) {
         motion.seed = model;
-        motion.revealed.add("preview");
+        if (hasData) motion.revealed.add("preview");
       }
       onOpen();
     }}>

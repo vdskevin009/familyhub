@@ -25,6 +25,9 @@
   align-items: start;
 }
 .today-cockpit > *, .today-goals-pair > * { min-width: 0; }
+.today-metrics { display:grid; gap:clamp(10px, 2.4vw, 24px); min-width:0; }
+.today-goals .goal-summary-dial .goal-reached-check { position:absolute; inset:auto 9% 9% auto; }
+.today-goals .goal-summary-dial .goal-reached-check svg { width:.72rem; height:.72rem; transform:none; }
 .today-goals {
   padding: clamp(12px, 2.2vw, 22px);
   border: 1px solid var(--goal-border);
@@ -115,7 +118,7 @@
 .today-goals .today-dashboard-note { color: var(--goal-muted); }
 @media (min-width: 1050px) {
   .today-cockpit { grid-template-columns: minmax(0, .95fr) minmax(0, 1.2fr); }
-  .today-weekly-slot { grid-column: 1 / -1; }
+  .today-metrics { grid-column: 1; }
 }
 @media (max-width: 859px) {
   .proactive-shell .today-dashboard .today-intro {

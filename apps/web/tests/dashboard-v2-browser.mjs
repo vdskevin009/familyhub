@@ -328,7 +328,7 @@ async function collectDashboard(page, mode, width, height, motion) {
   await page.goto(origin + "/familyhub/");
   await awaitPercent("rrsp", 60);
   await page.getByRole("link", { name: /Explore weekly spending/ }).waitFor();
-  const tfsa = page.getByRole("button", { name: /TFSA.*987\.65.*Posted transfers observed/ });
+  const tfsa = page.getByRole("button", { name: /TFSA.*987\.65.*recorded transfers/ });
   await tfsa.waitFor();
   assert.equal(await tfsa.locator(".goal-summary-track").count(), 1);
   assert.equal(await tfsa.locator("[data-goal-percent], .goal-summary-arc").count(), 0);
@@ -400,8 +400,13 @@ async function collectDashboard(page, mode, width, height, motion) {
   mode.name = "partial"; await refresh.click();
   await page.waitForFunction(() => document.querySelector('[data-goal-kind="rrsp"]')?.dataset.goalState === "identified");
   assert.equal(await resp.getAttribute("data-goal-state"), "unknown");
-  assert.equal(await goal.locator("[data-goal-amount]").innerText(), "$3,600");
-  assert.equal(await goal.locator("[data-goal-percent]").count(), 0);
+  await goal.locator("[data-goal-amount]").filter({hasText:"$3,600"}).waitFor();
+  await goal.locator("[data-goal-percent]").filter({hasText:"≥60%"}).waitFor();
+  assert.equal(await goal.getAttribute("data-goal-tone"), "observed");
+  assert.equal(await goal.locator("[data-goal-arc]").getAttribute("stroke-dashoffset"), "40");
+  assert.doesNotMatch(await goal.innerText(), /Partial transfer history|Goal due/);
+  assert.match(await goal.getAttribute("aria-label"), /Partial transfer history/);
+  assert.ok(await preview.evaluate(el => el.closest(".today-weekly-slot").previousElementSibling.classList.contains("today-goals")));
   mode.name = "old-sent";
   const oldResponse = page.waitForResponse(r => r.url() === goalsUrl && r.status() === 200);
   await refresh.click(); await oldResponse;
