@@ -510,7 +510,7 @@ try {
         await page.waitForURL(url => url.searchParams.get("view") === "contributions");
         await page.getByRole("heading", {name: "Contributions", exact: true}).waitFor();
         await pairThroughSettings(page, otherWorker, secondKey, "scope-b");
-        await page.getByText("Source unavailable", { exact: true }).first().waitFor();
+        await page.getByRole("button", { name: /Goals unavailable/ }).waitFor();
         assert.equal(await page.locator("[data-goal-amount]").count(), 0, "Switching the paired source clears the previous amounts");
         assert.doesNotMatch(await page.locator("main").innerText(), /\$3,600|\$1,000|\$120/);
         await page.getByRole("navigation", { name: /^(Main|Mobile) navigation$/ }).getByRole("button", { name: "Finances", exact: true }).click();
