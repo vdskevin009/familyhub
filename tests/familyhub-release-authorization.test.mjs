@@ -14,8 +14,7 @@ const exercise=async(f)=>{
  const out={};
  const github={rest:{git:{getRef:async()=>({data:f.main})},actions:{
    getWorkflowRun:async(input)=>{assert.equal(input.run_id,123);return {data:f.run}},
-   listArtifactsForWorkflowRun:async()=>({data:{artifacts:f.artifacts}}),
- }}};
+ }},request:async(method,input)=>{assert.equal(method,"GET /repos/{owner}/{repo}/actions/runs/{run_id}/artifacts");assert.equal(input.run_id,123);return {data:{artifacts:f.artifacts}}}};
  await runScript({payload:{workflow_run:f.signal,repository:{id:1}},repo:{owner:"o",repo:"r"}},github,{setOutput:(key,v)=>{out[key]=v}});
  return out;
 };
