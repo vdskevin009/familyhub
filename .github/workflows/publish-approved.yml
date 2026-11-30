@@ -44,7 +44,7 @@ jobs:
                 run.head_repository.id !== context.payload.repository.id || run.head_branch !== 'main' ||
                 run.head_sha !== sha || run.event !== 'push' || run.conclusion !== 'success' ||
                 String(run.run_attempt) !== attempt) throw Error('The approved build is not a successful main build');
-            const { data: snapshot } = await github.rest.actions.listArtifactsForWorkflowRun({ ...repo, run_id: Number(id) });
+            const { data: snapshot } = await github.request('GET /repos/{owner}/{repo}/actions/runs/{run_id}/artifacts', { ...repo, run_id: Number(id) });
             const name = 'tested-build-' + id + '-' + attempt;
             const artifacts = snapshot.artifacts.filter(item => item.name === name && !item.expired);
             if (artifacts.length !== 1 || !/^sha256:[a-f0-9]{64}$/.test(artifacts[0].digest || '')) {
