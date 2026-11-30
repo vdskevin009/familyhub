@@ -121,8 +121,8 @@ try {
     assert.equal(await identifiedRings.count(), 0);
     assert.equal(await progress.getAttribute("value"), "37.5");
     assert.equal(await rrsp.locator(".contribution-ring-centre").innerText(), "37.5%");
-    const order = await rrsp.evaluate(card => card.querySelector(".contribution-ring").getBoundingClientRect().bottom <= card.querySelector(".contribution-summary").getBoundingClientRect().top);
-    assert.ok(order, "Goal amounts are below the ring");
+    const order = await rrsp.evaluate(card => card.querySelector(".contribution-ring").getBoundingClientRect().left >= card.querySelector(".contribution-summary").getBoundingClientRect().right);
+    assert.ok(order, "Goal amounts sit to the left of the ring");
     assert.equal(await progress.getAttribute("aria-label"), "RRSP: progress toward your personal goal");
     assert.match(await progress.getAttribute("aria-valuetext"), /^37\.5% of goal\./);
     assert.match(await words(rrsp), /\$1,500\.00.+\$4,000\.00.+\$2,500\.00/);
@@ -202,11 +202,11 @@ try {
     // Historical envelopes may carry a positive recipient value, projected payments, inferred
     // allocation and source dates. None can stand in for a missing outgoing projection.
     for (const [state, title, neutralCount, subtotalCount] of [
-      ["partial", "Partial transfer history", 0, 2],
-      ["partial-empty", "Partial transfer history", 2, 0],
+      ["partial", "Transfers observed", 0, 2],
+      ["partial-empty", "Not established", 2, 0],
       ["old-sent", "Not established", 2, 0], ["legacy-ready", "Not established", 2, 0], ["legacy-authority", "Not established", 1, 0],
       ["legacy-both", "Not established", 2, 0], ["legacy-unknown-beneficiary", "Not established", 2, 0],
-      ["legacy-zero", "Not established", 1, 0], ["source-unavailable", "Transfer total unavailable", 2, 0],
+      ["legacy-zero", "Not established", 1, 0], ["source-unavailable", "Not established", 2, 0],
       ["no-goal", "Private goal not configured", 0, 0], ["malformed", "Data unavailable", 0, 0],
       ["offline", "Data unavailable", 0, 0],
     ]) {
@@ -219,9 +219,9 @@ try {
       assert.doesNotMatch(await words(rrsp), /goal reached|goal exceeded|remaining to send/i, state);
       if (subtotalCount) {
         const ring = rrsp.locator("[data-contribution-identified]");
-        assert.equal(await ring.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "37.5%");
+        await ring.locator(".contribution-ring-number").filter({hasText:/37\.5%/}).waitFor(); assert.equal(await ring.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "≥37.5%");
         assert.equal(await ring.locator(".contribution-ring-centre > :not(.contribution-ring-number)").count(), 0);
-        assert.match(await words(rrsp), /Partial transfer history/);
+        assert.doesNotMatch(await words(rrsp), /Partial transfer history/);
         assert.equal(await ring.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
       } else {
         assert.doesNotMatch(await words(rrsp), /[0-9]%|\$0\.00|\$1,500\.00|\$123\.45|\$400\.00/, state);
@@ -255,7 +255,7 @@ try {
         continue;
       }
       await card.getByText(amount, {exact:true}).waitFor();
-      assert.match(await words(card), /Partial transfer history/);
+      assert.doesNotMatch(await words(card), /Partial transfer history/);
       assert.doesNotMatch(await words(card), /personal goal|%|remaining/i);
       const details = card.getByRole("button",{name:"View transfers sent",exact:true});
       await details.focus(); await page.keyboard.press("Enter"); await dialog.waitFor();

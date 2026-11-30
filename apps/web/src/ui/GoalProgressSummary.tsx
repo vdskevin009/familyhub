@@ -39,7 +39,10 @@ function formatMoney(cents: number, currency: string) {
 function ConfirmedFigures({ plan, sentCents, evaluatedOn, scope, variant, animate }: Pick<Props, "plan" | "evaluatedOn" | "variant" | "animate"> & { scope: object; sentCents: number }) {
   const cents = useAnimatedGoalCents(sentCents, scope, evaluatedOn, animate);
   const percent = cents / plan.goalCents * 100;
-  const label = formatContributionPercent(percent);
+  const identified = plan.sourcePersonalGoal.status === "partial";
+  const tone = goalVisualState(plan, evaluatedOn, animate);
+  const formatted = formatContributionPercent(identified && variant === "cockpit" ? Math.floor(percent * 10) / 10 : percent);
+  const label = identified && variant === "cockpit" ? "≥" + formatted : formatted;
   // Exceptionally large percentages need room outside the circle at either density.
   const outside = label.length > (variant === "compact" ? 6 : 8);
   return <>
@@ -50,11 +53,12 @@ function ConfirmedFigures({ plan, sentCents, evaluatedOn, scope, variant, animat
           strokeDasharray="100" strokeDashoffset={100 - Math.min(100, percent)} />
       </svg>
       {!outside && <span data-goal-percent="" className={label.length > 4 ? "smaller" : undefined}>{label}</span>}
+      {variant === "cockpit" && tone === "reached" && percent >= 100 && <span className="goal-reached-check"><Check strokeWidth={3} /></span>}
     </span>
     <strong className="goal-summary-kind">{plan.kind.toUpperCase()}</strong>
     <span className="goal-summary-figures">
       {outside && <span data-goal-percent="">{label} · </span>}
-      <span data-goal-amount="">{formatMoney(cents, plan.currency)}</span> sent of <span data-goal-target="">{formatMoney(plan.goalCents, plan.currency)}</span>
+      <span data-goal-amount="">{formatMoney(cents, plan.currency)}</span>{variant === "compact" && <> sent of <span data-goal-target="">{formatMoney(plan.goalCents, plan.currency)}</span></>}{variant === "cockpit" && <span className="sr-only" data-goal-target="">{formatMoney(plan.goalCents, plan.currency)}</span>}
     </span>
   </>;
 }
@@ -78,18 +82,14 @@ export function GoalProgressSummary({ plan, evaluatedOn, scopeKey, hasImportGap,
   return <><button type="button" aria-haspopup="dialog" className={"goal-summary goal-summary-" + variant} data-goal-kind={plan.kind}
     data-goal-state={evidence} data-goal-tone={tone} aria-label={description + (goalStateLabel[tone] ? " " + goalStateLabel[tone] + "." : "") + " Personal goal due " + deadline + ". View goal details."}
     onClick={event => { noteSheetActivation(event.nativeEvent); setOpenedScope(goalScope); }}>
-    {evidence === "confirmed" && sentCents !== null ? <ConfirmedFigures plan={plan} sentCents={sentCents} evaluatedOn={evaluatedOn} scope={goalScope} variant={variant} animate={animate} /> : <>
+    {sentCents !== null && (evidence === "confirmed" || variant === "cockpit") ? <ConfirmedFigures plan={plan} sentCents={sentCents} evaluatedOn={evaluatedOn} scope={goalScope} variant={variant} animate={animate} /> : <>
       <span className="goal-summary-dial goal-summary-no-value" aria-hidden="true">-</span>
       <strong className="goal-summary-kind">{name}</strong>
       <span className="goal-summary-figures">
         {evidence === "identified" && <><span data-goal-amount="">{observed}</span> sent · </>}
-        <span>{status === "partial" ? "Partial transfer history" : "Not established"}</span>
+        <span>{variant === "cockpit" ? "—" : status === "partial" ? "Partial transfer history" : "Not established"}</span>
       </span>
     </>}
-    {variant === "cockpit" && tone !== "neutral" && <span className="goal-tone-caption">
-      {tone === "reached" ? <span className="goal-reached-check" aria-hidden="true"><Check strokeWidth={3} /></span> : goalStateLabel[tone]}
-    </span>}
-    {variant === "cockpit" && <span className="goal-summary-deadline">Goal due <time dateTime={plan.deadline}>{deadline}</time></span>}
   </button>
     <Sheet open={openedScope === goalScope} onClose={() => setOpenedScope(null)} title={name + " personal goal"}
       className="goal-summary-sheet" resetScrollOnOpen

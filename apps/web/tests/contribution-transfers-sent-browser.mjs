@@ -53,12 +53,12 @@ try {
                         const sent = mode === "empty" ? 0 : ["wrong-bank", "no-policy"].includes(mode) ? null : total;
                         const complete = mode === "empty" || mode === "clean";
                         const plan = fixture.config.plans.find(p => p.kind === kind);
-                        assert.equal(await card.locator(".contribution-identified dd").innerText(), sent === null ? "Not established" : money(sent));
+                        await card.locator(".contribution-identified dd").filter({hasText:sent === null ? "Not established" : money(sent)}).waitFor(); assert.equal(await card.locator(".contribution-identified dd").innerText(), sent === null ? "Not established" : money(sent));
                         assert.equal(await card.getByRole("progressbar").count(), complete ? 1 : 0);
                         assert.equal(await card.getByText("Remaining to send", {exact:true}).count(), complete ? 1 : 0);
                         if (complete) assert.ok((await card.innerText()).includes(money(plan.personalGoalCents - sent)));
                         if (mode === "mixed" || mode === "partial-at-goal") {
-                            assert.match(await card.innerText(), /Partial transfer history/);
+                            assert.doesNotMatch(await card.innerText(), /Partial transfer history/);
                             assert.equal(await card.getByText(/A matching transfer is pending/).count(), 0, "Specific source limitations stay in the transfer details");
                         }
                         if (!complete) assert.doesNotMatch(await card.innerText(), /goal reached|goal exceeded/i);
@@ -68,6 +68,7 @@ try {
                         const sheet = page.getByRole("dialog", {name: "Transfers sent", exact: true});
                         await sheet.waitFor();
                         if (mode === "mixed" || mode === "partial-at-goal") {
+                            await sheet.getByText(/Partial transfer history/).waitFor();
                             const limitations = sheet.getByRole("list").filter({hasText: /A matching transfer is pending/});
                             assert.equal(await limitations.count(), kind === "rrsp" ? 1 : 0);
                         }

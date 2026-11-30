@@ -177,16 +177,16 @@ try {
     mode = baseline ? "legacy-authority" : "partial";
     const refresh = page.getByRole("button", { name: "Refresh contributions", exact: true });
     await refresh.click();
-    await rrsp.getByText(baseline ? "Partial data. Progress unconfirmed." : /Partial transfer history/).waitFor();
+    await rrsp.getByText(baseline ? "Partial data. Progress unconfirmed." : "Transfers observed").waitFor();
     assert.equal(await progress.count(), 0);
     assert.doesNotMatch(await rrsp.innerText(), /Amount remaining|Remaining to send|Goal reached|Goal exceeded/);
     let identifiedContrast = null;
     let neutralContrast = null;
     if (!baseline) {
       const observed = rrsp.locator("[data-contribution-identified]");
-      assert.equal(await observed.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "37.5%");
+      await observed.locator(".contribution-ring-number").filter({hasText:/37\.5%/}).waitFor(); assert.equal(await observed.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "≥37.5%");
       assert.equal(await observed.locator(".contribution-ring-centre > :not(.contribution-ring-number)").count(), 0);
-      assert.match(await rrsp.innerText(), /Partial transfer history/);
+      assert.doesNotMatch(await rrsp.innerText(), /Partial transfer history/);
       assert.match(await rrsp.innerText(), /\$1,500\.00/);
       assert.equal(await rrsp.locator("[data-ring-fill], progress, meter, [aria-valuenow], [aria-valuetext]").count(), 0);
       const tone = await observed.evaluate(el => {
