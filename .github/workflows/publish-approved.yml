@@ -1,0 +1,116 @@
+name: Publish authorized FamilyHub build
+on:
+  workflow_run:
+    workflows: [FamilyHub release authorization]
+    types: [completed]
+
+permissions: {}
+concurrency:
+  group: familyhub-pages-publication
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'create' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.actor.id == 21633145 &&
+      github.event.workflow_run.triggering_actor.id == 21633145
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      publish: ${{ steps.resolve.outputs.publish }}
+      html_digest: ${{ steps.verify.outputs.html_digest }}
+    steps:
+      - name: Resolve the approved, current, successful build
+        id: resolve
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const signal = context.payload.workflow_run;
+            const match = /^(familyhub-release(?:-check)?)\/([1-9]\d*)-([1-9]\d*)-([0-9a-f]{40})$/.exec(signal.head_branch || '');
+            if (!match) throw Error('Invalid release branch');
+            const [, mode, id, attempt, sha] = match;
+            const repo = context.repo;
+            const { data: main } = await github.rest.git.getRef({ ...repo, ref: 'heads/main' });
+            if (sha !== main.object.sha || sha !== signal.head_sha) throw Error('Approval is stale or not tied to current main');
+            const { data: run } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: Number(id) });
+            if (run.workflow_id !== 356683443 || run.repository.id !== context.payload.repository.id ||
+                run.head_repository.id !== context.payload.repository.id || run.head_branch !== 'main' ||
+                run.head_sha !== sha || run.event !== 'push' || run.conclusion !== 'success' ||
+                String(run.run_attempt) !== attempt) throw Error('The approved build is not a successful main build');
+            const { data: snapshot } = await github.rest.actions.listArtifactsForWorkflowRun({ ...repo, run_id: Number(id) });
+            const name = 'tested-build-' + id + '-' + attempt;
+            const artifacts = snapshot.artifacts.filter(item => item.name === name && !item.expired);
+            if (artifacts.length !== 1 || !/^sha256:[a-f0-9]{64}$/.test(artifacts[0].digest || '')) {
+              throw Error('The exact tested artifact is missing, expired or has no digest');
+            }
+            core.setOutput('sha', sha);
+            core.setOutput('run', id);
+            core.setOutput('artifact_name', name);
+            core.setOutput('publish', String(mode === 'familyhub-release'));
+      - name: Download exact artifact from the approved run
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.resolve.outputs.run }}
+          name: ${{ steps.resolve.outputs.artifact_name }}
+      - name: Verify tested revision and all file digests
+        id: verify
+        env:
+          APPROVED_SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          tar -xf tested-build.tar
+          test "$(cat build.revision)" = "$APPROVED_SHA"
+          sha256sum --check build.sha256
+          test -f apps/web/dist/.nojekyll
+          cmp apps/web/dist/index.html apps/web/dist/404.html
+          echo "html_digest=$(sha256sum apps/web/dist/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.resolve.outputs.publish == 'true'
+        with:
+          path: apps/web/dist
+
+  deploy:
+    if: needs.prepare.outputs.publish == 'true'
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Refuse a superseded release before publication
+        uses: actions/github-script@v7
+        env:
+          APPROVED_SHA: ${{ needs.prepare.outputs.sha }}
+        with:
+          script: |
+            const { data: main } = await github.rest.git.getRef({ ...context.repo, ref: 'heads/main' });
+            if (main.object.sha !== process.env.APPROVED_SHA) throw Error('Main changed after approval');
+      - name: Publish the tested files
+        uses: actions/deploy-pages@v4
+        id: deployment
+      - name: Confirm the published home page matches the artifact
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          EXPECTED: ${{ needs.prepare.outputs.html_digest }}
+        run: |
+          for attempt in {1..8}; do
+            if curl --fail --silent --show-error --max-time 12 "${PAGE_URL%/}/?release=${GITHUB_RUN_ID}-${attempt}" -o live.html &&
+               echo "$EXPECTED  live.html" | sha256sum --check --status; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "The live index did not match the approved artifact" >&2
+          exit 1

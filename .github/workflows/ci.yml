@@ -1,4 +1,4 @@
-name: Build, test and deploy
+name: Build and test FamilyHub
 on:
   push:
     branches: [main]
@@ -27,7 +27,7 @@ jobs:
       - name: Typecheck React app and local worker
         run: npm run typecheck
       - name: Verify browser shard coverage
-        run: node --test tests/ci-browser-shard.test.mjs
+        run: node --test tests/ci-browser-shard.test.mjs tests/familyhub-release-authorization.test.mjs
       - name: Build React PWA and local worker once
         env:
           VITE_MAIL_RETRIEVAL_MODE: plugin-only
@@ -47,7 +47,7 @@ jobs:
           name: ${{ steps.identity.outputs.artifact_name }}
           path: tested-build.tar
           if-no-files-found: error
-          retention-days: 2
+          retention-days: 14
 
   unit:
     needs: compile
@@ -195,22 +195,3 @@ jobs:
           tar -xf tested-build.tar
           test "$(cat build.revision)" = "$GITHUB_SHA"
           sha256sum --check build.sha256
-      - uses: actions/upload-pages-artifact@v3
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        with:
-          path: apps/web/dist
-
-  deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy
-        id: deployment
-        uses: actions/deploy-pages@v4
