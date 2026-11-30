@@ -120,6 +120,9 @@ try {
     assert.equal(await neutralRings.count(), 0);
     assert.equal(await identifiedRings.count(), 0);
     assert.equal(await progress.getAttribute("value"), "37.5");
+    assert.equal(await rrsp.locator(".contribution-ring-centre").innerText(), "37.5%");
+    const order = await rrsp.evaluate(card => card.querySelector(".contribution-ring").getBoundingClientRect().bottom <= card.querySelector(".contribution-summary").getBoundingClientRect().top);
+    assert.ok(order, "Goal amounts are below the ring");
     assert.equal(await progress.getAttribute("aria-label"), "RRSP: progress toward your personal goal");
     assert.match(await progress.getAttribute("aria-valuetext"), /^37\.5% of goal\./);
     assert.match(await words(rrsp), /\$1,500\.00.+\$4,000\.00.+\$2,500\.00/);
@@ -180,6 +183,7 @@ try {
         if (state === "near-target") assert.doesNotMatch(await words(rrsp), /goal reached|goal exceeded/i);
         if (state === "at-target") {
           assert.match(await words(rrsp), /goal reached/i);
+          await rrsp.locator(".contribution-ring-centre .goal-reached-check").waitFor();
           assert.equal(await rrsp.locator(".goal-reached-check").count(), 1);
           assert.equal(await rrsp.locator("[data-contribution-ring]").getAttribute("data-goal-tone"), "reached");
         }
@@ -215,7 +219,9 @@ try {
       assert.doesNotMatch(await words(rrsp), /goal reached|goal exceeded|remaining to send/i, state);
       if (subtotalCount) {
         const ring = rrsp.locator("[data-contribution-identified]");
-        assert.match(await words(ring), /37\.5%.*Partial/);
+        assert.equal(await ring.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "37.5%");
+        assert.equal(await ring.locator(".contribution-ring-centre > :not(.contribution-ring-number)").count(), 0);
+        assert.match(await words(rrsp), /Partial transfer history/);
         assert.equal(await ring.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
       } else {
         assert.doesNotMatch(await words(rrsp), /[0-9]%|\$0\.00|\$1,500\.00|\$123\.45|\$400\.00/, state);

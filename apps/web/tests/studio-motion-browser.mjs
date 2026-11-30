@@ -185,13 +185,14 @@ try {
     if (!baseline) {
       const observed = rrsp.locator("[data-contribution-identified]");
       assert.equal(await observed.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "37.5%");
-      assert.match((await observed.innerText()).replace(/\s+/g, " "), /Partial/);
+      assert.equal(await observed.locator(".contribution-ring-centre > :not(.contribution-ring-number)").count(), 0);
+      assert.match(await rrsp.innerText(), /Partial transfer history/);
       assert.match(await rrsp.innerText(), /\$1,500\.00/);
       assert.equal(await rrsp.locator("[data-ring-fill], progress, meter, [aria-valuenow], [aria-valuetext]").count(), 0);
       const tone = await observed.evaluate(el => {
         const fill = getComputedStyle(el.querySelector("[data-identified-fill]")).stroke;
         const track = getComputedStyle(el.querySelector(".contribution-ring-track")).stroke;
-        const certainty = el.querySelector(".contribution-ring-certainty");
+        const certainty = el.querySelector(".contribution-ring-number");
         return { fill, track, ink: getComputedStyle(certainty).color, surface: getComputedStyle(el.closest(".contribution-card")).backgroundColor,
           animations: el.getAnimations({ subtree: true }).length, labelWidth: certainty.getBoundingClientRect().width, circleWidth: el.querySelector("svg").getBoundingClientRect().width };
       });
@@ -207,7 +208,7 @@ try {
       await rrsp.locator(".contribution-identified dd").filter({ hasText: /^Not established$/ }).waitFor();
       const neutral = rrsp.locator("[data-contribution-unconfirmed]");
       await neutral.waitFor();
-      assert.match((await neutral.innerText()).replace(/\s+/g, " "), /^Not established$/);
+      assert.equal(await neutral.innerText(), "—");
       assert.equal(await observed.count(), 0);
       assert.doesNotMatch(await rrsp.innerText(), /\b0\s*%|\$0\.00/);
       assert.equal(await rrsp.locator("[data-ring-fill], progress, meter, [aria-valuenow], [aria-valuetext]").count(), 0);

@@ -1,4 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
+import { WeeklyMotionContext, type WeeklyMotionSession } from "./weekly-motion";
+import { weeklySpendingHref } from "./finance-weekly-spending";
 import { Bell, CalendarDays, CircleDollarSign, Download, FileText, HeartHandshake, Home, Mail, MoreHorizontal, ChevronRight, Settings2, TrendingDown, ShoppingBasket } from "lucide-react";
 import { viewFromQuery } from "./domain";
 import { primaryDestination } from "./navigation";
@@ -16,7 +19,39 @@ const ProjectsView = lazy(() => import("./views/ProjectsView"));
 const VehicleProjectView = lazy(() => import("./views/VehicleProjectView"));
 const PropertyProjectView = lazy(() => import("./views/PropertyProjectView"));
 const MortgageView = lazy(() => import("./views/MortgageView"));
-const FinancesView = lazy(() => import("./views/FinancesView"));
+const loadFinancesView = () => import("./views/FinancesView");
+let loadedFinancesView: Awaited<ReturnType<typeof loadFinancesView>>["default"] | undefined;
+const LazyFinancesView = lazy(loadFinancesView);
+async function loadWeeklyTransitionTarget() {
+  let timeout = 0;
+  try {
+    await Promise.race([
+      loadFinancesView().then(module => { loadedFinancesView = module.default; }, () => {}),
+      new Promise<void>(resolve => { timeout = window.setTimeout(resolve, 175); }),
+    ]);
+  } finally { window.clearTimeout(timeout); }
+}
+function isToday(search: string) {
+  const view = new URLSearchParams(search).get("view");
+  return view === null || view === "today";
+}
+function weeklyMorph(update: () => void) {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  if (!document.startViewTransition || reduced.matches || !document.querySelector(".weekly-shared-surface") ||
+      document.documentElement.hasAttribute("data-weekly-transition")) { update(); return; }
+  const root = document.documentElement;
+  root.setAttribute("data-weekly-transition", "");
+  const clear = () => root.removeAttribute("data-weekly-transition");
+  try {
+    const transition = document.startViewTransition(() => flushSync(update));
+    // An unsupported or superseded animation must never block navigation.
+    void transition.ready.catch(() => {});
+    void transition.finished.then(clear, clear);
+  } catch {
+    clear();
+    update();
+  }
+}
 const CoursesView = lazy(() => import("./views/CoursesView"));
 const NotificationsView = lazy(() => import("./views/NotificationsView"));
 import { noteSheetActivation, PageHeader } from "./ui/primitives";
@@ -55,6 +90,7 @@ const otherViews: Array<{ id: AppView; label: string; description: string; icon:
 export default function App() {
   const state = useFamilyHubState();
   const workerContextKey = useMemo(() => crypto.randomUUID(), [state.worker.Endpoint, state.worker.ApiKey]);
+  const weeklyMotion = useMemo<WeeklyMotionSession>(() => ({ revealed: new Set(), seed: null }), [workerContextKey]);
   const [view, setView] = useState<AppView>(viewFromQuery());
   const [routeKey, setRouteKey] = useState(location.search);
   const [animateMobileNav, setAnimateMobileNav] = useState(false);
@@ -63,6 +99,8 @@ export default function App() {
   const [installed, setInstalled] = useState(() => runningStandalone());
   const scrollPositions = useRef(new Map<string, number>());
   const routeRef = useRef(routeKey); routeRef.current = routeKey;
+  const FinancesView = loadedFinancesView ?? LazyFinancesView;
+  const navigationEpoch = useRef(0);
   const startAtTop = useRef(false);
   const mainRef = useRef<HTMLElement>(null);
   const documentViews = [{ id: "invoices", label: "Invoices" }, { id: "desjardins", label: "Desjardins" }, { id: "blue-cross", label: "Blue Cross" }] as const;
@@ -102,11 +140,22 @@ export default function App() {
       // Purchase info owns a same-URL history entry; its Back closes the modal only.
       const purchase = document.querySelector<HTMLElement>(".grocery-purchases[data-purchase-dialog-url]");
       if (purchase?.dataset.purchaseDialogUrl === location.href && purchase.querySelector("dialog[open]")) return;
+      navigationEpoch.current++;
       scrollPositions.current.set(routeRef.current, window.scrollY);
       startAtTop.current = false;
-      setAnimateMobileNav(false);
-      setView(viewFromQuery());
-      setRouteKey(location.search);
+      const oldSearch = routeRef.current;
+      const nextSearch = location.search;
+      const update = () => {
+        setAnimateMobileNav(false);
+        setView(viewFromQuery());
+        setRouteKey(nextSearch);
+      };
+      if (oldSearch === weeklySpendingHref && isToday(nextSearch)) {
+        weeklyMorph(() => {
+          update();
+          requestAnimationFrame(() => document.querySelector<HTMLElement>(".weekly-preview")?.focus({ preventScroll: true }));
+        });
+      } else update();
     };
     window.addEventListener("popstate", onBack);
     return () => window.removeEventListener("popstate", onBack);
@@ -137,11 +186,29 @@ export default function App() {
     if (url.origin !== location.origin || url.pathname !== location.pathname) return;
     scrollPositions.current.set(routeKey, window.scrollY);
     startAtTop.current = url.searchParams.has("tab") || url.searchParams.has("record");
-    setAnimateMobileNav(animateNav);
-    history.pushState({}, "", url);
-    setView(viewFromQuery());
-    setRouteKey(url.search);
-    requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
+    const epoch = ++navigationEpoch.current;
+    const enteringWeekly = isToday(routeKey) && url.search === weeklySpendingHref;
+    if (!enteringWeekly && !isToday(url.search)) weeklyMotion.seed = null;
+    const update = () => {
+      if (epoch !== navigationEpoch.current || (enteringWeekly && location.search === url.search)) return;
+      setAnimateMobileNav(animateNav);
+      history.pushState({}, "", url);
+      setView(viewFromQuery());
+      setRouteKey(url.search);
+      requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
+    };
+    if (!enteringWeekly || !document.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      update();
+    } else if (loadedFinancesView) weeklyMorph(update);
+    else {
+      // Only a real Weekly open may prime the lazy chunk. A slow/erroring load
+      // falls through to the normal suspense/error boundary instead of blocking.
+      void loadWeeklyTransitionTarget().then(() => {
+        if (epoch !== navigationEpoch.current) return;
+        if (loadedFinancesView) weeklyMorph(update);
+        else update();
+      });
+    }
   };
   const navigate = (next: AppView, animateNav = false) => {
     const url = new URL(location.href);
@@ -168,6 +235,7 @@ export default function App() {
     <div className="app-stage">
       <div className="shell-tools"><button type="button" className="icon-button" title="Notifications" aria-label="Open notifications" onClick={() => navigate("notifications")}><Bell size={19} aria-hidden="true" /></button></div>
       <main className="app-main" id="main-content" tabIndex={-1} ref={mainRef}>
+        <WeeklyMotionContext.Provider value={weeklyMotion}>
         <SectionBoundary key={view} label={pageName} onHome={() => navigate("today")}>
         <Suspense fallback={<div role="status" className="notice">Loading section…</div>}>
         {view === "today" && <TodayView key={workerContextKey} hub={state} onNavigate={navigate} onOpenTarget={openTarget} commandOpen={commandOpen} onCommandOpenChange={setCommandOpen} />}
@@ -188,6 +256,7 @@ export default function App() {
         {view === "more" && <MoreView hub={state} installAvailable={Boolean(installPrompt)} installed={installed} onInstall={() => void installApp()} />}
         </Suspense>
         </SectionBoundary>
+        </WeeklyMotionContext.Provider>
       </main>
     </div>
     <nav className="bottom-nav" aria-label="Mobile navigation" data-animate={animateMobileNav ? "pointer" : undefined}
