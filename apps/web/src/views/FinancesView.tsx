@@ -1,3 +1,4 @@
+import { SkeletonList } from "../ui/primitives";
 import { displayFinanceError } from "../finance-error-copy";
 import { useFinanceAccountHistory } from "../use-finance-account-history";
 import FinanceMonthlyAccounts from "./FinanceMonthlyAccounts";
@@ -763,7 +764,7 @@ export default function FinancesView({
                                 evaluatedOn={goals.contributions!.evaluatedOn} hasImportGap={contributionGaps(plan, goals.contributions!).length > 0}
                                 scopeKey={goalScope} onOpen={() => onNavigate("contributions")} />)}
                             {goals.contributionsStatus === "error" && <p role="status">{goals.contributions ? "Could not refresh the goals. Showing the last received values." : "Contribution goals are unavailable."}</p>}
-                            {goals.contributionsStatus === "loading" && !goals.contributions && <p role="status">Loading contribution goals…</p>}
+                            {goals.contributionsStatus === "loading" && !goals.contributions && <SkeletonList label="Loading contribution goals" count={1} />}
                             {goals.contributionsStatus === "ready" && goals.contributions?.plans.length === 0 && <p>No contribution goals were returned.</p>}
                         </section>}
                         <nav aria-label="Related household areas" className="weekly-destinations">

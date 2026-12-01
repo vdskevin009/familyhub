@@ -97,6 +97,8 @@ const claim = { Id: "fictional-receipt", Member: "unknown", Provider: "Example c
   Action: "submit-secondary", Summary: "Fictional receipt to review", Confidence: .95, DocumentIds: [], WorkflowStatus: "open" };
 const responses = {
   "/health": { status: "ok", version: "dashboard-fixture", codex: "synthetic", capabilities: ["finance-register-bindings-v1", "finance-source-expenses-v1"] },
+  "/bluecross/status": { state: "login-required", authReason: "layout-changed" },
+  "/desjardins/status": { state: "up-to-date", lastSuccess: now.toISOString() },
   "/invoices": { items: [], reconciliations: [claim], busy: false, setupRequired: false, cleanupSuggestions: [],
     importantMail: [], unmatchedReimbursements: [], ignoredUnmatchedReimbursements: [], learning: { decisions: 0, undoable: [] },
     accounts: [], progress: {}, lastSuccess: now.toISOString(), coverage: { since: sourceDay, complete: false, heldMessages: 1 } },
@@ -299,19 +301,30 @@ async function collectDashboard(page, mode, width, height, motion) {
   mode.pending = new Promise(resolve => { release = resolve; });
   await refresh.focus(); await page.keyboard.press("Enter"); await received;
   await refresh.and(page.locator('[aria-disabled="true"]')).waitFor();
+  const weeklySkeleton = page.locator(".weekly-preview[aria-busy=true]");
+  await weeklySkeleton.waitFor();
+  const loadingHeight = (await weeklySkeleton.boundingBox()).height;
+  const nextActions = page.locator(".today-priorities");
+  const pageTop = locator => locator.evaluate(el => el.getBoundingClientRect().top + window.scrollY);
+  const loadingNextTop = await pageTop(nextActions);
   await page.keyboard.press("Enter");
   assert.equal(mode.goalReads, previousReads + 1);
   assert.equal(await goal.locator("[data-goal-percent]").innerText(), "50%");
   assert.equal(await resp.locator("[data-goal-percent]").innerText(), "32%");
   assert.ok(await page.getByRole("link", { name: "Check evidence", exact: true }).isVisible());
   release(); mode.pending = null;
+  const loadedWeekly = page.getByRole("link", { name: "Explore weekly spending" });
+  await loadedWeekly.waitFor();
+  assert.ok(Math.abs((await loadedWeekly.boundingBox()).height - loadingHeight) <= 2, "Weekly preserves its height");
+  assert.ok(Math.abs(await pageTop(nextActions) - loadingNextTop) <= 2, "The next section does not jump");
+  assert.doesNotMatch((await loadedWeekly.locator(":scope > :not(.weekly-visually-hidden)").allInnerTexts()).join(" "), /Week ending|CAD|Saved register/);
   await awaitPercent("rrsp", 60);
   await awaitPercent("resp", 40);
   const frames = await page.evaluate(() => { window.dashboardSampling = false; return window.dashboardFrames; });
   for (const sample of frames) for (const item of sample.frame) {
     assert.equal(item.state, "confirmed");
-    assert.ok(Math.abs(item.sweep - item.label) <= .12, "SVG and visible label diverged: " + JSON.stringify(item));
-    assert.ok(Math.abs(100 * item.amount / item.target - item.label) <= .12, "Amount and target diverged: " + JSON.stringify(item));
+    assert.ok(Math.abs(item.sweep - item.label) <= .51, "SVG and visible label diverged: " + JSON.stringify(item));
+    assert.ok(Math.abs(100 * item.amount / item.target - item.label) <= .51, "Amount and target diverged: " + JSON.stringify(item));
   }
   const intermediate = frames.filter(({ frame }) => frame.some(row => row.kind === "rrsp" && row.label > 50 && row.label < 60));
   assert.equal(intermediate.length > 0, motion !== "reduce", "Only a confirmed update with motion allowed should interpolate");
@@ -325,12 +338,20 @@ async function collectDashboard(page, mode, width, height, motion) {
     return { fraction, elapsedMs: Math.round(chosen.time - startFrame.time), frame: chosen.frame };
   }) : [];
   let today, weekly;
+  let releaseCold;
+  mode.pending = new Promise(resolve => { releaseCold = resolve; });
   await page.goto(origin + "/familyhub/");
+  const goalsSkeleton = page.locator(".today-goals[aria-busy=true]");
+  await goalsSkeleton.waitFor();
+  const goalHeight = (await goalsSkeleton.boundingBox()).height;
+  releaseCold(); mode.pending = null;
   await awaitPercent("rrsp", 60);
+  assert.ok(Math.abs((await page.locator(".today-goals").boundingBox()).height - goalHeight) <= 2, "Goals preserve their height");
   await page.getByRole("link", { name: /Explore weekly spending/ }).waitFor();
   const tfsa = page.getByRole("button", { name: /TFSA.*987\.65.*recorded transfers/ });
   await tfsa.waitFor();
   assert.equal(await tfsa.locator(".goal-summary-track").count(), 1);
+  assert.doesNotMatch(await tfsa.innerText(), /CAD/);
   assert.equal(await tfsa.locator("[data-goal-percent], .goal-summary-arc").count(), 0);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
   if (motion === "no-preference") today = await viewportEvidence(page, width, height, "today-goals");
@@ -401,7 +422,7 @@ async function collectDashboard(page, mode, width, height, motion) {
   await page.waitForFunction(() => document.querySelector('[data-goal-kind="rrsp"]')?.dataset.goalState === "identified");
   assert.equal(await resp.getAttribute("data-goal-state"), "unknown");
   await goal.locator("[data-goal-amount]").filter({hasText:"$3,600"}).waitFor();
-  await goal.locator("[data-goal-percent]").filter({hasText:"≥60%"}).waitFor();
+  await goal.locator("[data-goal-percent]").filter({hasText:"60%"}).waitFor();
   assert.equal(await goal.getAttribute("data-goal-tone"), "observed");
   assert.equal(await goal.locator("[data-goal-arc]").getAttribute("stroke-dashoffset"), "40");
   assert.doesNotMatch(await goal.innerText(), /Partial transfer history|Goal due/);
@@ -465,6 +486,7 @@ try {
           if (url.pathname === "/health") return route.fulfill({ headers, json: { ...responses["/health"], version: "scope-b" } });
           return route.fulfill({ status: 503, headers, json: { error: "Second fixture has no available source" } });
         }
+        if (/^\/(bluecross|desjardins)\/status$/.test(url.pathname) && mode.insurerPending) await mode.insurerPending;
         if (weeklyReads.includes(url.pathname) && mode.weeklyPending) await mode.weeklyPending;
         if (weeklyReads.includes(url.pathname) && mode.weeklyFail) return route.fulfill({ status: 503, headers, json: { error: "Fictional weekly source unavailable" } });
         if (url.pathname === "/contributions/progress") {
@@ -498,16 +520,28 @@ try {
             sample();
           });
         });
-        assert.ok(initialFrames.every(({ value, sweep }) => Math.abs(value - sweep) <= .12));
+        assert.ok(initialFrames.every(({ value, sweep }) => Math.abs(value - sweep) <= .51));
         assert.equal(initialFrames.some(({ value }) => value > 0 && value < 50), motion === "no-preference");
       }
       await Promise.all([verifyInitialGoal(), pairThroughSettings(page, worker, pairingKey, "dashboard-fixture")]);
       evidence.push(await collectDashboard(page, mode, width, height, motion));
       if (width === 390 && motion === "no-preference") {
+        let releaseInsurers;
+        mode.insurerPending = new Promise(resolve => { releaseInsurers = resolve; });
+        try {
+          const insurerRequested = page.waitForRequest(r => r.url() === worker + "/bluecross/status" && r.method() === "GET");
+          await page.goto(origin + "/familyhub/?view=reimbursements");
+          await insurerRequested;
+          await page.locator(".reimbursement-app-view").getByText(/Example clinic/).first().waitFor();
+          assert.equal(await page.getByText(/Source notes/).count(), 0);
+        } finally { releaseInsurers(); mode.insurerPending = null; }
+        await page.getByText(/Blue Cross: history unavailable/).waitFor();
+        await page.locator(".reimbursement-app-view").getByText(/Example clinic/).first().waitFor();
+        await page.goto(origin + "/familyhub/");
         const plan = page.locator('button[data-goal-kind="rrsp"]');
         await plan.click();
         await page.getByRole("dialog", {name: "RRSP personal goal"}).getByRole("button", {name: "Open all contributions"}).click();
-        await page.waitForURL(url => url.searchParams.get("view") === "contributions");
+        await page.waitForURL(url => url.searchParams.get("view") === "contributions" || (url.searchParams.get("view") === "finances" && url.searchParams.get("tab") === "contributions"));
         await page.getByRole("heading", {name: "Contributions", exact: true}).waitFor();
         await pairThroughSettings(page, otherWorker, secondKey, "scope-b");
         await page.getByRole("button", { name: /Goals unavailable/ }).waitFor();

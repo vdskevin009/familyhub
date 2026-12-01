@@ -1,3 +1,4 @@
+import { SkeletonList } from "../ui/primitives";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Building2, ChevronLeft, ChevronRight, CreditCard, SlidersHorizontal } from "lucide-react";
 import { shiftMonth } from "../finance-trends";
@@ -43,7 +44,7 @@ export default function FinanceMonthlyAccounts({ read, history, selection, onSel
       <strong aria-live="polite">{month ? monthLabel(month) : "Accounts"}</strong>
       <button type="button" className="icon-button" aria-label="Next month" disabled={!month || !resolved.lastMonth || month >= resolved.lastMonth || read.status === "loading"} onClick={() => chooseMonth(shiftMonth(month, 1))}><ChevronRight size={19} aria-hidden="true" /></button>
     </div><button type="button" className="button secondary accounts-filter-button" ref={filterAnchor} aria-haspopup="dialog" aria-controls={filterId} aria-expanded={filters} onClick={() => setFilters(true)}><SlidersHorizontal size={17} aria-hidden="true" />Filters</button></div><small className="accounts-scope">{scopeName} · {selection.currency}</small></div>
-    {read.status === "loading" && <p className="accounts-status" role="status">Loading account versions…</p>}
+    {read.status === "loading" && <SkeletonList label="Loading account versions" count={1} />}
     {read.status === "error" && <p className="accounts-status" role="status">Recent versions are unavailable. Refresh to reload from your PC.</p>}
     {read.status === "unsupported" && <p className="accounts-status" role="status">Update the PC to see newer versions. The history is still available.</p>}
     {history.status === "error" && <p className="accounts-status" role="status">Archived history unavailable. Older values are not reconstructed.</p>}

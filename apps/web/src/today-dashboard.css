@@ -180,3 +180,12 @@
   .today-weekly-slot .weekly-preview .weekly-bars { margin-block: 5px; }
   .today-weekly-slot .weekly-preview .weekly-bar { grid-template-rows: auto 30px auto; row-gap: 3px; }
 }
+.today-goals-pair { --today-dial-size:clamp(78px,25vw,126px); }
+.today-goals-pair .goal-summary-dial,.today-goals-pair .card-skeleton-circle,.today-goals-pair .today-goal-empty-ring {
+  width:var(--today-dial-size); max-width:100%;
+}
+.today-goals-pair .card-skeleton { padding:5px; row-gap:4px; }
+.today-goals-pair .card-skeleton-lines { width:80%; gap:4px; min-height:calc(.97rem * 1.2 + .79rem * 1.35 + 4px); align-content:center; }
+.today-goals-pair .card-skeleton-lines i { margin-inline:auto; }
+.today-goals-pair .card-skeleton-lines i:nth-child(2) { display:none; }
+.today-goals-pair .today-goal-missing { min-height:100%; }

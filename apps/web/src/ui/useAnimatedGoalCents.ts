@@ -28,7 +28,7 @@ export function useAnimatedGoalCents(amount: number, scope: object, evaluatedOn:
     const start = performance.now();
     // Each new update starts from the actually drawn figure, even if the preceding one was interrupted.
     function paint(now: number) {
-      const progress = Math.min(1, Math.max(0, (now - start) / 600));
+      const progress = Math.min(1, Math.max(0, (now - start) / 830));
       if (progress === 1) { finish(); return; }
       const eased = 1 - (1 - progress) ** 3;
       const cents = Math.round(from + (amount - from) * eased);

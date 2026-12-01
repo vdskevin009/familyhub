@@ -169,7 +169,7 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
         <TodayContributionGoals snapshot={feed.contributions} status={feed.contributionsStatus} scopeKey={goalScope}
           onOpen={() => onOpenTarget("?view=finances&tab=contributions")} />
         <div className="today-weekly-slot">
-          <WeeklySpendingPreview state={feed.finances ?? null} status={financeSource?.status}
+          <WeeklySpendingPreview state={feed.finances ?? null} status={financeSource?.status ?? (feed.loading ? "loading" : undefined)} reloading={feed.refreshing}
             onOpen={() => onOpenTarget(weeklySpendingHref)} />
         </div>
         </div>

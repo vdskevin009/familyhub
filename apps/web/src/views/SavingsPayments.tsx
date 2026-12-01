@@ -1,3 +1,4 @@
+import { SkeletonList } from "../ui/primitives";
 import type { SavingsContract } from "../savings";
 import type { ContractPayments, PaidRow, reconcilePayments } from "../savings-payments";
 import { calendarPeriod, periodMode, rangeLabel, type DateRange } from "../finance-periods";
@@ -32,7 +33,7 @@ export default function SavingsPayments({ result, contracts, range, onMonth, loa
             <p>Partial totals include tax and fees in the debit without calculating them separately. A contract without an identified payment is not treated as free.</p>
             {Object.entries(totals).map(([currency, t]) => <p key={currency}>{currency} : {t.matched} matched contracts, {t.missing} without identified payments.</p>)}
         </InfoPopover></div>
-        {loading ? <p className="recurring-loading" role="status">Loading payments…</p> : <div className="finance-totals recurring-currency-groups">{Object.entries(totals).map(([currency, t]) => {
+        {loading ? <SkeletonList label="Loading payments" count={1} /> : <div className="finance-totals recurring-currency-groups">{Object.entries(totals).map(([currency, t]) => {
             const breakdown=categories[currency] ?? [];
             const max=Math.max(1,...breakdown.map(item=>Math.abs(item.cents)));
             return <div className="recurring-currency-group" key={currency} data-paid-currency={currency}>
