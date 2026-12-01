@@ -61,3 +61,10 @@
 .goal-sheet-facts > div {display:flex;align-items:baseline;justify-content:space-between;gap:4px 16px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}
 .goal-sheet-facts dt {font-size:.85rem;color:var(--muted)}
 .goal-sheet-facts dd {margin:0;font-size:.91rem;font-weight:650;text-align:end;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+
+.goal-summary-cockpit .goal-reached-check { grid-area:1/1; width:44%; height:44%; aspect-ratio:1; }
+.goal-summary-cockpit .goal-reached-check svg { width:61%; height:61%; transform:none; }
+@media (prefers-reduced-motion:no-preference) {
+  .goal-summary-cockpit .goal-reached-check { animation:goal-check-enter 290ms cubic-bezier(.19,1,.31,1) both; }
+  @keyframes goal-check-enter { from { opacity:0; transform:scale(.72); } to { opacity:1; transform:scale(1); } }
+}

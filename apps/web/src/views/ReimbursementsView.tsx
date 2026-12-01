@@ -11,6 +11,7 @@ import type { BlueCrossSyncStatus, BlueCrossSyncResult, DesjardinsSyncStatus, De
 import ReconciliationQueue from "./ReconciliationQueue";
 import { manualMatchExpenseId, manualMatchUnavailableReason } from "../reconciliation-triage";
 import ClaimCard from "./ClaimCard";
+import { CardSkeleton } from "../ui/CardSkeleton";
 import ClaimDossier from "./ClaimDossier";
 import { FilterButton, FilterChips, Notice, PageHeader, SearchField, Sheet, SkeletonList, useSessionValue, type ActiveFilter } from "../ui/primitives";
 import { applicableInsurerPreview, insurerSyncMessage, insurerCollectionNeedsRefresh, insurerCoverageNotice, insurerCoverageSummary, invoiceCollectionNotice } from "../insurer-sync";
@@ -497,7 +498,7 @@ export default function ReimbursementsView({ hub }: Props) {
       {reviewingExpense && <ClaimDossier key={reviewingExpense + ":" + reviewingCase?.NextInsurer} expenseId={reviewingExpense} initialInsurer={insurerFor(reviewingCase)} config={hub.worker} remaining={reviewingCase?.PotentialRemaining} sourceRevision={dossierRevision(reviewingCase)} preparationAllowed={Boolean(reviewingCase && reimbursementWorkflowStatus(reviewingCase) === "open" && !reviewingCase.InferredFromInsurer)} onPrepare={insurer => beginPreparation(reviewingExpense, insurer)} />}
     </Sheet>
     <PageHeader title={linkedRecord ? "Reimbursement" : "Claims"} subtitle={linkedCase ? `${healthcareTitle(linkedCase)} · ${linkedCase.Member === "unknown" ? "Member to confirm" : linkedCase.Member} · ${dossierDate(linkedCase.ServiceDate)}` : paired ? lastSuccess ? `Updated ${new Date(lastSuccess).toLocaleTimeString("en-CA", { hour: "2-digit", minute: "2-digit" })}` : "Saved results" : "Saved on this device"}>
-      <button type="button" className="button secondary" onClick={() => setSourcesOpen(true)} aria-haspopup="dialog">Sources{paired && coverageWarnings.length ? " · !" : ""}</button>
+      <button type="button" className={paired && busy ? "today-source-status claims-source-checking" : "button secondary"} onClick={() => setSourcesOpen(true)} aria-haspopup="dialog">{paired && busy ? <><span className="source-indicators" aria-hidden="true"><span className="source-dot loading" /></span><span role="status">Checking sources…</span></> : <>Sources{paired && coverageWarnings.length ? " · !" : ""}</>}</button>
       <button type="button" className="icon-button" aria-label="Refresh reimbursements" disabled={!paired || busy || pending.length > 0 || bulkIgnoring} onClick={() => void refresh()}><RefreshCw size={18} className={busy ? "spin" : ""} /></button>
     </PageHeader>
     {paired && !linkedRecord && coveragePanel}
@@ -671,7 +672,7 @@ export default function ReimbursementsView({ hub }: Props) {
         </>}
       </div>}
 
-      {busy && !model.cases.length && <SkeletonList />}
+      {busy && !model.cases.length && <div className="claims-loading-cards" aria-busy="true" aria-label="Loading claim cards">{[1, 2, 3].map(key => <div key={key} className="surface claims-loading-card"><CardSkeleton layout="lines" /></div>)}</div>}
       {!busy && !model.cases.length && <div className="empty-state reimbursement-empty"><CircleDollarSign size={30} /><strong>No healthcare expenses yet</strong><span>Run the PC collection after importing invoices and insurer statements.</span></div>}
       {!!model.cases.length && !filteredCases.length && <div className="empty-state reimbursement-empty"><strong>No invoices match these filters</strong><span>Change the workflow, person or source filters to continue the review.</span></div>}
 

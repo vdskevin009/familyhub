@@ -131,19 +131,19 @@ try {
       weekly: document.querySelector(".today-weekly-slot").getBoundingClientRect().top,
       weeklyEnd: document.querySelector(".today-weekly-slot").getBoundingClientRect().bottom,
       more: document.querySelector(".today-additional-actions").getBoundingClientRect().top,
-      summary: document.querySelector(".today-benefits").getBoundingClientRect().top
+      summary: document.querySelector(".today-benefits")
     }));
     assert.ok(summaryOrder.goals <= summaryOrder.weekly && summaryOrder.weeklyEnd <= summaryOrder.more, "Weekly spending follows contribution goals, before the other actions");
-    assert.ok(summaryOrder.action <= summaryOrder.summary, "The first complete useful action remains ahead of the money summary");
+    assert.equal(summaryOrder.summary, null, "Secondary money summary stays out of the Today overview");
     assert.equal(await leadingAction.locator(".opportunity-icon svg").count(), 1);
-    await page.locator(".benefit-tile").nth(1).getByText("No estimate", { exact: true }).waitFor();
-    await page.locator(".benefit-tile").nth(2).getByText("Not measured", { exact: true }).waitFor();
     assert.equal((await actions.read()).history.length, 0, "Viewing the home does not mutate decisions");
     await noOverflow(page, "Today " + width);
     const controls = await page.locator(".today-view button:visible, .today-view a.button:visible").evaluateAll(elements => elements.map(element => ({ text: element.textContent, width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height })));
     assert.deepEqual(controls.filter(control => control.width < 47.9 || control.height < 47.9), [], "Today controls have 48px touch areas");
 
-    await page.locator(".benefit-tile").nth(2).click();
+    await page.locator(".today-source-status").click();
+    await page.locator(".benefit-tile").nth(1).getByText("No estimate", { exact: true }).waitFor();
+    await page.locator(".benefit-tile").nth(2).getByText("Not measured", { exact: true }).click();
     const amounts = page.getByRole("dialog", { name: "Understanding the amounts", exact: true }); await amounts.waitFor();
     await amounts.getByText(/Reading, hiding or resolving a card does not prove savings/).waitFor();
     await noOverflow(page, "Amounts " + width); await page.keyboard.press("Escape");

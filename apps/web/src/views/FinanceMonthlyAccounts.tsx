@@ -2,6 +2,7 @@ import { SkeletonList } from "../ui/primitives";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Building2, ChartNoAxesCombined, ChevronDown, CreditCard, SlidersHorizontal, Wallet } from "lucide-react";
 import { shiftMonth } from "../finance-trends";
+import { money as compactMoney } from "../ui/format-money";
 import { comparableMonthlyBalance, displayMonthlyCapture, historicalAccountVersions, sourceAccountVersions, selectAccountVersion, summarizeMonthlyAccounts, type MonthlyAccountSelection, type MonthlyAccountRow } from "../finance-monthly-accounts";
 import type { AccountHistoryRead } from "../use-finance-account-history";
 import type { AccountCaptureRead } from "../use-finance-account-captures";
@@ -90,12 +91,15 @@ export default function FinanceMonthlyAccounts({ read, history, selection, onSel
       </section>
       <div className="accounts-type-grid">{accountGroups.map(({type, title, Icon}) => {
         const rows = summary.rows.filter(row => accountGroup(row.kind) === type);
+        const group = summarizeMonthlyAccounts({ ...version, snapshot: undefined, rows }, "", selection.currency);
+        const subtotal = group.arithmeticUnavailable ? null : group.netCents;
+        const exactTotal = subtotal === null ? "Balance not established" : `${group.unknownCount ? "Known account subtotal" : "Group balance"}: ${money(subtotal, selection.currency)} ${selection.currency}`;
         const expanded = openGroups.includes(type);
         const groupPanel = groupId + "-" + type;
         return rows.length > 0 && <section key={type} className="surface accounts-type-card" data-account-group={type} aria-label={title}>
           <h3><button className="accounts-group-toggle" type="button" aria-controls={groupPanel} aria-expanded={expanded}
             onClick={() => setOpenGroups(groups => expanded ? groups.filter(group => group !== type) : [...groups, type])}>
-            <Icon size={19} aria-hidden="true" /><span>{title}</span><small>{rows.length}</small><ChevronDown size={16} aria-hidden="true" className="accounts-group-caret"/>
+            <Icon size={19} aria-hidden="true" /><span>{title}</span><small className="accounts-group-total"><span aria-hidden="true">{subtotal === null ? "–" : compactMoney(subtotal, selection.currency, true)}{subtotal !== null && group.unknownCount > 0 ? " + ?" : ""}</span><span className="sr-only">{exactTotal}</span></small><ChevronDown size={16} aria-hidden="true" className="accounts-group-caret"/>
           </button></h3>
           <div id={groupPanel} className="accounts-group-motion" data-expanded={expanded} inert={!expanded}>
           <div className="accounts-type-rows">{rows.map(row => <button type="button" key={row.id} className="accounts-month-row" data-account-row={row.id} data-investment-account={row.canonicalAccountId} data-liability={version.dateKind !== "source" && row.netCents !== null && row.netCents < 0} onClick={event => openRow(row, event.currentTarget)}>

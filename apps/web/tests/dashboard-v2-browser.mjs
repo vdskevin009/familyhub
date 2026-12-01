@@ -65,6 +65,7 @@ function goalsResponse(mode) {
     const sourceGoal = (cents, status) => sentGoalFixture(plan.kind, plan.personalGoalCents, cents, status, sourceDay);
     if (mode === "gap" && rrsp) plan.sourcePersonalGoal = sourceGoal(null, "partial");
     else if (mode === "partial") plan.sourcePersonalGoal = rrsp ? sourceGoal(updated, "partial") : sourceGoal(null, "unavailable");
+    else if (mode === "reached") plan.sourcePersonalGoal = sourceGoal(Math.round(plan.personalGoalCents * 1.02), "complete");
     else if (mode === "zero" || mode === "gap") plan.sourcePersonalGoal = sourceGoal(0, "complete");
     else plan.sourcePersonalGoal = sourceGoal(mode === "previous" ? previous : updated, "complete");
   }
@@ -493,6 +494,7 @@ try {
           return route.fulfill({ status: 503, headers, json: { error: "Second fixture has no available source" } });
         }
         if (/^\/(bluecross|desjardins)\/status$/.test(url.pathname) && mode.insurerPending) await mode.insurerPending;
+        if (url.pathname === "/invoices" && mode.claimPending) await mode.claimPending;
         if (weeklyReads.includes(url.pathname) && mode.weeklyPending) await mode.weeklyPending;
         if (weeklyReads.includes(url.pathname) && mode.weeklyFail) return route.fulfill({ status: 503, headers, json: { error: "Fictional weekly source unavailable" } });
         if (url.pathname === "/contributions/progress") {
@@ -531,16 +533,35 @@ try {
       }
       await Promise.all([verifyInitialGoal(), pairThroughSettings(page, worker, pairingKey, "dashboard-fixture")]);
       evidence.push(await collectDashboard(page, mode, width, height, motion));
+      if (width === 390) {
+        const previousMode = mode.name;
+        mode.name = "reached";
+        await page.goto(origin + "/familyhub/");
+        const goal = page.locator('button[data-goal-kind="rrsp"]');
+        await goal.locator(".goal-reached-check").waitFor();
+        assert.equal(await goal.locator("[data-goal-percent]").count(),0);
+        assert.equal(Number(await goal.locator("[data-goal-arc]").getAttribute("stroke-dashoffset")),0);
+        await goal.click();
+        await page.getByRole("dialog",{name:"RRSP personal goal"}).getByText("102%",{exact:true}).waitFor();
+        await page.keyboard.press("Escape");
+        mode.name = previousMode;
+      }
       if (width === 390 && motion === "no-preference") {
-        let releaseInsurers;
+        let releaseClaims, releaseInsurers;
+        mode.claimPending = new Promise(resolve => { releaseClaims = resolve; });
         mode.insurerPending = new Promise(resolve => { releaseInsurers = resolve; });
         try {
           const insurerRequested = page.waitForRequest(r => r.url() === worker + "/bluecross/status" && r.method() === "GET");
           await page.goto(origin + "/familyhub/?view=reimbursements");
           await insurerRequested;
+          await page.getByText("Checking sources…",{exact:true}).waitFor();
+          const skeleton = page.locator(".claims-loading-cards");
+          await skeleton.waitFor(); assert.equal(await skeleton.locator(".claims-loading-card").count(),3);
+          releaseClaims(); mode.claimPending = null;
           await page.locator(".reimbursement-app-view").getByText(/Example clinic/).first().waitFor();
+          await skeleton.waitFor({state:"detached"});
           assert.equal(await page.getByText(/Source notes/).count(), 0);
-        } finally { releaseInsurers(); mode.insurerPending = null; }
+        } finally { releaseClaims(); mode.claimPending = null; releaseInsurers(); mode.insurerPending = null; }
         await page.getByText(/Blue Cross: history unavailable/).waitFor();
         await page.locator(".reimbursement-app-view").getByText(/Example clinic/).first().waitFor();
         await page.goto(origin + "/familyhub/");
