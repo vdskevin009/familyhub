@@ -14,7 +14,8 @@ const hash = (raw: string) => createHash("sha256").update(raw).digest("hex");
 /** Only immutable, hash-verified successful imports can establish a cross-provider identity.
  * No discovery by names/amounts, no raw provider IDs/paths, no private-store writes. */
 export async function readFinanceRegisterBindings(directory: string, state: FinanceState,
-  inspectVerifiedArchive?: (bundle: Record<string, any>, bindings:FinanceRegisterBindings) => void): Promise<FinanceRegisterProof> {
+  inspectVerifiedArchive?: (bundle: Record<string, any>, bindings:FinanceRegisterBindings) => void,
+  inspectOtherVerifiedArchive?: (bundle: Record<string, any>) => void): Promise<FinanceRegisterProof> {
   const bindings: FinanceRegisterBindings = { accounts: {}, transactions: {} };
   const conflicts = new Set<string>(), seen = new Set<string>();
   let unavailableArchiveCount = 0, totalBytes = 0;
@@ -41,7 +42,10 @@ export async function readFinanceRegisterBindings(directory: string, state: Fina
       const raw = Buffer.concat(chunks).toString("utf8");
       if (hash(raw) !== item.hash) throw Error("Hash");
       const bundle = JSON.parse(raw), proof = bundle.pluginEvidence;
-      if (!proof) continue;
+      if (!proof) {
+        inspectOtherVerifiedArchive?.(bundle);
+        continue;
+      }
       if (proof.schema !== "familyhub.finances-plugin-evidence.v1" || !Array.isArray(proof.pages) || hash(JSON.stringify(proof.pages)) !== proof.rawSha256 || !proof.plan?.accounts || !proof.plan.resolutions) throw Error("Proof");
       const imported = parseFinancePreparation(bundle);
       const proposed: FinanceRegisterBindings = { accounts: {}, transactions: {} };

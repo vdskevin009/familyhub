@@ -1,0 +1,17 @@
+[data-goal-tone] { --goal-state-ink:#446b87; --goal-check-face:#fff; }
+[data-goal-tone="behind"] { --goal-state-ink:#a04910; }
+[data-goal-tone="on-track"] { --goal-state-ink:#286188; }
+[data-goal-tone="observed"] { --goal-state-ink:#286188; }
+[data-goal-tone="reached"] { --goal-state-ink:#186842; }
+:root[data-theme="dark"] [data-goal-tone] { --goal-state-ink:#9bb9cf; --goal-check-face:#13271c; }
+:root[data-theme="dark"] [data-goal-tone="behind"] { --goal-state-ink:#f8a45e; }
+:root[data-theme="dark"] [data-goal-tone="on-track"],
+:root[data-theme="dark"] [data-goal-tone="observed"] { --goal-state-ink:#9bd1f9; }
+:root[data-theme="dark"] [data-goal-tone="reached"] { --goal-state-ink:#8bdfac; }
+.goal-tone-caption { color:var(--goal-state-ink); font-size:.72rem; font-weight:700; line-height:1.2; }
+.goal-reached-check { border-radius:50%; display:inline-grid; place-items:center; flex:none; width:1rem; height:1rem; background:var(--goal-state-ink); color:var(--goal-check-face); }
+.goal-reached-check svg { width:.72rem; height:.72rem; }
+@media (forced-colors:active) {
+  .goal-tone-caption { color:CanvasText; }
+  .goal-reached-check { forced-color-adjust:none; background:Highlight; color:HighlightText; }
+}

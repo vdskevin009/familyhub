@@ -126,13 +126,14 @@ try {
     assert.equal(await page.locator(".source-indicators .source-dot.ready").count(), 7, "Source bars show availability only, beside the explicit source label");
     const leadingAction = page.locator(activeCards).first();
     const summaryOrder = await page.evaluate(() => ({
+      goals: document.querySelector(".today-goals").getBoundingClientRect().bottom,
       action: document.querySelector(".today-priorities .opportunity-card").getBoundingClientRect().bottom,
       weekly: document.querySelector(".today-weekly-slot").getBoundingClientRect().top,
       weeklyEnd: document.querySelector(".today-weekly-slot").getBoundingClientRect().bottom,
       more: document.querySelector(".today-additional-actions").getBoundingClientRect().top,
       summary: document.querySelector(".today-benefits").getBoundingClientRect().top
     }));
-    assert.ok(summaryOrder.action <= summaryOrder.weekly && summaryOrder.weeklyEnd <= summaryOrder.more, "Weekly spending sits between the first action and the remaining actions");
+    assert.ok(summaryOrder.goals <= summaryOrder.weekly && summaryOrder.weeklyEnd <= summaryOrder.more, "Weekly spending follows contribution goals, before the other actions");
     assert.ok(summaryOrder.action <= summaryOrder.summary, "The first complete useful action remains ahead of the money summary");
     assert.equal(await leadingAction.locator(".opportunity-icon svg").count(), 1);
     await page.locator(".benefit-tile").nth(1).getByText("No estimate", { exact: true }).waitFor();

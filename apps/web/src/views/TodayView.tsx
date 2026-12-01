@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronRight, CircleDollarSign, Clock3, FileCheck2, HeartHandshake, Home, Info, MessageCircle, RefreshCw, Settings2, ShieldCheck, ShoppingBasket, TrendingDown, WifiOff } from "lucide-react";
-import { Notice, PageHeader, Sheet, SkeletonList } from "../ui/primitives";
+import { CardSkeleton } from "../ui/CardSkeleton";
+import { Notice, PageHeader, Sheet } from "../ui/primitives";
 import { TodayContributionGoals } from "./TodayGoalsDashboard";
 import { WeeklySpendingPreview } from "./WeeklySpending";
 import { weeklySpendingHref } from "../finance-weekly-spending";
@@ -78,10 +79,11 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
     : weekTiming === "same-day" ? `A 7-day snooze returns on the deadline, ${dateLabel(due)}. The cutoff time is unknown.` : null;
   const sourceErrors = feed.sources.filter(source => source.status === "error");
   const partialSources = feed.sources.filter(source => source.coverage?.complete === false);
+  const goalHistoryIncomplete = feed.contributions?.plans.some(plan => plan.sourcePersonalGoal.status !== "complete");
   const claimsPartial = partialSources.some(source => source.id === "claims");
   const lastRefresh = useRef(false);
   const [refreshResult, setRefreshResult] = useState("");
-  const needsReview = sourceErrors.length > 0 || partialSources.length > 0 || feed.contributionsStatus === "error" || Boolean(feed.actionError);
+  const needsReview = sourceErrors.length > 0 || partialSources.length > 0 || goalHistoryIncomplete || feed.contributionsStatus === "error" || Boolean(feed.actionError);
   useEffect(() => {
     if (lastRefresh.current && !feed.refreshing) {
       setRefreshResult(needsReview ? "Refresh finished. Some sources need review." : "Saved sources refreshed.");
@@ -163,8 +165,14 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
     {!feed.configured && !feed.loading && <div className="today-empty"><span className="today-empty-icon"><Home size={25} aria-hidden="true" /></span><h2>Find your priorities</h2><p>Connect your PC to see your records and next actions.</p><button type="button" className="button" onClick={() => onNavigate("more")}>Open settings<ArrowRight size={17} aria-hidden="true" /></button></div>}
     {feed.configured && <>
       <div className="today-cockpit">
+        <div className="today-metrics">
         <TodayContributionGoals snapshot={feed.contributions} status={feed.contributionsStatus} scopeKey={goalScope}
           onOpen={() => onOpenTarget("?view=finances&tab=contributions")} />
+        <div className="today-weekly-slot">
+          <WeeklySpendingPreview state={feed.finances ?? null} status={financeSource?.status ?? (feed.loading ? "loading" : undefined)} reloading={feed.refreshing}
+            onOpen={() => onOpenTarget(weeklySpendingHref)} />
+        </div>
+        </div>
         <section className="today-priorities" aria-labelledby="today-priorities-title" aria-busy={feed.loading}>
           <div className="today-section-heading">
             <div>
@@ -174,17 +182,8 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
             <button type="button" className="icon-button" onClick={refreshSources} aria-disabled={!canRefresh}
               aria-label="Refresh priorities" title="Refresh"><RefreshCw size={19} aria-hidden="true" /></button>
           </div>
-          {visible.length ? <div className="opportunity-list">{opportunityCard(visible[0], 0)}</div> : feed.loading ? <SkeletonList label="Reading sources for your priorities" /> : <div className="today-empty"><CheckCircle2 size={25} aria-hidden="true" /><h3>{managed.length ? "Your opportunities are set aside" : sourceErrors.length ? "Priorities are incomplete" : "No actionable items found"}</h3><p>{sourceErrors.length ? "Some sources did not respond. Check their status before assuming everything is up to date." : managed.length ? "Find your snoozed, hidden or handled items below." : "This result covers only the sources checked. No savings are assumed."}</p><button type="button" className="button secondary" onClick={() => setSourceOpen(true)}>View sources</button></div>}
+          {visible.length ? <div className="opportunity-list">{opportunityCard(visible[0], 0)}</div> : feed.loading ? <CardSkeleton layout="lines" /> : <div className="today-empty"><CheckCircle2 size={25} aria-hidden="true" /><h3>{managed.length ? "Your opportunities are set aside" : sourceErrors.length ? "Priorities are incomplete" : "No actionable items found"}</h3><p>{sourceErrors.length ? "Some sources did not respond. Check their status before assuming everything is up to date." : managed.length ? "Find your snoozed, hidden or handled items below." : "This result covers only the sources checked. No savings are assumed."}</p><button type="button" className="button secondary" onClick={() => setSourceOpen(true)}>View sources</button></div>}
         </section>
-        <div className="today-weekly-slot">
-          {feed.finances ? <WeeklySpendingPreview state={feed.finances} onOpen={() => onOpenTarget(weeklySpendingHref)} /> :
-            <section className="today-weekly-empty" aria-labelledby="today-weekly-title">
-              <h2 id="today-weekly-title">Weekly spending</h2>
-              <p>{financeSource?.status === "loading" ? "Reading spending records from your PC." : "Spending records are unavailable."}</p>
-              <button type="button" className="text-action" onClick={() => onOpenTarget(weeklySpendingHref)}>Open weekly spending</button>
-            </section>}
-          {feed.finances && financeSource?.status === "error" && <p className="today-dashboard-note" role="status">Could not refresh. Showing the last spending read.</p>}
-        </div>
       </div>
       {visible.length > 1 && <section className="today-additional-actions" aria-labelledby="today-other-actions">
         <h2 id="today-other-actions">More actions</h2>
@@ -210,7 +209,7 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
       <div className="today-source-list">{feed.sources.map(source => <article key={source.id}><div><h3>{source.label}</h3><span className={`opportunity-status${source.status === "error" || source.coverage?.complete === false ? " caution" : ""}`}>{source.status === "ready" ? source.coverage?.complete === false ? "Partial read" : "Reachable" : source.status === "loading" ? "Reading…" : source.status === "unpaired" ? "Not connected" : "Needs review"}</span></div><dl className="today-facts"><div><dt>Last read</dt><dd>{dateLabel(source.checkedAt, true)}</dd></div><div><dt>Source date</dt><dd>{dateLabel(source.sourceDate)}</dd></div></dl>{source.coverage?.complete === false && <p>{source.coverage.heldMessages ? `${source.coverage.heldMessages} held message${source.coverage.heldMessages === 1 ? "" : "s"}. ` : ""}Known claims are still visible. The total potentially recoverable is unknown.</p>}{source.error && <details><summary>Issue details</summary><p>{source.error}</p></details>}</article>)}</div>
       <div className="today-source-list"><article>
         <div><h3>Contribution goals</h3><span className="opportunity-status">
-          {feed.contributionsRefreshing ? "Reading" : ({ loading: "Reading", ready: "Read complete", error: "Needs review", unpaired: "Not connected" } as const)[feed.contributionsStatus]}
+            {feed.contributionsRefreshing ? "Reading" : ({ loading: "Reading", ready: goalHistoryIncomplete ? "Transfer history incomplete" : "Read complete", error: "Needs review", unpaired: "Not connected" } as const)[feed.contributionsStatus]}
         </span></div>
         {feed.contributions && <dl className="today-facts"><div><dt>Last evaluation</dt><dd>{dateLabel(feed.contributions.evaluatedOn)}</dd></div></dl>}
         {feed.contributionsStatus === "error" && <p>{feed.contributions ? "Showing the last contribution read." : "The contribution source could not be read."}</p>}

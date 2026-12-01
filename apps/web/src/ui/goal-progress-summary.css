@@ -1,6 +1,6 @@
 .goal-summary {
   --goal-track:#d2dbcf;
-  --goal-ink:#237663;
+  --goal-ink:var(--goal-state-ink, var(--muted));
   display:grid;
   justify-items:center;
   align-content:start;
@@ -17,7 +17,6 @@
   text-align:center;
   cursor:pointer;
 }
-.goal-summary[data-goal-kind="resp"] { --goal-ink:#466c8b }
 .goal-summary:focus-visible {outline:3px solid var(--accent);outline-offset:2px}
 .goal-summary:hover {background:color-mix(in srgb,var(--goal-ink) 7%,transparent)}
 .goal-summary-dial {
@@ -30,7 +29,7 @@
 .goal-summary-track {stroke:var(--goal-track)}
 .goal-summary-arc {stroke:var(--goal-ink)}
 .goal-summary-dial [data-goal-percent] {
-  color:var(--ink);font:400 clamp(1.65rem,8vw,2.65rem)/1 Georgia,serif;
+  color:var(--ink);font-family:inherit;font-size:clamp(1.65rem,8vw,2.65rem);font-weight:780;line-height:1;
   letter-spacing:-.065em;font-variant-numeric:lining-nums tabular-nums;
 }
 .goal-summary-dial [data-goal-percent].smaller {font-size:clamp(.88rem,3.2vw,1.42rem)}
@@ -50,8 +49,7 @@
 .goal-summary-compact .goal-summary-dial [data-goal-percent] {font-family:inherit;font-size:.71rem;line-height:1;font-weight:650;letter-spacing:-.06em}
 .goal-summary-compact .goal-summary-dial [data-goal-percent].smaller {font-size:.54rem}
 .goal-summary-compact .goal-summary-figures {text-align:right;justify-self:end}
-:root[data-theme="dark"] .goal-summary {--goal-track:#354b50;--goal-ink:#8ad7ba}
-:root[data-theme="dark"] .goal-summary[data-goal-kind="resp"] {--goal-ink:#a2cceb}
+:root[data-theme="dark"] .goal-summary {--goal-track:#354b50}
 @media(forced-colors:active) {
   .goal-summary-track {stroke:GrayText}
   .goal-summary-arc {stroke:Highlight}

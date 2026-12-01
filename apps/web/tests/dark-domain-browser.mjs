@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { chromium } from "playwright";
 import { contrastRatio as ratio } from "./theme-test-colour.mjs";
+import { sentGoalFixture } from "./contribution-ring-fixtures.mjs";
 
 const dist = resolve(process.env.FAMILYHUB_BROWSER_DIST || "apps/web/dist");
 const output = resolve("output/playwright/dark-domain");
@@ -33,11 +34,14 @@ const plan = {
   personalGoalCents: 520000, identifiedCents: 260000, attribution: "confirmed", status: "complete",
   beneficiaryConfirmed: false, sourceFreshness: "dated", sourceAsOf: date, retrievedAt: date,
   payments: [{ id: "rrsp-demo-1", date: "2030-01-04", amountCents: 260000, kind: "one-off" }],
+  sourcePersonalGoal: sentGoalFixture("rrsp", 520000, 260000),
   weeklyProjection: null, unassigned: [], warnings: [],
 };
 const fund = {
-  schema: 1, evaluatedOn: "2030-01-04", daysPerMonth: 30,
-  plans: [plan, { ...plan, id: "test-resp", kind: "resp", personalGoalCents: 150000, identifiedCents: 0, payments: [], status: "partial", sourceFreshness: "unknown", sourceAsOf: null, warnings: ["source-unavailable"] }],
+  schema: 1, evaluatedOn: "2030-01-04", daysPerMonth: 30, goalProjection: "owner-classified-outgoing-v1",
+  plans: [plan, { ...plan, id: "test-resp", kind: "resp", personalGoalCents: 150000, identifiedCents: 0, payments: [],
+    status: "partial", sourceFreshness: "unknown", sourceAsOf: null, warnings: ["source-unavailable"],
+    sourcePersonalGoal: sentGoalFixture("resp", 150000, null, "unavailable") }],
 };
 const fact = value => ({ value, sourceUrl: value === null ? null : "https://example.com/fictional", checkedAt: value === null ? null : date, note: "Synthetic source" });
 const property = {
@@ -94,11 +98,12 @@ try {
         } finally { release(); }
       } else await page.goto(entry + "?view=contributions");
       const chart = page.getByRole("progressbar"), rrsp = page.locator(".contribution-card").first();
-      const show = page.getByRole("button", { name: "View RRSP contributions", exact: true });
+      const unavailable = page.getByRole("article", { name: "RESP", exact: true }).getByText("Not established", {exact:true});
+      const show = rrsp.getByRole("button", { name: "View transfers sent", exact: true });
       await show.waitFor();
       assert.equal(await chart.count(), 1);
       assert.equal(await chart.getAttribute("value"), "50");
-      await page.getByText("Financial source unavailable", { exact: true }).waitFor();
+      await unavailable.waitFor();
       const colors = await readRingColors(rrsp);
       assert.equal(colors.canvas, expectedCanvas);
       assert.ok(ratio(colors.ink, colors.card) >= 4.5, scheme + "/" + width + ": contributions text");
@@ -129,7 +134,7 @@ try {
         await page.goto(entry + "?view=contributions");
         await show.waitFor();
         assert.equal(await chart.getAttribute("value"), "50", "Persisting Dark preserves the verified ratio on reopening Contributions");
-        await page.getByText("Financial source unavailable", { exact: true }).waitFor();
+        await unavailable.waitFor();
         const dark = await readRingColors(rrsp);
         assert.equal(dark.canvas, "rgb(16, 20, 28)");
         assert.notEqual(dark.fill, colors.fill, "The rendered SVG, not only its page background, follows the Appearance selection");

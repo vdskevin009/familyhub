@@ -8,7 +8,7 @@ export function sourceAccountVersions(captures: FinanceAccountCapture[]): Monthl
   return captures.map(c => ({ id: c.id, date: c.snapshot.collectedAt, dateKind: "received", origin: c.origin, superseded: captures.some(n => n.snapshot.supersedesCaptureId === c.id), coverage: c.snapshot.coverage,
     rows: c.snapshot.accounts.map(a => ({ id: a.sourceKey, name: a.name, kind: a.kind, currency: a.netBalance?.currency ?? a.balance?.currency ?? null,
       netCents: a.netBalance?.amountCents ?? null, rawCents: a.balance?.amountCents ?? null, sourceAsOf: a.netBalance?.sourceAsOf ?? a.balance?.sourceAsOf ?? null, source: a })),
-    snapshot: c.snapshot, notes: [] }));
+    snapshot: c.snapshot, notes: c.snapshot.source === "plaid" ? ["Imported through Plaid. The provider may return cached balances."] : [] }));
 }
 export function selectAccountVersion(versions: MonthlyAccountVersion[], selection: MonthlyAccountSelection) {
   const sorted = [...versions].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));

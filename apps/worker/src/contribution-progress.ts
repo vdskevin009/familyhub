@@ -12,11 +12,14 @@ function day(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value + 'T12:00:00Z')) || new Date(value + 'T12:00:00Z').toISOString().slice(0, 10) !== value) throw new Error('Invalid calendar date.');
   return value;
 }
-/** Observed outgoing transfers are NOT confirmed contributions or contribution room. */
-export function contributionProgress(state: FinanceState, plan: ContributionPlan, asOf: string, sourceGoalSelected = false) {
+export function validateContributionPlan(plan: ContributionPlan, asOf: string, sourceGoalSelected: boolean) {
   day(plan.from); day(plan.through); day(asOf);
   const standardFields = plan.targetAccountId && (plan.exactTransferDescriptions.length || plan.verifiedTransferTransactionIds?.length);
-  if (plan.from > plan.through || !Number.isSafeInteger(plan.personalGoalCents) || plan.personalGoalCents <= 0 || !/^[A-Z]{3}$/.test(plan.currency) || (!sourceGoalSelected && !standardFields) || !plan.debitAccounts.length || plan.exactTransferDescriptions.some(s => !s.trim()) || new Set(plan.debitAccounts).size !== plan.debitAccounts.length || (plan.targetAccountId && plan.debitAccounts.includes(plan.targetAccountId))) throw new Error('Invalid private contribution plan.');
+  if (plan.from > plan.through || !Number.isSafeInteger(plan.personalGoalCents) || plan.personalGoalCents <= 0 || !/^[A-Z]{3}$/.test(plan.currency) || (!sourceGoalSelected && !standardFields) || !plan.debitAccounts.length || plan.exactTransferDescriptions.some(s => !s.trim()) || new Set(plan.debitAccounts).size !== plan.debitAccounts.length || (!sourceGoalSelected && plan.targetAccountId && plan.debitAccounts.includes(plan.targetAccountId))) throw new Error('Invalid private contribution plan.');
+}
+/** Observed outgoing transfers are NOT confirmed contributions or contribution room. */
+export function contributionProgress(state: FinanceState, plan: ContributionPlan, asOf: string, sourceGoalSelected = false) {
+  validateContributionPlan(plan, asOf, sourceGoalSelected);
   const end = asOf < plan.through ? asOf : plan.through;
   const data = state.data;
   // Existing ledger collection time is not a provider source-as-of timestamp.

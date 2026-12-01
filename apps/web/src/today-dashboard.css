@@ -2,8 +2,8 @@
 .proactive-shell .today-dashboard {
   /* Keep the saved route position while paired readings fill in above it. */
   overflow-anchor: none;
-  --goal-panel: #f0f2e9;
-  --goal-border: #cbd6c8;
+  --goal-panel: var(--surface);
+  --goal-border: var(--line);
   --goal-ink: #203c34;
   --goal-muted: #425b4f;
   --action-panel: #fcf3dc;
@@ -11,21 +11,13 @@
   --action-border: #dbcfaa;
 }
 :root[data-theme="dark"] .proactive-shell .today-dashboard {
-  --goal-panel: #20342f;
-  --goal-border: #4d6960;
+  --goal-panel: var(--surface);
+  --goal-border: var(--line);
   --goal-ink: #edf5eb;
   --goal-muted: #bacdc3;
   --action-panel: #383123;
   --action-edge: #d5b36a;
   --action-border: #756544;
-}
-.proactive-shell .today-dashboard h1 {
-  font-family: Georgia, "Times New Roman", serif;
-  color: var(--ink);
-  font-size: clamp(2.18rem, 4.7vw, 3.25rem);
-  font-weight: 400;
-  line-height: 1.02;
-  letter-spacing: -.055em;
 }
 .today-cockpit {
   display: grid;
@@ -33,6 +25,9 @@
   align-items: start;
 }
 .today-cockpit > *, .today-goals-pair > * { min-width: 0; }
+.today-metrics { display:grid; gap:clamp(10px, 2.4vw, 24px); min-width:0; }
+.today-goals .goal-summary-dial .goal-reached-check { position:absolute; inset:auto 9% 9% auto; }
+.today-goals .goal-summary-dial .goal-reached-check svg { width:.72rem; height:.72rem; transform:none; }
 .today-goals {
   padding: clamp(12px, 2.2vw, 22px);
   border: 1px solid var(--goal-border);
@@ -63,10 +58,19 @@
 }
 .today-goals-pair {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
   gap: 6px 10px;
   margin-top: 10px;
+}
+.today-goals-pair .goal-summary-dial [data-goal-percent] { font-size: clamp(1rem, 5.4vw, 2.65rem); }
+.today-goals-pair .goal-summary-dial [data-goal-percent].smaller { font-size: clamp(.7rem, 3vw, 1.42rem); }
+.today-goals-pair .today-tfsa-dial > span {
+  grid-area: 1 / 1;
+  color: var(--muted);
+  font-size: clamp(.8rem, 3vw, 1.14rem);
+  font-weight: 650;
+  letter-spacing: .04em;
 }
 .today-goal-missing {
   display: flex;
@@ -114,7 +118,7 @@
 .today-goals .today-dashboard-note { color: var(--goal-muted); }
 @media (min-width: 1050px) {
   .today-cockpit { grid-template-columns: minmax(0, .95fr) minmax(0, 1.2fr); }
-  .today-weekly-slot { grid-column: 1 / -1; }
+  .today-metrics { grid-column: 1; }
 }
 @media (max-width: 859px) {
   .proactive-shell .today-dashboard .today-intro {
@@ -176,3 +180,12 @@
   .today-weekly-slot .weekly-preview .weekly-bars { margin-block: 5px; }
   .today-weekly-slot .weekly-preview .weekly-bar { grid-template-rows: auto 30px auto; row-gap: 3px; }
 }
+.today-goals-pair { --today-dial-size:clamp(78px,25vw,126px); }
+.today-goals-pair .goal-summary-dial,.today-goals-pair .card-skeleton-circle,.today-goals-pair .today-goal-empty-ring {
+  width:var(--today-dial-size); max-width:100%;
+}
+.today-goals-pair .card-skeleton { padding:5px; row-gap:4px; }
+.today-goals-pair .card-skeleton-lines { width:80%; gap:4px; min-height:calc(.97rem * 1.2 + .79rem * 1.35 + 4px); align-content:center; }
+.today-goals-pair .card-skeleton-lines i { margin-inline:auto; }
+.today-goals-pair .card-skeleton-lines i:nth-child(2) { display:none; }
+.today-goals-pair .today-goal-missing { min-height:100%; }

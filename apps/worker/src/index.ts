@@ -20,13 +20,15 @@ import { SavingsResearch, codexSavingsRunner } from "./savings-research.js";
 import { SavingsLibrary, SavingsConflict } from "./savings-library.js";
 import { MortgageDailyRunner } from "./mortgage-runner.js";
 import { MortgageStore, MortgageConflict } from "./mortgage-store.js";
-import { FinanceLibrary, FinanceConflict } from "./finance-library.js";
+import { FinanceLibrary, FinanceConflict, PLAID_LABEL_CAPABILITY } from "./finance-library.js";
 import { FinanceSourceInventoryStore, SourceInventoryConflict } from "./finance-source-inventory-store.js";
 import { SOURCE_INVENTORY_CAPABILITY, SOURCE_INVENTORY_LIMITS, SourceInventoryError } from "./finance-source-inventory-model.js";
 import { FinanceAccountCapturesStore, AccountCapturesConflict } from "./finance-account-captures-store.js";
 import { ACCOUNT_CAPTURES_CAPABILITY, ACCOUNT_CAPTURES_LIMITS, AccountCapturesError } from "./finance-account-captures-model.js";
 import { readFinanceAccountHistory } from "./finance-account-history.js";
 import { ACCOUNT_HISTORY_CAPABILITY } from "./finance-account-history-model.js";
+import { PlaidAccountConnections } from "./finance-plaid-connections.js";
+import { PLAID_ACCOUNTS_CAPABILITY, plaidId, PlaidAccountError } from "./finance-plaid-provider.js";
 import { importFinanceAccountCapture } from "./finance-account-captures-api.js";
 import { importFinanceSourceInventory } from "./finance-source-inventory-api.js";
 import { readContributionsView } from "./contributions-view.js";
@@ -81,7 +83,7 @@ type ResearchWatch = {
 };
 type PersistedState = { watches: ResearchWatch[] };
 
-const version = "2.30.6";
+const version = "2.30.9";
 let claimOperationBusy = false;
 const host = process.env.FAMILYHUB_WORKER_HOST?.trim() || "127.0.0.1";
 const port = Number(process.env.FAMILYHUB_WORKER_PORT || "4713");
@@ -108,6 +110,8 @@ const mortgageStore = new MortgageStore(join(stateDir, "mortgage", "evidence"));
 const mortgageDaily = new MortgageDailyRunner(mortgageStore);
 const financeLibrary = new FinanceLibrary(join(stateDir, "finances"));
 const financeAccountCaptures = new FinanceAccountCapturesStore(stateDir);
+const plaidCaptures = new FinanceAccountCapturesStore(stateDir, "plaid");
+const plaidConnections = new PlaidAccountConnections(stateDir, plaidCaptures);
 const financeSourceInventory = new FinanceSourceInventoryStore(stateDir, (previous, incoming, now, commit) => financeAccountCaptures.withLegacyReplacement(previous, incoming, now, commit));
 const financeSourceExpenses = new FinanceSourceExpensesStore(stateDir);
 const pushConfiguration = new PushConfiguration(stateDir);
@@ -457,8 +461,10 @@ const server = createServer(async (request, response) => {
       if (parts.length === 4 && parts[2] === "sources" && request.method === "GET") { const source = await groceryStore.source(parts[1], parts[3]); if (!source) { json(response, 404, { error: "Source not found." }, origin); return; } json(response, 200, source, origin); return; }
     }
     if (parts.length === 2 && parts[0] === "contributions" && parts[1] === "progress" && request.method === "GET") {
-      const requestedGoals = new URL(request.url || "/", "http://familyhub.local").searchParams.get("sourceGoals") === "1";
-      json(response, 200, await readContributionsView(stateDir, await financeLibrary.read(), new Date(), requestedGoals), origin); return;
+      const query = new URL(request.url || "/", "http://familyhub.local").searchParams;
+      const requestedGoals = query.get("sourceGoals") === "1";
+      const ownerRules = requestedGoals && query.get("ownerRules") === "1";
+      json(response, 200, await readContributionsView(stateDir, await financeLibrary.read(), new Date(), requestedGoals, ownerRules), origin); return;
     }
     if (parts.length === 2 && parts[0] === "finance" && parts[1] === "source-expenses") {
       if (request.method === "GET") { json(response, 200, { capability: SOURCE_EXPENSES_CAPABILITY, state: await financeSourceExpenses.read() }, origin); return; }
@@ -466,6 +472,31 @@ const server = createServer(async (request, response) => {
     }
     if (parts.length === 2 && parts[0] === "finance" && parts[1] === "account-history" && request.method === "GET") {
       json(response, 200, await readFinanceAccountHistory(join(stateDir, "finances"), (await financeLibrary.read()).imports), origin); return;
+    }
+    if (parts[0] === "finance" && parts[1] === "plaid") {
+      try {
+        if (parts.length === 2 && request.method === "GET") {
+          json(response, 200, await plaidConnections.status(), origin); return;
+        }
+        if (parts.length === 3 && parts[2] === "captures" && request.method === "GET") {
+          json(response, 200, { state: await plaidCaptures.read() }, origin); return;
+        }
+        if (parts.length === 3 && request.method === "POST") {
+          const body = await readJson<{ id?: unknown; product?: unknown }>(request, 500);
+          if (parts[2] === "start" && (body?.product === "transactions" || body?.product === "investments")) {
+            json(response, 200, await plaidConnections.start(body.product), origin); return;
+          }
+          if (plaidId(body?.id) && parts[2] === "check") {
+            json(response, 200, await plaidConnections.complete(body.id), origin); return;
+          }
+          if (plaidId(body?.id) && parts[2] === "import") {
+            json(response, 200, await plaidConnections.importAccounts(body.id), origin); return;
+          }
+        }
+        json(response, 400, { error: "Invalid Plaid account request." }, origin); return;
+      } catch (error) {
+        json(response, 400, { error: error instanceof PlaidAccountError ? error.message : "Plaid operation could not be verified. Check connection status before retrying." }, origin); return;
+      }
     }
     if (parts.length === 2 && parts[0] === "finance" && parts[1] === "account-captures") {
       if (request.method === "GET") { json(response, 200, { capability: ACCOUNT_CAPTURES_CAPABILITY, state: await financeAccountCaptures.read() }, origin); return; }
@@ -757,7 +788,7 @@ const server = createServer(async (request, response) => {
       }
     }
     if (request.method === "GET" && parts.length === 1 && parts[0] === "health") {
-      json(response, 200, { status: "ok", codex: "sdk-ready", version, capabilities: ["finance-transaction-refresh-v1", "worker-startup-preservation-v1", FINANCE_REGISTER_CAPABILITY, ACCOUNT_HISTORY_CAPABILITY, ACCOUNT_CAPTURES_CAPABILITY, SOURCE_EXPENSES_CAPABILITY, SOURCE_INVENTORY_CAPABILITY, "finance-balance-observations-v1", "contribution-progress-v1", "bluecross-import-jobs-v1", "attachment-preparation-v1", "grocery-purchase-four-retailers-v1", "grocery-purchase-estimates-v1", "grocery-purchase-resolution-v1", "household-events-v1", "opportunity-actions-v1", "notification-lifecycle-v1", "actionable-push-v1", "project-price-notices-v1", "insurance-reference-v1", "vehicle-project-v1", "property-project-v1", "project-sync-receipts-v1", "mortgage-evidence-v1", "mortgage-contacts-v1", "mortgage-assistant-v1", "grocery-collection-v1", "grocery-source-type-v1", "grocery-fulfillment-v1", "grocery-comparison-evidence-v1", "grocery-source-estimates-v1", "grocery-receipts-v1", "grocery-planning-v1", "grocery-weekly-v1", groceryExpandedListCapability] }, origin);
+      json(response, 200, { status: "ok", codex: "sdk-ready", version, capabilities: [PLAID_LABEL_CAPABILITY, "finance-transaction-refresh-v1", "worker-startup-preservation-v1", FINANCE_REGISTER_CAPABILITY, ACCOUNT_HISTORY_CAPABILITY, ACCOUNT_CAPTURES_CAPABILITY, PLAID_ACCOUNTS_CAPABILITY, SOURCE_EXPENSES_CAPABILITY, SOURCE_INVENTORY_CAPABILITY, "finance-balance-observations-v1", "contribution-progress-v1", "bluecross-import-jobs-v1", "attachment-preparation-v1", "grocery-purchase-four-retailers-v1", "grocery-purchase-estimates-v1", "grocery-purchase-resolution-v1", "household-events-v1", "opportunity-actions-v1", "notification-lifecycle-v1", "actionable-push-v1", "project-price-notices-v1", "insurance-reference-v1", "vehicle-project-v1", "property-project-v1", "project-sync-receipts-v1", "mortgage-evidence-v1", "mortgage-contacts-v1", "mortgage-assistant-v1", "grocery-collection-v1", "grocery-source-type-v1", "grocery-fulfillment-v1", "grocery-comparison-evidence-v1", "grocery-source-estimates-v1", "grocery-receipts-v1", "grocery-planning-v1", "grocery-weekly-v1", groceryExpandedListCapability] }, origin);
       return;
     }
 

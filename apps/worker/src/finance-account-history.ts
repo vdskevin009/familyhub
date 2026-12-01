@@ -20,6 +20,8 @@ export async function readFinanceAccountHistory(financeDirectory:string,imports:
       file=await open(path,"r");const size=(await file.stat()).size;if(size>MAX_ARCHIVE_BYTES||totalBytes+size>MAX_TOTAL_BYTES)throw Error("Size");
       const chunks:Buffer[]=[];let length=0;while(true){const b=Buffer.alloc(Math.min(65536,MAX_ARCHIVE_BYTES+1-length));const r=await file.read(b,0,b.length,null);if(!r.bytesRead)break;length+=r.bytesRead;if(length>MAX_ARCHIVE_BYTES||totalBytes+length>MAX_TOTAL_BYTES)throw Error("Size");chunks.push(b.subarray(0,r.bytesRead));}totalBytes+=length;
       const raw=Buffer.concat(chunks).toString("utf8");if(digest(raw)!==item.hash)throw Error("Hash");const bundle=JSON.parse(raw);
+      // A direct transaction capture establishes no bank balance or historical account date.
+      if(bundle?.schema==="familyhub.plaid-transaction-import.v1")continue;
       if(bundle?.schema!=="familyhub.td.preparation.v1"||!Array.isArray(bundle.accounts)||bundle.accounts.length>100)throw Error("Format");
       // These repeat canonical account rows only to scope received observations, not a historical account version.
       if(bundle.importMode==="balance-observations-only")continue;

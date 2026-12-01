@@ -35,6 +35,17 @@ const amount = (plan, identifiedCents) => ({
 });
 const legacy = plan => ({ ...plan, sourceFreshness: "unknown", sourceAsOf: null, status: "partial",
   warnings: ["source-freshness-unverified", "coverage-incomplete", "source-limitations"] });
+
+/** Fictional wire response for layout/refresh tests. Worker classification runs separately on source transactions. */
+export function sentGoalFixture(kind, goalCents, sentCents, status = "complete", date = "2030-01-04") {
+  return {
+    basis: "verified-outgoing-transfers", status, sentCents,
+    remainingCents: status === "complete" ? Math.max(0, goalCents - sentCents) : null,
+    payments: sentCents > 0 ? [{ id: "outgoing-" + kind, amountCents: sentCents, date }] : [],
+    warnings: status === "partial" ? ["coverage-incomplete"] : status === "unavailable" ? ["source-unavailable"] : [],
+  };
+}
+
 export function contributionRingFixture(mode = "ready") {
   const { rrsp, resp } = structuredClone(bases);
   let plans = [rrsp, resp];
@@ -61,5 +72,27 @@ export function contributionRingFixture(mode = "ready") {
   else if (mode === "source-unavailable") plans = [{ ...rrsp, warnings: ["source-unavailable"] }, resp];
   else if (mode === "no-goal") plans = [];
   if (mode === "malformed") return { schema: 0 };
-  return { schema: 1, evaluatedOn: "2030-01-04", daysPerMonth: 30, plans };
+  if (mode === "known-type-only" || mode === "no-tfsa-observation") {
+    for (const plan of plans) plan.sourcePersonalGoal = sentGoalFixture(plan.kind, plan.personalGoalCents, null, "partial");
+    const summary = (kind, amount) => ({ from:"2030-01-01", through:"2030-01-04", currency:"CAD",
+      sourcePersonalGoal:sentGoalFixture(kind, null, amount, "partial") });
+    return { schema:1, goalProjection:"owner-classified-outgoing-v1", evaluatedOn:"2030-01-04", plans,
+      tfsaTransfers:summary("tfsa", mode === "no-tfsa-observation" ? null : 825),
+      unallocatedTransfers:[{kind:"rrsp", ...summary("unassigned-a",1750)}, {kind:"resp", ...summary("unassigned-b",1125)}] };
+  }
+  const formats = {
+    ready: 150000, "old-sent": 150000, increase: 160000, partial: 150000, "partial-empty": null, "verified-zero": 0,
+    "tiny-real": 1, "near-target": 399999, "at-target": 400000, "near-over": 400001,
+    exceeded: 500000, "source-unavailable": null,
+  };
+  if (Object.hasOwn(formats, mode)) {
+    for (const plan of plans) {
+      const status = mode.startsWith("partial") ? "partial" : mode === "source-unavailable" ? "unavailable" : "complete";
+      const sentCents = plan.kind === "rrsp" ? formats[mode] : status === "unavailable" || mode === "partial-empty" ? null : 80000;
+      plan.sourcePersonalGoal = sentGoalFixture(plan.kind, plan.personalGoalCents, sentCents, status);
+    }
+  }
+  const classified = Object.hasOwn(formats, mode) && mode !== "old-sent";
+  return { schema: 1, ...(classified ? {goalProjection: "owner-classified-outgoing-v1"} : {}),
+    evaluatedOn: "2030-01-04", daysPerMonth: 30, plans };
 }

@@ -90,8 +90,8 @@ export function Notice({ children, error = false, warning = false, success = fal
   </div>;
 }
 
-export function SkeletonList({ label = "Loading saved results" }: { label?: string }) {
-  return <div className="skeleton-list" role="status" aria-label={label}><span className="sr-only">{label}</span>{[0, 1, 2].map(index => <div className="skeleton-card" key={index}><i /><i /><i /></div>)}</div>;
+export function SkeletonList({ label = "Loading saved results", count = 3 }: { label?: string; count?: number }) {
+  return <div className="skeleton-list" role="status" aria-label={label}><span className="sr-only">{label}</span>{Array.from({ length: count }, (_, index) => <div className="skeleton-card" aria-hidden="true" key={index}><i /><i /><i /></div>)}</div>;
 }
 
 /** UI preferences only. Does not migrate or overwrite any household data store. */
