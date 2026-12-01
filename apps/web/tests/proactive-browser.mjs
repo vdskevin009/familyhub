@@ -251,7 +251,9 @@ try {
       await noOverflow(page, "Partial sources"); await page.keyboard.press("Escape");
       state.failed = false; state.snapshot.lastSuccess = "2000-01-01T12:00:00Z";
       await page.getByRole("button", { name: "Refresh priorities", exact: true }).click(); await waitReady(page);
+      await page.locator(".today-source-status").click();
       await page.locator(".recovery-tile").getByText("Needs review", { exact: true }).waitFor();
+      await page.keyboard.press("Escape");
       const showStaleActions = page.getByRole("button", { name: /^View all \d+ actions$/ });
       if (await showStaleActions.isVisible()) await showStaleActions.click();
       await page.locator('.opportunity-card[data-domain="claims"] .opportunity-evidence-state').getByText("Older data", { exact: true }).first().waitFor();
