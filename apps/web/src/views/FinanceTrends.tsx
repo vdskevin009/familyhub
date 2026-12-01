@@ -6,7 +6,7 @@ import FinanceImportNotice from "./FinanceImportNotice";
 import { Sheet } from "../ui/primitives";
 import { useFinanceDialogHistory } from "../use-finance-dialog-history";
 import { attributeSpendingDifference, leadingSpendingDifferences } from "../finance-trend-attribution";
-import { displayFinanceCapture, FinanceCollectionNote } from "./FinanceCollectionNote";
+import { FinanceCollectionNote } from "./FinanceCollectionNote";
 import InfoPopover from "../ui/InfoPopover";
 import "../finance-trends.css";
 
@@ -61,7 +61,6 @@ export default function FinanceTrends({ state, trend, account, currency, onMonth
     const leaders = leadingSpendingDifferences(attribution);
     const leaderScale = Math.max(1, ...leaders.map(row => Math.abs(row.displayDifferenceCents)));
     const signed = (cents:number)=>`${cents>0?"+":""}${money(cents,currency)}`;
-    const collection = state.imports.at(-1)?.collection;
     const importGaps = gapsInPeriod(state.transactionGaps, trend.from, trend.to);
     const close = ()=>{setDetail(false);requestAnimationFrame(()=>trigger.current?.focus());};
     useFinanceDialogHistory(detail,close);
@@ -87,7 +86,7 @@ export default function FinanceTrends({ state, trend, account, currency, onMonth
             {[-2,-1,0,1].map(offset=>{const month=shiftMonth(trend.month,offset);return <button type="button" key={month} data-trend-month={month} className={month===trend.month?"selected":""} aria-current={month===trend.month?"date":undefined} aria-label={monthName(month)} onClick={()=>openMonth(month)}>{monthName(month,true)}</button>;})}
             <button type="button" className="icon-button" aria-label="Next month" onClick={()=>openMonth(shiftMonth(trend.month,1))}>›</button>
         </div>
-        <div className="compact-heading trend-period-heading"><h2 id="trends-month-title" tabIndex={-1}>{monthName(trend.month)}</h2><label><span className="sr-only">Month analysed</span><input type="month" aria-label="Month analysed" value={trend.month} onChange={e=>openMonth(e.target.value)}/></label></div>
+        <div className="compact-heading trend-period-heading"><h2 id="trends-month-title" tabIndex={-1}>{monthName(trend.month)}</h2></div>
         <section className="surface view-stack trend-overview" aria-label="Monthly summary">
             <div className="trend-headline"><span>{importGaps.length ? "Net spending (partial)" : "Net spending"} · {currency}</span><strong className="trend-total" data-trend-actual={trend.actualCents ?? "unknown"}>{money(trend.actualCents,currency)}</strong>
                 {attribution.available ? <button type="button" ref={trigger} className={`trend-difference ${attribution.displayDifferenceCents!<0?"favorable":attribution.displayDifferenceCents!>0?"higher":"equal"}`} data-trend-delta={attribution.displayDifferenceCents} aria-haspopup="dialog" aria-expanded={detail} onClick={()=>setDetail(true)}>{signed(attribution.displayDifferenceCents!)} vs. baseline <span aria-hidden="true">›</span></button> : <p className="trend-no-reference">{attribution.unavailableReason==="observed-unavailable" ? "Difference not established: observed amount unavailable." : attribution.unavailableReason==="inconsistent-categories" ? "A breakdown of the difference is not available." : "Baseline unavailable"}</p>}
@@ -104,9 +103,9 @@ export default function FinanceTrends({ state, trend, account, currency, onMonth
                 </button></li>;
             })}</ul></> : <p>No comparable baseline is available. No difference is assumed.</p>}
         </section>
-        <div className="trend-collection compact-heading"><small>{collection ? <>Collected on <time dateTime={collection.retrievedAt}>{displayFinanceCapture(collection.retrievedAt)}</time></> : "Collection date unavailable"}{unresolvedCount>0 ? ` · ${unresolvedCount} transactions to reconcile` : ""}</small><InfoPopover title="How to read trends">{method}</InfoPopover></div>
+        <div className="trend-collection compact-heading"><InfoPopover title="How to read trends">{method}</InfoPopover></div>
         <Sheet open={detail} onClose={close} title="Difference from baseline" wide className="trend-attribution-dialog">
-            <div className="view-stack"><p>{monthName(trend.month)} · {account ? state.data?.accounts.find(a=>a.id===account)?.name ?? "Selected account" : "All accounts"} · {currency}</p>
+            <div className="view-stack"><p>{monthName(trend.month)}{account && " · " + (state.data?.accounts.find(a=>a.id===account)?.name ?? "Selected account")}</p>
                 <strong className={`trend-attribution-total ${attribution.displayDifferenceCents!==null&&attribution.displayDifferenceCents<0?"favorable":"higher"}`}>{attribution.displayDifferenceCents===null ? "Not established" : signed(attribution.displayDifferenceCents)}</strong>
                 <p>{money(trend.actualCents,currency)} observed / {money(trend.baselineCents,currency)} baseline. {trend.referenceIndicative ? "Indicative baseline." : ""}</p>
                 <h3>What changed</h3><p className="trend-axis-legend">Less ← 0 → More</p>
