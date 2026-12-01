@@ -37,3 +37,14 @@
 :root[data-theme="dark"] .reimbursement-app-view .coverage-overview {
   border-color: color-mix(in srgb, var(--warning) 45%, var(--warning-soft));
 }
+
+.claims-source-checking { min-height:44px; }
+.claims-loading-cards { display:grid; gap:12px; }
+.claims-loading-card { min-height:152px; padding:14px; display:grid; align-items:center; }
+.reconcile-review > summary { display:inline-flex; min-height:44px; cursor:pointer; }
+.reconcile-review > summary::-webkit-details-marker { display:none; }
+.reconcile-review > .reconcile-source-actions { margin-top:10px; }
+@media (prefers-reduced-motion:no-preference) {
+  .reimbursement-app-view .expense-card,.reimbursement-app-view .reconcile-current-card { animation:claims-card-enter 300ms ease-out both; }
+  @keyframes claims-card-enter { from { opacity:.6; transform:translateY(7px); } to { opacity:1; transform:none; } }
+}

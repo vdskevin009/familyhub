@@ -122,7 +122,6 @@ try {
     assert.equal(await nav.locator('button[aria-current="page"]' ).getAttribute("aria-label") ?? await nav.locator('button[aria-current="page"]' ).innerText(), "Today");
     assert.equal(await page.locator(activeCards).count(), 3);
     assert.equal(await page.getByText("LOCAL_ONLY_STALE_CARD", { exact: false }).count(), 0);
-    assert.equal(await page.locator(".benefit-tile").count(), 3);
     assert.equal(await page.locator(".source-indicators .source-dot.ready").count(), 7, "Source bars show availability only, beside the explicit source label");
     const leadingAction = page.locator(activeCards).first();
     const summaryOrder = await page.evaluate(() => ({
@@ -131,19 +130,20 @@ try {
       weekly: document.querySelector(".today-weekly-slot").getBoundingClientRect().top,
       weeklyEnd: document.querySelector(".today-weekly-slot").getBoundingClientRect().bottom,
       more: document.querySelector(".today-additional-actions").getBoundingClientRect().top,
-      summary: document.querySelector(".today-benefits").getBoundingClientRect().top
+      summary: document.querySelector(".today-benefits")
     }));
     assert.ok(summaryOrder.goals <= summaryOrder.weekly && summaryOrder.weeklyEnd <= summaryOrder.more, "Weekly spending follows contribution goals, before the other actions");
-    assert.ok(summaryOrder.action <= summaryOrder.summary, "The first complete useful action remains ahead of the money summary");
+    assert.equal(summaryOrder.summary, null, "Secondary money summary stays out of the Today overview");
     assert.equal(await leadingAction.locator(".opportunity-icon svg").count(), 1);
-    await page.locator(".benefit-tile").nth(1).getByText("No estimate", { exact: true }).waitFor();
-    await page.locator(".benefit-tile").nth(2).getByText("Not measured", { exact: true }).waitFor();
     assert.equal((await actions.read()).history.length, 0, "Viewing the home does not mutate decisions");
     await noOverflow(page, "Today " + width);
     const controls = await page.locator(".today-view button:visible, .today-view a.button:visible").evaluateAll(elements => elements.map(element => ({ text: element.textContent, width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height })));
     assert.deepEqual(controls.filter(control => control.width < 47.9 || control.height < 47.9), [], "Today controls have 48px touch areas");
 
-    await page.locator(".benefit-tile").nth(2).click();
+    await page.locator(".today-source-status").click();
+    assert.equal(await page.getByRole("dialog", {name:"Source status"}).locator(".benefit-tile").count(), 3);
+    await page.locator(".benefit-tile").nth(1).getByText("No estimate", { exact: true }).waitFor();
+    await page.locator(".benefit-tile").nth(2).getByText("Not measured", { exact: true }).click();
     const amounts = page.getByRole("dialog", { name: "Understanding the amounts", exact: true }); await amounts.waitFor();
     await amounts.getByText(/Reading, hiding or resolving a card does not prove savings/).waitFor();
     await noOverflow(page, "Amounts " + width); await page.keyboard.press("Escape");
@@ -228,7 +228,9 @@ try {
       assert.deepEqual(resolved[0].context, renewalContext);
       await page.reload(); await waitReady(page);
       assert.equal(await page.locator(activeActionRegions).locator("a").evaluateAll((elements, href) => elements.filter(element => element.getAttribute("href") === href).length, targetHref), 0, "Treated renewal stays managed after reload");
+      await page.locator(".today-source-status").click();
       await page.locator(".benefit-tile").nth(2).getByText("Not measured", { exact: true }).waitFor();
+      await page.keyboard.press("Escape");
       await page.getByRole("button", { name: /^Managed items/ }).click();
       await page.locator(".opportunity-managed").getByRole("button", { name: /^Sources and options/ }).click();
       await page.locator("dialog[open]").getByRole("button", { name: "Restore to my actions", exact: true }).click();
@@ -249,7 +251,9 @@ try {
       await noOverflow(page, "Partial sources"); await page.keyboard.press("Escape");
       state.failed = false; state.snapshot.lastSuccess = "2000-01-01T12:00:00Z";
       await page.getByRole("button", { name: "Refresh priorities", exact: true }).click(); await waitReady(page);
+      await page.locator(".today-source-status").click();
       await page.locator(".recovery-tile").getByText("Needs review", { exact: true }).waitFor();
+      await page.keyboard.press("Escape");
       const showStaleActions = page.getByRole("button", { name: /^View all \d+ actions$/ });
       if (await showStaleActions.isVisible()) await showStaleActions.click();
       await page.locator('.opportunity-card[data-domain="claims"] .opportunity-evidence-state').getByText("Older data", { exact: true }).first().waitFor();
@@ -305,8 +309,7 @@ try {
     assert.equal(new URL(await first.getByRole("link").getAttribute("href"), base).searchParams.get("view"), "reimbursements");
     await page.getByRole("heading", { name: "In progress", exact: true }).waitFor();
     assert.equal(await page.locator(".today-follow-up").count(), 1);
-    const positions = await page.evaluate(() => ({ action: document.querySelector(".today-priorities").getBoundingClientRect().top, totals: document.querySelector(".today-benefits").getBoundingClientRect().top }));
-    assert.ok(positions.action < positions.totals, "The first useful action appears before aggregate money");
+    assert.equal(await page.locator(".today-benefits:visible").count(), 0, "The follow-up overview also keeps secondary totals out of the action list");
     const nav = page.locator(".bottom-nav:visible, .app-rail nav:visible");
     await nav.getByRole("button", { name: "Reimbursements", exact: true }).click();
     await page.getByRole("heading", { name: "Claims", exact: true }).waitFor();

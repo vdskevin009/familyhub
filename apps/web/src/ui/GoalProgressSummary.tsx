@@ -42,7 +42,8 @@ function ConfirmedFigures({ plan, sentCents, evaluatedOn, scope, variant, animat
   const tone = goalVisualState(plan, evaluatedOn, animate);
   const label = Math.round(percent) + "%";
   // Exceptionally large percentages need room outside the circle at either density.
-  const outside = label.length > (variant === "compact" ? 6 : 8);
+  const completed = variant === "cockpit" && plan.sourcePersonalGoal.status === "complete" && tone === "reached" && percent >= 100;
+  const outside = !completed && label.length > (variant === "compact" ? 6 : 8);
   return <>
     <span className="goal-summary-dial" aria-hidden="true">
       <svg viewBox="0 0 100 100" focusable="false">
@@ -50,8 +51,7 @@ function ConfirmedFigures({ plan, sentCents, evaluatedOn, scope, variant, animat
         <circle data-goal-arc="" className="goal-summary-arc" cx="50" cy="50" r="44" pathLength="100"
           strokeDasharray="100" strokeDashoffset={100 - Math.min(100, percent)} />
       </svg>
-      {!outside && <span data-goal-percent="" className={label.length > 4 ? "smaller" : undefined}>{label}</span>}
-      {variant === "cockpit" && tone === "reached" && percent >= 100 && <span className="goal-reached-check"><Check strokeWidth={3} /></span>}
+      {completed ? <span className="goal-reached-check"><Check strokeWidth={3} /></span> : !outside && <span data-goal-percent="" className={label.length > 4 ? "smaller" : undefined}>{label}</span>}
     </span>
     <strong className="goal-summary-kind">{plan.kind.toUpperCase()}</strong>
     <span className="goal-summary-figures">
@@ -98,6 +98,7 @@ export function GoalProgressSummary({ plan, evaluatedOn, scopeKey, hasImportGap,
       <dl className="goal-sheet-facts">
         <div><dt>Transfers sent</dt><dd>{observed}</dd></div>
         <div><dt>Personal goal</dt><dd>{target} {plan.currency}</dd></div>
+        {evidence === "confirmed" && sentCents !== null && <div><dt>Progress</dt><dd>{new Intl.NumberFormat("en-CA", { style: "percent", maximumFractionDigits: 2 }).format(sentCents / plan.goalCents)}</dd></div>}
         <div><dt>Goal deadline</dt><dd><time dateTime={plan.deadline}>{deadline}</time></dd></div>
         {plan.from && <div><dt>Period starts</dt><dd><time dateTime={plan.from}>{formatDay(plan.from)}</time></dd></div>}
         <div><dt>Evaluated on</dt><dd><time dateTime={evaluatedOn}>{formatDay(evaluatedOn)}</time></dd></div>

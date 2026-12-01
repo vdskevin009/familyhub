@@ -7,18 +7,8 @@ import "../weekly-spending.css";
 const shortDate = new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric", timeZone: "UTC" });
 const longDate = new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 export const dateLabel = (date: string, year = false) => (year ? longDate : shortDate).format(new Date(date + "T12:00:00Z"));
-const moneyFormats = new Map<string, Intl.NumberFormat>();
-export function money(cents: number, currency: string, short = false) {
-  const compact = short && Math.abs(cents) >= 100_000;
-  const key = currency + (compact ? "-short" : "");
-  let formatter = moneyFormats.get(key);
-  if (!formatter) {
-    formatter = new Intl.NumberFormat("en-CA", { style: "currency", currency, notation: compact ? "compact" : "standard",
-      minimumFractionDigits: 0, maximumFractionDigits: compact ? 1 : 2 });
-    moneyFormats.set(key, formatter);
-  }
-  return formatter.format(cents / 100);
-}
+export { money } from "../ui/format-money";
+import { money } from "../ui/format-money";
 export const displayedCents = (cents: number, progress: number) => Math.round(cents * progress) || 0;
 
 export function comparison(week: SpendingWeek, currency: string) {
@@ -90,7 +80,7 @@ export function WeeklySpendingPreview({ state, status, reloading, onOpen }: {
       }
       onOpen();
     }}>
-    <div className="weekly-topline"><h2>Weekly spending</h2><strong aria-hidden="true">{cents !== null && model ? money(displayedCents(cents, progress), model.currency) : "Not established"}</strong></div>
+    <div className="weekly-topline"><h2>Weekly spending</h2><strong aria-hidden="true">{cents !== null && model ? money(cents, model.currency, true) : "Not established"}</strong></div>
     <span className="weekly-visually-hidden" id="today-weekly-description">{last && `Week ending ${dateLabel(last.to, true)}. `}{cents !== null && model ? money(cents, model.currency) : "Not established"}. {caption}</span>
     {last && model && <WeekBars model={model} selected={last.to} progress={progress}/>}
     {(status === "error" || !hasData) && <p className="weekly-preview-note" role="status">{caption}</p>}

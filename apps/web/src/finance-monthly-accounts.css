@@ -72,3 +72,5 @@
 .accounts-month-change small { color:var(--muted); font-weight:500; }
 .finance-monthly-accounts .accounts-received { text-align:center; margin:0; }
 @media(prefers-reduced-motion:reduce) { .accounts-group-motion,.accounts-group-caret { transition:none; } }
+
+.accounts-group-toggle .accounts-group-total { min-width:0; white-space:nowrap; font-variant-numeric:tabular-nums; color:var(--ink); font-size:.9rem; }

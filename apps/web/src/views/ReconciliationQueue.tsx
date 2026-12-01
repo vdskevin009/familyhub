@@ -282,7 +282,9 @@ export default function ReconciliationQueue({
         {current.item.Reasons.slice(0, 3).map((reason, reasonIndex) => <span key={reasonIndex}>{reason}</span>)}
       </div>}
 
-      <div className="reconcile-source-actions">
+      <details className="reconcile-review" key={current.item.Id}>
+        <summary className="button secondary">Review options</summary>
+        <div className="reconcile-source-actions">
         <SourcePdfActions item={current.item} paired={paired} savingId={savingId} openPdf={openPdf} />
         {!!current.item.SourceMessageId && current.item.SourceMessageId !== "portal" && <button type="button" className="mini-button subtle" onClick={() => googleBridge.openMessage(current.item.AccountEmail, current.item.InternetMessageId, current.item.SourceMessageId)}>
           <ExternalLink size={14} /> Source email
@@ -293,7 +295,8 @@ export default function ReconciliationQueue({
           onClick={() => void onIgnore(current.item.Id, true)}>
           {savingId === `unmatched-ignore:${current.item.Id}` ? "Saving…" : manualActionsAvailable ? "Ignore" : "Update PC worker"}
         </button>
-      </div>
+        </div>
+      </details>
     </article>
 
     <section className="reconcile-candidates" aria-label="Suggested expense matches">

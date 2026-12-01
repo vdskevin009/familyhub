@@ -135,6 +135,11 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
   function opportunityCard(item: Opportunity, rank?: number) {
     const Icon = domainIcons[item.domain];
     const isManaged = Boolean(item.decision && item.decision !== "seen");
+    if ((item.domain === "groceries" || item.title === "Review spending") && !isManaged) return <article key={item.id} data-domain={item.domain} className="opportunity-card today-review-compact">
+      <a className="today-review-link" href={opportunityHref(item.target)} onClick={event => followLink(event, item)}>
+        <span className="opportunity-icon"><Icon size={20} aria-hidden="true" /></span><span><small>{domainLabels[item.domain]}</small><strong>{item.title}</strong></span><span className="today-review-value">{item.benefit.amount === null ? <ChevronRight size={17} aria-hidden="true" /> : benefitLabel(item)}</span>
+      </a><button type="button" className="opportunity-details icon-button" onClick={() => { setNotice(""); setSelectedId(item.id); }} aria-label={`Sources and options: ${item.title}`} aria-haspopup="dialog"><Info size={18} aria-hidden="true" /></button>
+    </article>;
     return <article className={`opportunity-card${rank === 0 ? " opportunity-first" : ""}${isManaged ? " opportunity-managed" : ""}`} data-domain={item.domain} key={item.id}>
       <div className="opportunity-top"><span className="opportunity-domain"><span className="opportunity-icon"><Icon size={20} aria-hidden="true" /></span>{domainLabels[item.domain]}</span><span className={`opportunity-status${item.freshness === "stale" || item.status === "unavailable" ? " caution" : ""}`}>{decisionLabel(item)}</span></div>
       <div className="opportunity-heading"><h3>{item.title}</h3><p className="opportunity-description">{item.description}</p></div>
@@ -148,9 +153,9 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
   const benefitSummary = <section className="today-money">
       <h3>Money snapshot</h3>
       <div className="today-benefits" role="group" aria-label="Distinct amounts, without double counting">
-        <button type="button" className="benefit-tile recovery-tile" onClick={() => setSummaryOpen(true)} aria-haspopup="dialog"><HeartHandshake size={20} aria-hidden="true" /><span>Potential recovery</span><strong>{feed.sources.find(source => source.id === "claims")?.status === "loading" && feed.recoverable.amount === null ? "…" : feed.recoverable.amount === null ? "Needs review" : money.format(feed.recoverable.amount)}</strong><small>{claimsPartial ? "Partial coverage" : "Potential · one-time"}</small></button>
-        <button type="button" className="benefit-tile" onClick={() => setSummaryOpen(true)} aria-haspopup="dialog"><TrendingDown size={20} aria-hidden="true" /><span>Potential savings</span><strong>{feed.loading ? "…" : numericPotential.length ? numericPotential.length + (numericPotential.length === 1 ? " item" : " items") : "No estimate"}</strong><small>Based on available evidence</small></button>
-        <button type="button" className="benefit-tile" onClick={() => setSummaryOpen(true)} aria-haspopup="dialog"><FileCheck2 size={20} aria-hidden="true" /><span>Realized savings</span><strong>Not measured</strong><small>Evidence required</small></button>
+        <button type="button" className="benefit-tile recovery-tile" onClick={() => { setSourceOpen(false); setSummaryOpen(true); }} aria-haspopup="dialog"><HeartHandshake size={20} aria-hidden="true" /><span>Potential recovery</span><strong>{feed.sources.find(source => source.id === "claims")?.status === "loading" && feed.recoverable.amount === null ? "…" : feed.recoverable.amount === null ? "Needs review" : money.format(feed.recoverable.amount)}</strong><small>{claimsPartial ? "Partial coverage" : "Potential · one-time"}</small></button>
+        <button type="button" className="benefit-tile" onClick={() => { setSourceOpen(false); setSummaryOpen(true); }} aria-haspopup="dialog"><TrendingDown size={20} aria-hidden="true" /><span>Potential savings</span><strong>{feed.loading ? "…" : numericPotential.length ? numericPotential.length + (numericPotential.length === 1 ? " item" : " items") : "No estimate"}</strong><small>Based on available evidence</small></button>
+        <button type="button" className="benefit-tile" onClick={() => { setSourceOpen(false); setSummaryOpen(true); }} aria-haspopup="dialog"><FileCheck2 size={20} aria-hidden="true" /><span>Realized savings</span><strong>Not measured</strong><small>Evidence required</small></button>
       </div>
     </section>;
 
@@ -190,20 +195,19 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
         <div className="opportunity-list today-action-list">{visible.slice(1).map(item => opportunityCard(item))}</div>
         {actions.length > 3 && <button type="button" className="today-more-button" onClick={() => setShowAll(!showAll)} aria-expanded={showAll}>{showAll ? "Back to top 3" : "View all " + actions.length + " actions"}<ChevronDown size={17} aria-hidden="true" /></button>}
       </section>}
-      {benefitSummary}
       {followUps.length > 0 && <section className="today-follow-ups" aria-labelledby="today-follow-ups-title"><div className="today-section-heading"><div><h2 id="today-follow-ups-title">In progress</h2><p>Waiting for a response. No further contact has been made.</p></div></div>{followUps.map(item => <article className="today-follow-up" key={item.id}><div><span className="opportunity-status">Pending</span><h3>{item.description}</h3><p>{item.dueDate ? "Deadline: " + dateLabel(item.dueDate) : "Deadline unknown"}</p></div><button type="button" className="opportunity-details" onClick={() => setSelectedId(item.id)} aria-label={`Sources and options: ${item.title}`} aria-haspopup="dialog">View follow-up<ChevronRight size={18} aria-hidden="true" /></button></article>)}</section>}
       {managed.length > 0 && <section className="today-managed"><button type="button" className="today-disclosure" onClick={() => setShowManaged(!showManaged)} aria-expanded={showManaged}><span>Managed items <small>{managed.length}</small></span><ChevronDown size={18} aria-hidden="true" /></button>{showManaged && <div className="opportunity-list">{managed.map(item => opportunityCard(item))}</div>}</section>}
       {notice && <Notice onDismiss={() => setNotice("")}>{notice}</Notice>}
       {feed.actionError && <Notice error>{feed.actionError}</Notice>}
     </>}
-    <section className="today-assistant">
+    {commandOpen && <section className="today-assistant">
       <button type="button" className="today-disclosure" onClick={() => onCommandOpenChange(!commandOpen)} aria-expanded={commandOpen} aria-controls="today-ask-body"><span className="today-ask-label"><MessageCircle size={20} aria-hidden="true" /><span><strong>Ask FamilyHub</strong><small>An answer based on your priorities</small></span></span><ChevronDown size={19} aria-hidden="true" /></button>
       {commandOpen && <div className="today-ask-body" id="today-ask-body">
         {!feed.connected || !online ? <p>Your PC must be reachable to answer. <button type="button" className="text-action" onClick={() => onNavigate("more")}>Check connection</button></p> : <form onSubmit={ask}><label htmlFor="today-question">Your question</label><textarea id="today-question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="Which action can I prepare first?" rows={3} /><button className="button" disabled={asking || !question.trim()}>{asking ? "Working on an answer…" : "Ask"}</button></form>}
         {asking && <p role="status">Your PC is preparing the answer…</p>}{askError && <Notice error>{askError}</Notice>}{answer && <div className="today-answer" role="status">{answer}</div>}
         <p className="today-fine-print">Only the card summaries are sent to your paired PC. Attachments are not included.</p>
       </div>}
-    </section>
+    </section>}
 
     <Sheet open={sourceOpen} onClose={() => setSourceOpen(false)} title="Source status" description="A successful read does not guarantee a recent collection." className="today-sheet" footer={<><button type="button" className="button secondary" onClick={() => onNavigate("more")}><Settings2 size={17} aria-hidden="true" />Settings</button><button type="button" className="button" onClick={refreshSources} aria-disabled={!canRefresh}><RefreshCw size={17} aria-hidden="true" />Refresh</button></>}>
       <div className="today-source-list">{feed.sources.map(source => <article key={source.id}><div><h3>{source.label}</h3><span className={`opportunity-status${source.status === "error" || source.coverage?.complete === false ? " caution" : ""}`}>{source.status === "ready" ? source.coverage?.complete === false ? "Partial read" : "Reachable" : source.status === "loading" ? "Reading…" : source.status === "unpaired" ? "Not connected" : "Needs review"}</span></div><dl className="today-facts"><div><dt>Last read</dt><dd>{dateLabel(source.checkedAt, true)}</dd></div><div><dt>Source date</dt><dd>{dateLabel(source.sourceDate)}</dd></div></dl>{source.coverage?.complete === false && <p>{source.coverage.heldMessages ? `${source.coverage.heldMessages} held message${source.coverage.heldMessages === 1 ? "" : "s"}. ` : ""}Known claims are still visible. The total potentially recoverable is unknown.</p>}{source.error && <details><summary>Issue details</summary><p>{source.error}</p></details>}</article>)}</div>
@@ -214,6 +218,8 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
         {feed.contributions && <dl className="today-facts"><div><dt>Last evaluation</dt><dd>{dateLabel(feed.contributions.evaluatedOn)}</dd></div></dl>}
         {feed.contributionsStatus === "error" && <p>{feed.contributions ? "Showing the last contribution read." : "The contribution source could not be read."}</p>}
       </article></div>
+      {benefitSummary}
+      <button type="button" className="button secondary" onClick={() => { setSourceOpen(false); onCommandOpenChange(true); }}>Ask FamilyHub</button>
       <p className="today-fine-print">Refresh reads data already on your PC. Collections and research run on their own schedules.</p>
     </Sheet>
     <Sheet open={summaryOpen} onClose={() => setSummaryOpen(false)} title="Understanding the amounts" description="Three separate categories. They are never added together." className="today-sheet">
