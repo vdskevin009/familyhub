@@ -84,7 +84,14 @@ try {
     assert.equal(await analysis.getByRole('link',{name:'Photo fictive'}).getAttribute('href'),'https://listing.invalid/'+kind+'-0');
     const motifs=analysis.getByText('Reasons and confidence',{exact:true});
     await motifs.focus();await page.keyboard.press('Enter');await analysis.getByRole('link',{name:/Observed status/}).waitFor();
-    assert.ok((await motifs.boundingBox()).height>=44);await page.keyboard.press('Enter');
+    // The sheet scales in on open; let it settle before measuring the actual touch target.
+    await dialog.evaluate(async el => {
+      const animations = el.getAnimations({subtree: true}).filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime));
+      await Promise.allSettled(animations.map(animation => animation.finished));
+    });
+    const disclosureHeight = (await motifs.boundingBox())?.height;
+    assert.ok(disclosureHeight >= 44, kind+' '+width+'px: settled disclosure is at least 44px (got '+disclosureHeight+')');
+    await page.keyboard.press('Enter');
     assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await dialog.screenshot({path:out+'/'+kind+'-'+width+'.png'});
     if (checkRender) {
