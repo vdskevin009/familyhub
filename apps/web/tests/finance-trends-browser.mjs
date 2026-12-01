@@ -37,7 +37,7 @@ try {
         fixture.bundle.accounts.push({...fixture.bundle.accounts[0],accountId:"usd-synthetic",alias:"USD fictif sans mouvements",currency:"USD",observedBalanceCents:null});
         let initial = (await finance.import({ bundle: fixture.bundle, apply: true, expectedRevision: "empty" })).state;
         for (const [id, decision] of Object.entries(fixture.decisions)) initial = await finance.decide({ id, expectedRevision: initial.revision, decision });
-        const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme, serviceWorkers: "block", reducedMotion: "reduce" });
+        const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width <= 390, colorScheme, serviceWorkers: "block", reducedMotion: "reduce" });
         const page = await context.newPage(), errors = [];
         let posts = 0, mode = "normal";
         await page.clock.setFixedTime(new Date("2026-10-10T12:00:00Z"));
@@ -82,12 +82,12 @@ try {
         assert.equal(await filterButton.evaluate(el=>el===document.activeElement),true);
         assert.doesNotMatch(await view.innerText(), /Collection date unavailable|transactions to reconcile/);
         assert.equal(await view.locator('.trend-annual').count(),0);
-        assert.equal(await view.locator('[data-trend-month]').count(),4);
+        assert.equal(await page.locator('.finance-scope [data-trend-month]').count(),4);
         assert.equal(await page.getByRole('button',{name:'Recent source',exact:true}).count(),0);
         assert.equal(await page.getByRole('button',{name:'Historical register',exact:true}).count(),0);
         const openMonth=async month=>{await filterButton.click();await monthControl.fill(month);await filters.getByRole('button',{name:'View results'}).click();await page.waitForFunction(month=>document.querySelector('[data-trend-month][aria-current="date"]')?.getAttribute('data-trend-month')===month,month);};
         const headline=view.locator('.trend-headline');
-        assert.match(await headline.innerText(),/780\.00.*65\.00.*715\.00/s);
+        assert.match(await headline.innerText(),/780\.00.*50\.00.*730\.00/s);
         const leadingBars = await view.locator('[data-trend-leading] .trend-attribution-track > span').evaluateAll(els=>els.map(el=>({left:parseFloat(el.style.left),width:parseFloat(el.style.width),negative:el.classList.contains('favorable')})));
         assert(leadingBars.length>=2); assert.equal(Math.max(...leadingBars.map(bar=>bar.width)),50);
         for(const bar of leadingBars) { assert(bar.width>=0&&bar.width<=50); assert(Math.abs(bar.negative?bar.left+bar.width-50:bar.left-50)<0.000001,'Leading difference bars share zero'); }
@@ -96,9 +96,39 @@ try {
         const legendZero=await view.locator('.finance-signed-legend > span').nth(1).evaluate(el=>{const rect=el.getBoundingClientRect();return rect.left+rect.width/2;});
         assert(Math.abs(legendZero-axes[0])<1,'The legend labels the actual shared zero');
 
-        assert.match(await view.innerText(),/9 first days/);
+        assert.match(await view.innerText(),/first 9 days/);
         const chart = view.getByRole('img',{name:/Observed daily totals/});
         assert(await chart.isVisible(),'Curve is visible without disclosure');
+        assert.match(await headline.innerText(), /3-month average/);
+        assert.equal(await chart.evaluate(svg => getComputedStyle(svg).touchAction), "pan-y pinch-zoom");
+        const location = await chart.boundingBox();
+        await page.mouse.move(location.x + 9, location.y + 38);
+        await page.mouse.down();
+        await page.mouse.move(location.x + location.width - 9, location.y + 38, {steps:12});
+        await page.mouse.up();
+        const readout = view.locator(".trend-scrub-readout");
+        assert.equal(await readout.locator("time").getAttribute("datetime"), "2026-10-09");
+        assert.match(await readout.innerText(), /780\.00/);
+        await view.getByRole("slider", {name:"Explore by day"}).focus();
+        await page.keyboard.press("ArrowLeft");
+        assert.equal(await readout.locator("time").getAttribute("datetime"), "2026-10-08");
+        if (width <= 390) {
+            const devtools = await context.newCDPSession(page);
+            const swipe = async (x,y,dx,dy) => {
+                await devtools.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
+                for(let i=1;i<=8;i++) await devtools.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x+dx*i/8,y:y+dy*i/8}]});
+                await devtools.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+            };
+            const plot = await chart.boundingBox();
+            await swipe(plot.x+plot.width*.25, plot.y+plot.height*.5, -plot.width*.23, 0);
+            assert.equal(await readout.locator("time").getAttribute("datetime"),"2026-10-01");
+            const scroller = await chart.evaluateHandle(el=>{for(let node=el.parentElement;node;node=node.parentElement) if(/auto|scroll/.test(getComputedStyle(node).overflowY)&&node.scrollHeight>node.clientHeight) return node;return document.scrollingElement;});
+            const before = await scroller.evaluate(el=>el.scrollTop);
+            await swipe(plot.x+plot.width*.35, plot.y+plot.height*.78, 0, -plot.height*.56);
+            await page.waitForFunction(({el,offset})=>el.scrollTop>offset,{el:scroller,offset:before});
+            assert.equal(await readout.locator("time").getAttribute("datetime"),"2026-10-01","Vertical swipes scroll instead of scrubbing");
+            await devtools.detach();
+        }
         if (colorScheme === "dark") {
             const colours = await chart.evaluate(el => {
                 let surface = el.parentElement;
@@ -111,12 +141,12 @@ try {
         }
         await view.getByText('Daily values',{exact:true}).click();
         assert.equal(await view.locator('.trend-table tbody tr').count(),9);
-        assert.match(await view.locator('.trend-table tbody tr').last().innerText(),/780\.00.*715\.00/);
+        assert.match(await view.locator('.trend-table tbody tr').last().innerText(),/780\.00.*730\.00/);
         await view.getByText('Daily values',{exact:true}).click();
         await view.getByRole('button',{name:'Information: How to read trends',exact:true}).click();
         const method=page.getByRole('dialog',{name:'How to read trends',exact:true});
         await method.getByText('Method and source coverage',{exact:true}).click();
-        assert.match(await method.innerText(),/2026-04-01 to 2026-04-09/);assert.match(await method.innerText(),/Older card history unavailable/);assert.match(await method.innerText(),/not guaranteed savings/);
+        assert.match(await method.innerText(),/2026-07-01 to 2026-07-09/);assert.match(await method.innerText(),/Older card history unavailable/);assert.match(await method.innerText(),/not guaranteed savings/);
         await page.keyboard.press('Escape');
         const delta=view.locator('[data-trend-delta]'),detail=page.getByRole('dialog',{name:'Difference from baseline',exact:true});
         const reconcile=async()=>{
@@ -150,7 +180,7 @@ try {
         await editor.getByLabel('Category',{exact:true}).selectOption('restaurants');await editor.getByRole('button',{name:'Save decision',exact:true}).click();
         await editor.waitFor({state:'hidden'});await page.keyboard.press('Escape');await detail.waitFor();await reconcile();
         assert.match(await food.innerText(),/-\$20\.00/);assert.match(await detail.locator('[data-trend-category="restaurants"]').innerText(),/200\.00/);
-        await page.keyboard.press('Escape');assert.equal(posts,1);assert.match(await headline.innerText(),/780\.00.*715\.00/s);
+        await page.keyboard.press('Escape');assert.equal(posts,1);assert.match(await headline.innerText(),/780\.00.*730\.00/s);
         await selectFinanceFilter(page,'Account','bank');assert.match(await headline.innerText(),/600\.00.*0\.00.*600\.00/s);
         await selectFinanceFilter(page,'Account','');
         await selectFinanceFilter(page,'Currency','USD');assert.match(await headline.innerText(),/Unavailable/);assert.equal(await delta.count(),0);await selectFinanceFilter(page,'Currency','CAD');
@@ -161,7 +191,7 @@ try {
         mode='missing';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.getByRole('status').filter({hasText:'Indicative baseline'}).waitFor();assert.match(await headline.innerText(),/780\.00/);
         mode='target-gap';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.getByRole('status').filter({hasText:'Indicative baseline'}).waitFor();assert.match(await headline.innerText(),/780\.00/);
         mode='zero';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/^Unavailable/}).waitFor();assert.equal(await delta.count(),0);
-        mode='net-zero';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/^\$0\.00/}).waitFor();assert.match(await headline.innerText(),/0\.00.*-\$715\.00.*715\.00/s);
+        mode='net-zero';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/^\$0\.00/}).waitFor();assert.match(await headline.innerText(),/0\.00.*-\$730\.00.*730\.00/s);
         mode='refund';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/-\$20\.00/}).waitFor();assert.match(await headline.innerText(),/Baseline unavailable/);assert.equal(await delta.count(),0);
         await page.getByRole('button',{name:'Spending',exact:true}).click();
         await selectFinanceFilter(page,'Month','10');

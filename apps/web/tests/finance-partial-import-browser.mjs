@@ -80,10 +80,10 @@ try {
     assert.equal(await remaining.locator("dd").innerText(), "Not established");
     await page.keyboard.press("Escape");
     await page.goto(site + "/familyhub/?view=finances&tab=expenses");
-    await page.getByText(/Net spending \(partial\)/).waitFor();
+    await page.locator(".finance-category-total").waitFor();
     const spending = page.locator(".finance-category-total");
     assert.match(await spending.innerText(), /7\.24/);
-    const monthNav = page.locator(".compact-period");
+    const monthNav = page.locator(".finance-scope .finance-month-rail");
     await monthNav.getByRole("button", { name: "Previous month" }).click();
     await monthNav.getByRole("button", { name: "Next month" }).click();
     assert.match(await spending.innerText(), /7\.24/);
@@ -91,7 +91,7 @@ try {
     await page.screenshot({ path: join(output, "mobile-spending.png") });
     const tabs = page.getByRole("navigation", { name: "Finances", exact: true });
     await tabs.getByRole("button", { name: "Trends" }).click();
-    await page.getByText(/Net spending \(partial\)/).waitFor();
+    await page.locator("[data-trend-actual]").waitFor();
     assert.equal(await page.locator("[data-trend-actual]").getAttribute("data-trend-actual"), "724");
     ledger.transactionGaps = [];
     ledger.transactionRefreshes = [{ retrievedAt: "2026-12-16T18:00:00Z",
@@ -103,10 +103,7 @@ try {
     assert.match(await spending.innerText(), /7\.24/);
     await monthNav.getByRole("button", { name: "Next month" }).click();
     assert.match(await spending.innerText(), /Not established/);
-    await page.locator(".finance-expense-charts details").getByText("Monthly trends", { exact: true }).first().click();
-    const emptyMonth = page.locator('[data-finance-bar="2026-12"]');
-    assert.match(await emptyMonth.innerText(), /Not established/);
-    assert.doesNotMatch(await emptyMonth.innerText(), /Full period observed|\$0\.00/);
+    assert.doesNotMatch(await spending.innerText(), /Full period observed|\$0\.00/);
     await tabs.getByRole("button", { name: "Accounts" }).click();
     assert.equal(await notice.count(), 0);
     await tabs.getByRole("button", { name: "Contributions" }).click();

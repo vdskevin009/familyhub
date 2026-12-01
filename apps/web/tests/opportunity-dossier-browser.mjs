@@ -5,14 +5,14 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { resolve, sep, extname } from 'node:path';
 import { chromium } from 'playwright';
 
-const root=resolve('apps/web/dist');
+const root=resolve(process.env.FAMILYHUB_WEB_DIST ?? 'apps/web/dist');
 const out='output/playwright/opportunity-dossier';
 const checkRender = process.argv.includes('--check-render');
 const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname.replace(/^\/familyhub\//,'');
   const file=resolve(root,path || 'index.html');
   if(!file.startsWith(root+sep)) return res.writeHead(403).end();
-  try {const bytes=await readFile(file);res.setHeader('Content-Type',({'.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'})[extname(file)] || 'text/html');res.end(bytes);}
+  try {const bytes=await readFile(file);res.setHeader('Content-Type',({'.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.webp':'image/webp'})[extname(file)] || 'text/html');res.end(bytes);}
   catch {res.writeHead(404).end();}
 });
 server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -54,12 +54,13 @@ try {
     });
     await page.goto(base+'?view=projects');
     await page.getByRole('button',{name:kind==='property'?'Property search':'Vehicles',exact:true}).click();
-    const cards=page.locator('.property-card');
+    const cards=page.locator('article.property-card');
+    const rowCard = index => cards.filter({has: page.getByRole('button', {name:(kind==='property'?'Bien fictif ':'Auto fictive ')+index,exact:true})});
     await cards.first().getByText('Loading photo…').waitFor();releaseImage();
     await cards.first().getByText('Loading photo…').waitFor({state:'hidden'});
     assert.ok(await cards.first().locator('img').evaluate(el=>el.complete&&el.naturalWidth>0&&el.referrerPolicy==='no-referrer'));
-    await cards.nth(1).scrollIntoViewIfNeeded();await cards.nth(1).getByText('Listing photo unavailable').waitFor();
-    assert.ok(await cards.nth(2).getByText('No photo available').isVisible());
+    await cards.nth(1).scrollIntoViewIfNeeded();await cards.nth(1).getByText('Illustration · Listing photo unavailable').waitFor();
+    assert.ok(await cards.nth(2).getByText('Illustration · No listing photo').isVisible());
     const opener=cards.first().locator('h2 button');
     if (checkRender) {
       const card = cards.first();
@@ -130,10 +131,12 @@ try {
     assert.ok(await opener.evaluate(el=>el===document.activeElement),'Escape restores focus to the original listing');
     await opener.click();await analysis.waitFor();assert.equal(await analysis.locator('fieldset').count(),0);
     await page.keyboard.press('Escape');
-    for (const [index,label] of [[1,'Listing photo unavailable'],[2,'No photo available']]) {
+    for (const [index,label] of [[1,'Illustration · Listing photo unavailable'],[2,'Illustration · No listing photo']]) {
       await cards.nth(index).locator('h2 button').click();
       await analysis.getByText(label,{exact:true}).waitFor();
       assert.equal(await analysis.getByRole('img').count(),0);
+      await analysis.locator('.property-photo-illustration img').waitFor();
+      await analysis.locator('.property-photo-illustration img').evaluate(img=>img.decode());
       await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
     }
     const previous = '2026-11-24T20:00:00Z';
@@ -141,13 +144,14 @@ try {
     rows[1].statusEvidence.checkedAt = previous;
     rows[2].priceCad.value = 9999999;
     await page.getByRole('button',{name:kind==='property'?'Refresh properties':'Refresh vehicles'}).click();
-    await cards.nth(0).getByText('Price observed 2026-11-24').waitFor();
-    await cards.nth(0).getByRole('button',{name:'Criteria 3/4 · 1 to verify'}).waitFor();
-    await cards.nth(2).getByRole('button',{name:'Criteria 3/4 · 1 unmet'}).waitFor();
-    await cards.nth(1).getByText(/Recheck availability/).waitFor();
+    await rowCard(0).getByText('Price observed 2026-11-24').waitFor();
+    await rowCard(0).getByRole('button',{name:'Criteria 3/4 · 1 to verify'}).waitFor();
+    await rowCard(2).getByRole('button',{name:'Criteria 3/4 · 1 unmet'}).waitFor();
+    await rowCard(1).getByText(/Recheck availability/).waitFor();
+    assert.deepEqual(await cards.locator('h2 button').allTextContents(), (kind==='property'?['Bien fictif 0','Bien fictif 2','Bien fictif 1']:['Auto fictive 0','Auto fictive 2','Auto fictive 1']));
     if (width===390) await cards.nth(0).screenshot({path:out+'/'+kind+'-dated-390.png'});
-    await cards.nth(0).getByRole('checkbox').check();
-    await cards.nth(1).getByRole('checkbox').check();
+    await rowCard(0).getByRole('checkbox').check();
+    await rowCard(1).getByRole('checkbox').check();
     const compare = page.getByRole('button',{name:'Compare (2/3)',exact:true});
     for (const invalid of [[0,2],[0,0]]) {
       comparisonIds = invalid;

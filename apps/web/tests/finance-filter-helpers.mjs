@@ -20,9 +20,10 @@ export async function fillFinanceFilter(page, label, value) {
 }
 
 export async function openFinanceRegister(page) {
-    const disclosure = page.locator(".finance-journey-disclosure").filter({ has: page.locator(".finance-register") }).first();
-    await disclosure.waitFor({ state: "attached" });
-    if (await disclosure.getAttribute("open") === null) await disclosure.locator(":scope > summary").click();
+    if (await page.locator(".finance-operations-panel").isVisible()) return;
+    const dialog = await openFinanceFilters(page);
+    await dialog.getByRole("button",{name:"Transaction register",exact:true}).click();
+    await page.locator(".finance-operations-panel").waitFor();
 }
 export async function openFinanceSection(page, label) {
     const back = page.getByRole("button", { name: "Back to spending", exact: true });

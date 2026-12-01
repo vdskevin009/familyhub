@@ -2,7 +2,7 @@ import { useOfferTime } from './useOfferTime';
 import type { PropertyCard } from '../property-api';
 import type { VehicleCard } from '../vehicle-api';
 import type { Evidence } from '../../../worker/src/property-model';
-import { currentFact, localDay, projectDecision, vehicleAsks } from '../opportunity-analysis';
+import { criteriaLabel, currentFact, localDay, projectDecision, vehicleAsks } from '../opportunity-analysis';
 import { ComparableSales } from './ComparableSales';
 import { ListingPhoto } from './ListingPhoto';
 import './opportunity-dossier.css';
@@ -56,8 +56,9 @@ export function OpportunityDossier(props:Props) {
     <h3>{projectDecision(card,at)}</h3>
     <p>Asking price{card.priceCad.value==null?' unknown':' of '+money(card.priceCad.value)}{props.kind==='vehicle'?' before tax':''}. <Citation fact={card.priceCad} label="Observed price"/></p>
     <ListingPhoto key={card.primaryPhoto?.url} photo={card.primaryPhoto}
-      label={props.kind === 'property' ? props.card.address : props.card.title}/>
+      label={props.kind === 'property' ? props.card.address : props.card.title} kind={props.kind}/>
     <details><summary>Reasons and confidence</summary>
+      <p><strong>{criteriaLabel(card,at).text}.</strong> Current offers rank first, then listings without a known criteria mismatch and with the most criteria confirmed. Missing evidence earns no match.{props.kind==='vehicle'?' A verified AWD preference breaks ties.':''} This is not a market price rating.</p>
       <ul>{card.criteria.map(c=><li key={c.id}><strong>{names[c.id]}</strong>{c.id==='bedrooms' && c.evidence.value!=null?' · '+String(c.evidence.value):''} · {c.id==='budget'&&!currentFact(card.priceCad,at)?'to reconfirm':c.pass===null?'needs evidence':c.pass?'strength':'does not match the project'}. <Citation fact={c.evidence} label="Evidence"/></li>)}</ul>
       <p>The assessment covers only the criteria documented in the listing. Confidence in market pricing remains limited. <Citation fact={card.statusEvidence} label="Observed status"/></p>
     </details>

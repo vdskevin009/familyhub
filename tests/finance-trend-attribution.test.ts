@@ -33,8 +33,8 @@ test("A and B reconcile to the existing comparable-day difference without changi
   assert.equal(input.elapsedDays, 9);
   assert.equal(result.available, true);
   assert.equal(result.actualCents, 78000);
-  assert.equal(result.baselineCents, 71500);
-  assert.equal(result.differenceCents, 6500);
+  assert.equal(result.baselineCents, 73000);
+  assert.equal(result.differenceCents, 5000);
   assert.equal(result.categories[0].key, "groceries");
   assert.equal(result.categories.find(row => row.key === "housing")!.differenceCents, 0);
   assert.equal(sum(result.categories.map(row => row.displayDifferenceCents)), result.displayDifferenceCents);

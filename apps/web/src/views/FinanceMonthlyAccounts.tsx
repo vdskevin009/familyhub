@@ -1,15 +1,17 @@
 import { SkeletonList } from "../ui/primitives";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Building2, ChartNoAxesCombined, ChevronLeft, ChevronRight, CreditCard, SlidersHorizontal, Wallet } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Building2, ChartNoAxesCombined, ChevronDown, CreditCard, SlidersHorizontal, Wallet } from "lucide-react";
 import { shiftMonth } from "../finance-trends";
-import { displayMonthlyCapture, historicalAccountVersions, sourceAccountVersions, selectAccountVersion, summarizeMonthlyAccounts, type MonthlyAccountSelection, type MonthlyAccountRow } from "../finance-monthly-accounts";
+import { comparableMonthlyBalance, displayMonthlyCapture, historicalAccountVersions, sourceAccountVersions, selectAccountVersion, summarizeMonthlyAccounts, type MonthlyAccountSelection, type MonthlyAccountRow } from "../finance-monthly-accounts";
 import type { AccountHistoryRead } from "../use-finance-account-history";
 import type { AccountCaptureRead } from "../use-finance-account-captures";
 import InfoPopover, { CompactDialog } from "../ui/InfoPopover";
+import { useAnimatedGoalCents } from "../ui/useAnimatedGoalCents";
+import FinanceMonthRail, { financeMonthLabel as monthLabel } from "./FinanceMonthRail";
 import "../finance-monthly-accounts.css";
 const money = (value: number | null, currency: string) => value === null ? "Not established" : new Intl.NumberFormat("en-CA", { style: "currency", currency }).format(value / 100);
 const dateLabel = (date: string) => new Date(date.length === 10 ? date + "T12:00:00Z" : date).toLocaleDateString("en-CA", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-const monthLabel = (month: string) => new Date(month + "-15T12:00:00Z").toLocaleDateString("en-CA", { month: "long", year: "numeric", timeZone: "UTC" });
+const shortReceipt = new Intl.DateTimeFormat("en-CA", {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"});
 const accountGroups = [
   { type: "bank", title: "Bank accounts", Icon: Building2, kinds: ["bank", "depository", "checking", "chequing", "savings"] },
   { type: "investment", title: "Investments", Icon: ChartNoAxesCombined, kinds: ["investment", "brokerage", "gic"] },
@@ -20,6 +22,13 @@ function accountGroup(kind: string) {
   return accountGroups.find(({ kinds }) => (kinds as readonly string[]).includes(kind.toLowerCase()))?.type ?? "other";
 }
 const kindLabels: Record<string, string> = { depository: "Bank account", bank: "Bank account", credit: "Credit card", "credit-card": "Credit card", investment: "Investment", brokerage: "Investment", loan: "Loan", gic: "GIC", other: "Other account", unknown: "Type not provided" };
+function AccountAmount({ cents, currency, revision }: { cents: number | null; currency: string; revision: string }) {
+  const scope = useMemo(() => ({}), [currency]);
+  const animated = useAnimatedGoalCents(cents ?? 0, scope, revision, cents !== null);
+  return cents === null ? money(null, currency) : <>
+    <span aria-hidden="true">{money(animated, currency)}</span><span className="sr-only">{money(cents, currency)}</span>
+  </>;
+}
 export default function FinanceMonthlyAccounts({ read, history, selection, onSelection, onOpenHistorical, historicalAccountIds, legacy }: {
   read: AccountCaptureRead; history: AccountHistoryRead; selection: MonthlyAccountSelection;
   onSelection: (value: MonthlyAccountSelection) => void; onOpenHistorical: (id: string) => void; historicalAccountIds: string[]; legacy: ReactNode;
@@ -32,7 +41,14 @@ export default function FinanceMonthlyAccounts({ read, history, selection, onSel
   const [detail, setDetail] = useState<MonthlyAccountRow | null>(null), detailAnchor = useRef<HTMLButtonElement>(null), detailId = useId();
   const currencies = [...new Set(version?.rows.map(r => r.currency).filter((c): c is string => c !== null) ?? [])].sort();
   const summary = version ? summarizeMonthlyAccounts(version, selection.accountId, selection.currency) : null;
-  const balanceScale = Math.max(1, summary?.assetsCents ?? 0, summary?.debtsCents ?? 0);
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
+  const groupId = useId();
+  const previousMonth = month ? shiftMonth(month, -1) : "";
+  const previous = previousMonth ? selectAccountVersion(versions, { ...selection, month: previousMonth, versionId: null }) : null;
+  const difference = version && read.status === "ready" && previous
+    ? [...previous.inMonth].reverse().map(item => comparableMonthlyBalance(version, item, selection)).find(value => value !== null) ?? null
+    : null;
+  const ChangeIcon = difference === null || difference === 0 ? ArrowRight : difference > 0 ? ArrowUpRight : ArrowDownRight;
   useEffect(() => {
     if (selection.month !== null || !resolved.version || !["ready", "unsupported"].includes(read.status)) return;
     const available = [...new Set(resolved.version.rows.map(r => r.currency).filter((c): c is string => c !== null))].sort();
@@ -41,53 +57,51 @@ export default function FinanceMonthlyAccounts({ read, history, selection, onSel
   // A re-read or changed selected version invalidates the currently open account detail.
   useEffect(() => { setDetail(null); }, [read.status, version?.id, selection.currency, selection.accountId]);
   const chooseMonth = (value: string) => onSelection({ ...selection, month: value, versionId: null, accountId: "" });
-  const institution = version?.snapshot?.source === "plaid" ? version.snapshot.accounts[0]?.institution : null;
-  const scopeName = selection.accountId ? version?.rows.find(r => r.id === selection.accountId)?.name ?? "Account unavailable" : institution ?? "All accounts";
   const stamp = version ? version.dateKind === "received" ? `${version.snapshot?.source === "plaid" ? "Plaid · Retrieved" : "Received on"} ${displayMonthlyCapture(version.date)}` : `Values from ${dateLabel(version.date)}` : "";
   const openRow = (row: MonthlyAccountRow, button: HTMLButtonElement) => {
     if (row.canonicalAccountId && historicalAccountIds.includes(row.canonicalAccountId)) { onOpenHistorical(row.canonicalAccountId); return; }
     detailAnchor.current = button; setDetail(row);
   };
   return <div className="finance-monthly-accounts view-stack">
-    <div><div className="accounts-period-row"><div className="accounts-month-switcher">
-      <button type="button" className="icon-button" aria-label="Previous month" disabled={!month || !resolved.firstMonth || month <= resolved.firstMonth || read.status === "loading"} onClick={() => chooseMonth(shiftMonth(month, -1))}><ChevronLeft size={19} aria-hidden="true" /></button>
-      <strong aria-live="polite">{month ? monthLabel(month) : "Accounts"}</strong>
-      <button type="button" className="icon-button" aria-label="Next month" disabled={!month || !resolved.lastMonth || month >= resolved.lastMonth || read.status === "loading"} onClick={() => chooseMonth(shiftMonth(month, 1))}><ChevronRight size={19} aria-hidden="true" /></button>
-    </div><button type="button" className="button secondary accounts-filter-button" ref={filterAnchor} aria-haspopup="dialog" aria-controls={filterId} aria-expanded={filters} onClick={() => setFilters(true)}><SlidersHorizontal size={17} aria-hidden="true" />Filters</button></div><small className="accounts-scope">{scopeName} · {selection.currency}</small></div>
+    <div className="accounts-period-row finance-period-filter-row">
+      <FinanceMonthRail value={month} onChange={chooseMonth} min={resolved.firstMonth} max={resolved.lastMonth} pending={read.status === "loading"} />
+      <button type="button" className="button secondary compact-filter-button" ref={filterAnchor} aria-haspopup="dialog" aria-controls={filterId} aria-expanded={filters} onClick={() => setFilters(true)}><SlidersHorizontal size={17} aria-hidden="true" />Filters</button>
+    </div>
     {read.status === "loading" && <SkeletonList label="Loading account versions" count={1} />}
     {read.status === "error" && <p className="accounts-status" role="status">Recent versions are unavailable. Refresh to reload from your PC.</p>}
     {read.status === "unsupported" && <p className="accounts-status" role="status">Update the PC to see newer versions. The history is still available.</p>}
     {history.status === "error" && <p className="accounts-status" role="status">Archived history unavailable. Older values are not reconstructed.</p>}
     {version && summary ? <>
       <section className="surface accounts-summary" aria-label={version.dateKind === "source" ? "Total recorded account balance" : "Net account balance"}>
-        <div className="accounts-total-heading"><span>{version.dateKind === "source" ? "Recorded total" : summary.complete ? "Net balance" : "Confirmed subtotal"} · {institution ? "Plaid" : version.origin === "legacy-inventory" ? "partial inventory" : version.dateKind === "received" ? "received version" : "history"}</span><InfoPopover title="Account balances and dates">
+        <div className="accounts-total-heading"><InfoPopover title="Account balances and dates">
           <p>{stamp}.</p><p>{version.dateKind === "source" ? "Sum of the recorded signed values, without reversing credits again. The historical sign convention is not verified." : "Assets minus debts, based on verified net balances for this version and currency only."} This total is neither your complete net worth nor your available cash.</p>
           <p>{summary.includedCount} account(s) included, {summary.unknownCount} value(s) or currency amounts not established for this filter. Coverage: {version.coverage === "complete" ? "complete for this collection" : version.coverage === "partial" ? "partial" : "unknown"}.</p>
           <p>Each account retains its own bank date. Receiving data does not prove the bank has updated it. Balances without a verified net amount are not included. Details about debts or investments may be missing even when their balance is known.</p>
-          <p>Earlier versions are not added to this one. Accounts are not matched by name or suffix, and differences are not calculated across unverified scopes.</p>
+          <p>Earlier versions are not added to this one. A change from the previous month compares two complete Plaid captures with the same verified source accounts and currency. The dates are receipt dates, not bank month-end valuations.</p>
           {version.notes.map(note => <p key={note}>{note}</p>)}{history.unavailableArchiveCount > 0 && <p>{history.unavailableArchiveCount} unavailable archive(s) excluded from these versions.</p>}{summary.arithmeticUnavailable && <p>The total cannot be displayed safely.</p>}
           {resolved.inMonth.length > 1 && <label>Version for this month<select aria-label="Version for this month" value={version.id} onChange={e => onSelection({ ...selection, month, versionId: e.target.value, accountId: "" })}>{[...resolved.inMonth].reverse().map(v => <option key={v.id} value={v.id}>{v.dateKind === "received" ? "Received " + displayMonthlyCapture(v.date) : "Values from " + dateLabel(v.date)}{v.snapshot?.source === "plaid" ? " · Plaid / " + (v.snapshot.accounts[0]?.institution ?? "institution") : ""}{v.superseded ? " · superseded" : v.origin === "legacy-inventory" ? " · partial inventory" : ""}</option>)}</select></label>}
         </InfoPopover></div>
-        <p className="accounts-net" data-accounts-net>{money(summary.netCents, selection.currency)} <small>{summary.netCents !== null && selection.currency}</small></p>
-        {version.dateKind !== "source" ? <dl className="accounts-balance-comparison" aria-label="Assets and debts for this version">
-          {([{ label: "Assets", cents: summary.assetsCents, kind: "assets" }, { label: "Debts", cents: summary.debtsCents, kind: "debts" }] as const).map(item => <div key={item.kind}>
-            <dt>{item.label}</dt><dd>{money(summary.includedCount ? item.cents : null, selection.currency)}
-              {summary.includedCount > 0 && !summary.arithmeticUnavailable && item.cents !== null && <span className="accounts-balance-track" aria-hidden="true"><span data-balance-kind={item.kind} style={{ width: `${item.cents / balanceScale * 100}%` }} /></span>}
-            </dd>
-          </div>)}
-        </dl> : <p className="accounts-equation">{summary.includedCount} recorded signed balances.</p>}
-        {summary.unknownCount > 0 && <p className="accounts-equation">{summary.unknownCount} unconfirmed value(s) excluded from the total.</p>}
+        <p className="accounts-net" data-accounts-net><AccountAmount key={month + ":" + selection.accountId + ":" + (version.snapshot?.source ?? version.origin)} cents={summary.netCents} currency={selection.currency} revision={version.date} /></p>
+        {difference !== null && <p className="accounts-month-change" data-change={Math.sign(difference)} aria-label={`${money(Math.abs(difference), selection.currency)} ${difference > 0 ? "higher" : difference < 0 ? "lower" : "unchanged"} compared with ${monthLabel(previousMonth)}`}>
+          <ChangeIcon size={15} aria-hidden="true"/><span>{difference > 0 ? "+" : difference < 0 ? "−" : ""}<AccountAmount key={month + ":" + selection.accountId} cents={Math.abs(difference)} currency={selection.currency} revision={version.date}/></span><small>vs {monthLabel(previousMonth)}</small>
+        </p>}
+        {summary.netCents !== null && !summary.complete && !selection.accountId && <p className="accounts-equation">Confirmed subtotal</p>}
+        <p className="accounts-received"><time dateTime={version.date}>{version.snapshot?.source === "plaid" ? `Plaid · ${shortReceipt.format(new Date(version.date))}` : stamp}</time></p>
       </section>
-      <p className="accounts-received"><time dateTime={version.date}>{stamp}</time></p>
-      <div className="accounts-list-heading"><h2>{summary.rows.length} account{summary.rows.length === 1 ? "" : "s"}</h2><small>{version.dateKind === "source" ? "History" : "Received version"}</small></div>
       <div className="accounts-type-grid">{accountGroups.map(({type, title, Icon}) => {
         const rows = summary.rows.filter(row => accountGroup(row.kind) === type);
-        return rows.length > 0 && <section key={type} className="surface accounts-type-card" aria-label={title}>
-          <h3><Icon size={19} aria-hidden="true" />{title}</h3>
+        const expanded = openGroups.includes(type);
+        const groupPanel = groupId + "-" + type;
+        return rows.length > 0 && <section key={type} className="surface accounts-type-card" data-account-group={type} aria-label={title}>
+          <h3><button className="accounts-group-toggle" type="button" aria-controls={groupPanel} aria-expanded={expanded}
+            onClick={() => setOpenGroups(groups => expanded ? groups.filter(group => group !== type) : [...groups, type])}>
+            <Icon size={19} aria-hidden="true" /><span>{title}</span><small>{rows.length}</small><ChevronDown size={16} aria-hidden="true" className="accounts-group-caret"/>
+          </button></h3>
+          <div id={groupPanel} className="accounts-group-motion" data-expanded={expanded} inert={!expanded}>
           <div className="accounts-type-rows">{rows.map(row => <button type="button" key={row.id} className="accounts-month-row" data-account-row={row.id} data-investment-account={row.canonicalAccountId} data-liability={version.dateKind !== "source" && row.netCents !== null && row.netCents < 0} onClick={event => openRow(row, event.currentTarget)}>
         <span className="accounts-row-title"><span className="accounts-row-icon">{["credit", "credit-card", "loan"].includes(row.kind) ? <CreditCard size={19} aria-hidden="true" /> : <Building2 size={19} aria-hidden="true" />}</span><span><strong>{row.name}</strong><small>{kindLabels[row.kind] ?? "Type not provided"}{version.dateKind !== "source" && row.netCents !== null && row.netCents < 0 ? " · debt" : ""}</small></span></span>
-        <span className="accounts-row-money">{row.currency ? money(row.netCents ?? row.rawCents, row.currency) : "Missing value"}<small>{row.currency ?? "Unknown currency"}{row.netCents === null && row.rawCents !== null ? " · raw, excluded from total" : ""}</small></span>
-      </button>)}</div>
+        <span className="accounts-row-money">{row.currency ? <AccountAmount key={month} cents={row.netCents ?? row.rawCents} currency={row.currency} revision={version.date}/> : "Missing value"}<small>{row.currency ?? "Unknown currency"}{row.netCents === null && row.rawCents !== null ? " · raw, excluded from total" : ""}</small></span>
+      </button>)}</div></div>
         </section>;
       })}</div>
       {summary.rows.length === 0 && <p className="accounts-status">There are no accounts in this version that match this filter. No amounts are assumed to be zero.</p>}

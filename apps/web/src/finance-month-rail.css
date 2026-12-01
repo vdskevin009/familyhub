@@ -1,0 +1,10 @@
+.finance-view .finance-period-filter-row { display:flex; align-items:center; gap:8px; min-width:0; }
+.finance-period-filter-row .finance-scope-copy { flex:1; min-width:0; }
+.finance-period-filter-row .compact-filter-button { min-height:44px; flex:none; margin:0; padding-inline:10px; }
+.finance-month-rail { display:grid; flex:1; min-width:0; grid-template-columns:28px repeat(4,minmax(0,1fr)) 28px; gap:1px; padding:3px; background:var(--accent-soft); border-radius:var(--radius); }
+.finance-month-rail button { min-width:0; min-height:38px; display:grid; place-items:center; background:none; border:0; border-radius:var(--radius-sm); color:var(--text); font:inherit; font-size:.78rem; padding:0; }
+.finance-view .finance-month-rail > .icon-button { width:100%; min-width:0; height:38px; min-height:38px; }
+.finance-month-rail button[aria-current="date"] { color:var(--on-accent,white); background:var(--accent); font-weight:700; }
+.finance-month-rail button:disabled:not([aria-current]) { color:var(--muted); }
+.finance-month-rail .finance-month-rail-empty { grid-column:1/-1; display:grid; place-items:center; min-height:38px; color:var(--muted); }
+@media(max-width:380px) { .finance-view .finance-period-filter-row { gap:4px; } .finance-month-rail { grid-template-columns:19px repeat(4,minmax(0,1fr)) 19px; } .finance-month-rail button { font-size:.68rem; } .finance-period-filter-row .compact-filter-button { padding-inline:7px; } }

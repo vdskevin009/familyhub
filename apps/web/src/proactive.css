@@ -1,10 +1,9 @@
 /* Opportunity home and navigation. Existing domain screens retain their own styles. */
 .proactive-shell .today-view { max-width: 920px; margin-inline: auto; gap: 20px; }
-.proactive-shell .today-intro { display: flex; align-items: end; justify-content: space-between; gap: 6px 16px; padding-inline-end: 58px; }
+.proactive-shell .today-intro { display: flex; align-items: end; justify-content: space-between; gap: 6px 16px; }
 .proactive-shell .today-view .page-heading { margin-bottom: 0; }
 .proactive-shell .today-view h1 { font-size: clamp(26px, 6.8vw, 30px); letter-spacing: -.045em; font-weight: 740; }
 .proactive-shell .today-view .page-subtitle { margin-top: 3px; font-size: 13px; }
-.proactive-shell .shell-tools .icon-button { width: 48px; height: 48px; min-height: 48px; box-shadow: none; }
 .proactive-shell .rail-settings, .proactive-shell .header-install-button { min-height: 48px; }
 .proactive-shell .rail-brand { text-align: left; }
 .proactive-shell .today-view button, .proactive-shell .today-view .button, .proactive-shell .today-sheet button, .proactive-shell .today-sheet .button, .proactive-shell .today-sheet summary { min-height: 48px; }
@@ -150,7 +149,7 @@
   .app-shell.proactive-shell .bottom-nav button.active::before { content: none; }
   .proactive-shell .app-main { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
   .proactive-shell .today-view { gap: 15px; }
-  .proactive-shell .today-intro { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; padding-inline-end: 50px; }
+  .proactive-shell .today-intro { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
   .proactive-shell .today-view .page-subtitle { font-size: 13px; }
   .proactive-shell .today-money { margin-top: 18px; }
   .proactive-shell .today-benefits { border-radius: 14px; }

@@ -1,7 +1,7 @@
 import { classifiedRows, expenseCategories, summarizeSpending, type FinanceState } from "../../worker/src/finance-model";
 import { gapsInPeriod, transactionPeriod } from "./finance-import-coverage";
 
-export const baselineWindowMonths = 6;
+export const baselineWindowMonths = 3;
 export const minimumBaselineMonths = 1;
 const pad = (n: number) => String(n).padStart(2, "0");
 export function localToday() { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }

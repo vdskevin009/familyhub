@@ -98,8 +98,8 @@ try {
     for (const tab of ['Spending', 'Trends', 'Accounts']) {
       await page.getByRole('button', { name: tab, exact: true }).click();
       const accounts = page.locator('.finance-source-accounts > li');
-      if (tab === 'Trends') {
-        assert.equal(await accounts.count(), 0, 'Monthly Trends does not duplicate the account inventory below its chart');
+      if (tab !== 'Accounts') {
+        assert.equal(await accounts.count(), 0, 'Spending and Trends do not duplicate the account inventory below their charts');
       } else {
         await accounts.nth(6).waitFor({ state: 'attached' });
         assert.equal(await accounts.count(), 7, 'All source accounts survive switching through the monthly Trends view');

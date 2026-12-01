@@ -32,15 +32,35 @@ export function priceQualification(price: Fact, at: number): string | null {
   return 'Price observed ' + localDay(checked);
 }
 
-export function criteriaLabel(card: Card, at: number) {
+function criteriaMatch(card: Card, at: number) {
   const checks = card.criteria.map(c => c.id === 'budget' && !currentFact(card.priceCad, at) ? null : c.pass);
   const matched = checks.filter(pass => pass === true).length;
   const failed = checks.filter(pass => pass === false).length;
   const missing = checks.length - matched - failed;
-  const parts = [`Criteria ${matched}/${checks.length}`];
+  return { matched, failed, missing, total: checks.length };
+}
+
+export function criteriaLabel(card: Card, at: number) {
+  const { matched, failed, missing, total } = criteriaMatch(card, at);
+  const parts = [`Criteria ${matched}/${total}`];
   if (failed) parts.push(`${failed} unmet`);
   if (missing) parts.push(`${missing} to verify`);
-  return {text: parts.join(' · '), complete: matched === checks.length};
+  return {text: parts.join(' · '), complete: total > 0 && matched === total};
+}
+
+/** Shortlist ordering, not a market valuation or a prediction of savings. */
+export function rankProjectCards<T extends Card>(cards: readonly T[], at: number): T[] {
+  const statusTier = (card: T) => activeOffer(card, at) ? 0
+    : card.status === 'active' || card.status === 'unknown' ? 1 : 2;
+  const awdPreference = (card: T) => 'awd' in card && currentFact(card.awd, at) && card.awd.value === true ? 1 : 0;
+  return cards.map(card => ({ card, ...criteriaMatch(card, at) })).sort((a, b) =>
+    statusTier(a.card) - statusTier(b.card)
+    || Number(a.failed > 0) - Number(b.failed > 0)
+    || b.matched - a.matched
+    || a.failed - b.failed
+    || awdPreference(b.card) - awdPreference(a.card)
+    || a.card.listingId.localeCompare(b.card.listingId, 'en-CA')
+  ).map(({ card }) => card);
 }
 
 export function projectDecision(card: Card, at: number) {

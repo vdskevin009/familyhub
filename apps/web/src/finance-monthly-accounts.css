@@ -46,3 +46,26 @@
 .finance-view .accounts-type-card .accounts-month-row { border:0; border-radius:0; }
 .finance-view .accounts-type-card .accounts-month-row + .accounts-month-row { border-top:1px solid var(--line); }
 .accounts-type-card .accounts-month-row:focus-visible { outline-offset:-3px; }
+
+
+.finance-monthly-accounts .accounts-type-card h3 { display:block; padding:0; border:0; }
+.finance-monthly-accounts .accounts-total-heading { justify-content:flex-end; min-height:0; }
+.accounts-group-toggle { display:grid; align-items:center; gap:10px; grid-template-columns:24px minmax(0,1fr) auto 18px; width:100%; min-height:49px; padding:10px 14px; border:0; border-inline-start:4px solid var(--group-accent,var(--accounts-accent)); text-align:start; background:none; color:inherit; font:inherit; }
+.accounts-type-card[data-account-group="bank"] { --group-accent: #298286; }
+.accounts-type-card[data-account-group="investment"] { --group-accent: #8263bd; }
+.accounts-type-card[data-account-group="credit"] { --group-accent: #c96a44; }
+.accounts-group-toggle svg:first-child { color:var(--group-accent,var(--accounts-accent)); }
+.accounts-group-toggle small { color:var(--muted); }
+.accounts-group-toggle:focus-visible { outline-offset:-4px; }
+.accounts-group-caret { transition:transform 260ms ease; }
+.accounts-group-toggle[aria-expanded="true"] .accounts-group-caret { transform:rotate(180deg); }
+.accounts-group-motion { display:grid; grid-template-rows:0fr; opacity:0; transition:grid-template-rows 300ms cubic-bezier(.2,.75,.2,1), opacity 240ms ease; }
+.accounts-group-motion[data-expanded="true"] { grid-template-rows:1fr; opacity:1; }
+.accounts-group-motion > div { min-height:0; overflow:hidden; }
+.accounts-group-motion[data-expanded="true"] .accounts-month-row:first-child { border-top:1px solid var(--line); }
+.accounts-month-change { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; align-items:center; margin:0; font-variant-numeric:tabular-nums; font-weight:650; color:var(--muted); }
+.accounts-month-change[data-change="1"] { color:var(--green); }
+.accounts-month-change[data-change="-1"] { color:var(--danger); }
+.accounts-month-change small { color:var(--muted); font-weight:500; }
+.finance-monthly-accounts .accounts-received { text-align:center; margin:0; }
+@media(prefers-reduced-motion:reduce) { .accounts-group-motion,.accounts-group-caret { transition:none; } }

@@ -4,6 +4,7 @@ import { transactionLabel, type reconcileFinanceRegister } from "../finance-regi
 import { weeklySpending, type SpendingWeek, type WeeklySpendingModel } from "../finance-weekly-spending";
 import { useWeeklyMotion, useWeeklyReveal } from "../weekly-motion";
 import { useFinanceDialogHistory } from "../use-finance-dialog-history";
+import { localToday, monthEnd } from "../finance-trends";
 import { Sheet } from "../ui/primitives";
 import { comparison, dateLabel, displayedCents, money, WeekBars, WeeklyChartSkeleton } from "./WeeklySpending";
 
@@ -15,25 +16,29 @@ function scopeLabel(model: WeeklySpendingModel, week: SpendingWeek) {
 
 type WeeklyProps = {
   state: FinanceState; accountId: string; currency: string; register: ReturnType<typeof reconcileFinanceRegister>;
-  sourcesUnavailable: boolean; registerReadFailed: boolean; refreshing: boolean; scopeKey: object; loading?: boolean; children?: ReactNode;
+  sourcesUnavailable: boolean; registerReadFailed: boolean; refreshing: boolean; scopeKey: object; throughMonth?: string; loading?: boolean; children?: ReactNode;
 };
-export default function WeeklySpending({ state, register, accountId, currency, sourcesUnavailable, registerReadFailed, refreshing, scopeKey, loading, children }: WeeklyProps) {
-  const current = useMemo(() => weeklySpending(state, {register, accountId, currency, sourcesUnavailable}), [state, register, accountId, currency, sourcesUnavailable]);
-  const lastRead = useRef<{scopeKey: object; accountId: string; currency: string; model: WeeklySpendingModel} | null>(null);
+export default function WeeklySpending({ state, register, accountId, currency, sourcesUnavailable, registerReadFailed, refreshing, scopeKey, throughMonth, loading, children }: WeeklyProps) {
+  const today = localToday(), upperBound = throughMonth ? monthEnd(throughMonth) : today;
+  const cutoff = upperBound < today ? upperBound : today;
+  const current = useMemo(() => weeklySpending(state, {register, accountId, currency, sourcesUnavailable, today:cutoff}), [state, register, accountId, currency, sourcesUnavailable, cutoff]);
+  const lastRead = useRef<{scopeKey: object; accountId: string; currency: string; cutoff: string; model: WeeklySpendingModel} | null>(null);
   const cached = lastRead.current;
-  const sameScope = cached?.scopeKey === scopeKey && cached.accountId === accountId && cached.currency === currency;
+  const sameScope = cached?.scopeKey === scopeKey && cached.accountId === accountId && cached.currency === currency && cached.cutoff === cutoff;
   const motion = useWeeklyMotion();
   const seed = motion?.seed;
   const useSeed = Boolean((refreshing || registerReadFailed) && current.weeks.length === 0 &&
-    seed?.currency === currency && !accountId && seed.weeks.length > 0);
+    (cutoff === today || seed?.through?.slice(0,7) === throughMonth) && seed?.currency === currency && !accountId && seed.weeks.length > 0);
   const model = useSeed && seed ? seed : refreshing && sameScope && cached.model.weeks.length > 0 ? cached.model : current;
   const board = useRef<HTMLDivElement>(null);
   const {progress} = useWeeklyReveal(board, "detail", model.weeks.some(item => item.cents !== null), !registerReadFailed);
   useEffect(() => {
-    if (!refreshing) lastRead.current = {scopeKey, accountId, currency, model: current};
+    if (!refreshing) lastRead.current = {scopeKey, accountId, currency, cutoff, model: current};
     else if (!sameScope) lastRead.current = null;
-  }, [accountId, currency, current, refreshing, sameScope, scopeKey]);
-  const [selectedDate, setSelectedDate] = useState("");
+  }, [accountId, currency, current, cutoff, refreshing, sameScope, scopeKey]);
+  const [selections, setSelections] = useState<Record<string,string>>({});
+  const selectedDate = selections[throughMonth ?? "latest"];
+  const setSelectedDate = (date: string) => setSelections(previous => ({ ...previous, [throughMonth ?? "latest"]:date }));
   const [detail, setDetail] = useState(false);
   const [showRows, setShowRows] = useState(false);
   const close = () => { setShowRows(false); setDetail(false); };
