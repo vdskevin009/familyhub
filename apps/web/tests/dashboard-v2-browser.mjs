@@ -307,6 +307,8 @@ async function collectDashboard(page, mode, width, height, motion) {
   const nextActions = page.locator(".today-priorities");
   const pageTop = locator => locator.evaluate(el => el.getBoundingClientRect().top + window.scrollY);
   const loadingNextTop = await pageTop(nextActions);
+  const sectionHeights = () => page.locator(".today-intro, .today-metrics, .today-goals, .today-weekly-slot").evaluateAll(nodes => nodes.map(node => [node.className, node.getBoundingClientRect().height]));
+  const loadingSections = await sectionHeights();
   await page.keyboard.press("Enter");
   assert.equal(mode.goalReads, previousReads + 1);
   assert.equal(await goal.locator("[data-goal-percent]").innerText(), "50%");
@@ -316,7 +318,8 @@ async function collectDashboard(page, mode, width, height, motion) {
   const loadedWeekly = page.getByRole("link", { name: "Explore weekly spending" });
   await loadedWeekly.waitFor();
   assert.ok(Math.abs((await loadedWeekly.boundingBox()).height - loadingHeight) <= 2, "Weekly preserves its height");
-  assert.ok(Math.abs(await pageTop(nextActions) - loadingNextTop) <= 2, "The next section does not jump");
+  const loadedNextTop = await pageTop(nextActions);
+  assert.ok(Math.abs(loadedNextTop - loadingNextTop) <= 2, "The next section does not jump: " + JSON.stringify({ width, motion, loadingNextTop, loadedNextTop, loadingSections, loadedSections: await sectionHeights() }));
   assert.doesNotMatch((await loadedWeekly.locator(":scope > :not(.weekly-visually-hidden)").allInnerTexts()).join(" "), /Week ending|CAD|Saved register/);
   await awaitPercent("rrsp", 60);
   await awaitPercent("resp", 40);
