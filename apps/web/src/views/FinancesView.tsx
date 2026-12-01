@@ -6,7 +6,6 @@ import { useFinanceAccountCaptures } from "../use-finance-account-captures";
 import { initialAccountSelection, type MonthlyAccountSelection } from "../finance-monthly-accounts";
 import ContributionsView from "./ContributionsView";
 import WeeklySpending from "./WeeklySpendingDetail";
-import { weeklySpendingHref } from "../finance-weekly-spending";
 import { useDashboardContributions } from "../useDashboardContributions";
 import { GoalProgressSummary } from "../ui/GoalProgressSummary";
 import { contributionGaps } from "../contributions";
@@ -296,6 +295,16 @@ export default function FinancesView({
     const goalScope = useMemo(() => ({}), [hub.worker.Endpoint, hub.worker.ApiKey]);
     const [trendMonth, setTrendMonth] = useState(trendEntryMonth);
     const [operationsOpen, setOperationsOpen] = useState(false);
+    const [importOpen, setImportOpen] = useState(false);
+    function openImport() { setError(""); setImportOpen(true); }
+    function switchSpending(view: "expenses" | "weekly") {
+        if (tab === view) return;
+        setTab(view); setOperationsOpen(false); setCategoryPayments(null);
+        const url = new URL(location.href);
+        url.searchParams.set("tab", view);
+        url.searchParams.delete("record");
+        history.replaceState(history.state, "", url);
+    }
     const [operationSort, setOperationSort] = useState<"date" | "amount">("date");
     function showOperations() { setOperationsOpen(true); requestAnimationFrame(() => document.getElementById("finance-operations-title")?.focus()); }
     function closeOperations() { setOperationsOpen(false); requestAnimationFrame(() => document.getElementById("finance-open-operations")?.focus()); }
@@ -473,6 +482,7 @@ export default function FinancesView({
             );
             setBundle(null);
             setPreview(null);
+            setImportOpen(false);
         } catch (e) {
             setError(displayFinanceError((e as Error).message));
         } finally {
@@ -708,15 +718,15 @@ export default function FinancesView({
                     }}>{label}</button>;
                 })}
             </nav>
-            {((tab === "investments" && !investmentDetail) || (tab === "expenses" && !operationsOpen)) && <a className="weekly-jump" href={weeklySpendingHref} onClick={event => {
-                if (!onOpenTarget || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                event.preventDefault(); onOpenTarget(weeklySpendingHref);
-            }}>Weekly spending</a>}
+            {(tab === "weekly" || (tab === "expenses" && !operationsOpen)) && <div className="segment-tabs finance-spending-period" role="group" aria-label="Spending period">
+                <button type="button" className={tab === "expenses" ? "active" : ""} aria-pressed={tab === "expenses"} onClick={() => switchSpending("expenses")}>Monthly</button>
+                <button type="button" className={tab === "weekly" ? "active" : ""} aria-pressed={tab === "weekly"} onClick={() => switchSpending("weekly")}>Weekly</button>
+            </div>}
             {tab === "contributions" && <ContributionsView worker={hub.worker} embedded />}
             {paired && tab === "expenses" && <FinanceImportNotice gaps={expenseGaps} />}
             {paired && tab === "trends" && !trend && <FinanceImportNotice gaps={state?.transactionGaps ?? []} />}
 
-            {error && <Notice error>{error}</Notice>}
+            {error && !importOpen && <Notice error>{error}</Notice>}
             {message && (
                 <Notice onDismiss={() => setMessage("")}>{message}</Notice>
             )}
@@ -739,17 +749,16 @@ export default function FinancesView({
                 <div className="surface">
                     <h2>No imported history</h2>
                     <p>
-                        Open Sources and private import to preview your import. Sample figures never replace your data.
+                        Import a verified transaction file to get started.
                     </p>
+                    <button type="button" className="button secondary" onClick={openImport}>Import file</button>
                 </div>
             )}
 
             {paired && tab === "expenses" && <div className="finance-register-status" role="status">
                 {sourceExpenses.status === "error" ? "Some collections are unavailable. The register shown is partial." : sourceExpenses.status === "loading" ? "Loading saved collections." : ""}
-                {unifiedResult.hasUnreconciledSources && <p>{unifiedResult.unresolved.length} transaction(s) in this period need reconciliation and are excluded from the subtotal. Collections are shown alongside the historical register without adding duplicates.</p>}
                 {bindingRead.status === "unsupported" && sourceExpenses.snapshots.length>0 && <p>Update the worker to recognize archived matches. Source transactions still need reconciliation.</p>}
                 {bindingRead.status === "error" && <p>Matches are unavailable. No identities are assumed.</p>}
-                {!!bindingRead.value?.unavailableArchiveCount && <p>Some archived evidence is unavailable. Reconciliation is partial.</p>}
             </div>}
             {paired && tab === "expenses" && !data && sourceExpenses.snapshots.length>0 && <section className="surface view-stack"><h2>Transaction register</h2><p>No subtotal is available: the historical register has no reconciled transactions.</p><FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={{from,to}} onPeriod={range=>{setFrom(range.from);setTo(range.to);}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency}/><label>Search for a transaction<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label><FinanceRegisterSources result={unifiedResult}/></section>}
             {paired && tab === "investments" && !investmentDetail && <FinanceMonthlyAccounts read={accountCaptures} history={accountHistory} historicalAccountIds={data?.accounts.filter(a => a.type !== "credit-card").map(a => a.id) ?? []} selection={accountSelection} onSelection={setAccountSelection} onOpenHistorical={openInvestment} legacy={<FinanceReceivedAccounts data={data ?? null} inventory={sourceInventory} onOpen={openInvestment} historicalOpen={historicalAccountsOpen} onHistoricalOpen={setHistoricalAccountsOpen} />} />}
@@ -776,7 +785,7 @@ export default function FinancesView({
             {tab !== "weekly" && tab !== "contributions" && data && state && summary && (
                 <>
                     {tab === "investments" ? investmentDetail && <details className="finance-journey-controls"><summary>Activity period: {from} au {to}</summary><PeriodNavigator range={{ from, to }} scope={data.scope} onChange={range => { setFrom(range.from); setTo(range.to); }} /></details> :
-                        <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={tab === "expenses" ? { from, to } : undefined} onPeriod={range => { setFrom(range.from); setTo(range.to); }} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} />}
+                        <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={tab === "expenses" ? { from, to } : undefined} monthFilter={tab === "trends" ? { value: trendMonth, onChange: setTrendMonth } : undefined} onImport={tab === "expenses" ? openImport : undefined} onPeriod={range => { setFrom(range.from); setTo(range.to); }} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} />}
                     {tab !== "trends" && from > to && (
                         <Notice error>
                             The start date must be before the end date.
@@ -787,7 +796,7 @@ export default function FinancesView({
                             <div className="finance-chart-grid finance-expense-charts">
                                 <section className="surface view-stack">
                                     <div className="finance-totals compact-finance-totals finance-category-total"><div>
-                                        <span>{expenseGaps.length ? "Net spending (partial)" : "Net spending"} · {currency}</span><strong>{summary.included.length ? money(summary.totalCents, currency) : "Not established"}</strong><InfoPopover title="How spending is calculated">
+                                        <span>{expenseGaps.length || unifiedResult.hasUnreconciledSources || bindingRead.value?.unavailableArchiveCount ? "Net spending (partial)" : "Net spending"} · {currency}</span><strong>{summary.included.length ? money(summary.totalCents, currency) : "Not established"}</strong><InfoPopover title="How spending is calculated">
                                         <p className="muted">
                                 Transfers, card payments, income and investments are excluded based on their proposed or confirmed classification. Principal and interest are not split. Each view shows one currency without conversion. Automatic categories remain provisional.
                             </p>
@@ -1355,13 +1364,9 @@ export default function FinancesView({
                 <div role="status">{sourceInventory.status === "loading" ? "Loading the inventory saved on your PC…" : sourceInventory.status === "unsupported" ? "Update the worker on your PC to view the source inventory. The register is still available." : sourceInventory.status === "error" ? "Source inventory unavailable. Refresh to reload from your PC. The existing register was kept." : ""}</div>
                 {sourceInventory.status === "ready" && <FinanceSourceInventory snapshot={sourceInventory.snapshot} />}
             </details>}
-            {paired && tab !== "weekly" && tab !== "contributions" && (tab !== "trends" || !data) && (
-                <details id="finance-source-details" className="surface finance-import">
-                    <summary>
-                        Sources and private import{" "}
-                        {data ? "· history retained" : ""}
-                    </summary>
+            <Sheet open={importOpen} onClose={() => { if (!busy) setImportOpen(false); }} title="Import file" className="finance-import">
                     <div className="view-stack">
+                        {error && <Notice error>{error}</Notice>}
                         <p>
                             Import a verified TD preparation file. Review the preview before saving. Decisions remain separate from source data. This does not access the bank or move money.
                         </p>
@@ -1447,8 +1452,7 @@ export default function FinancesView({
                             </>
                         )}
                     </div>
-                </details>
-            )}
+            </Sheet>
             <Sheet
                 open={Boolean(editing)}
                 onClose={() => !busy && setEditing(null)}
@@ -1563,7 +1567,7 @@ export default function FinancesView({
                         {staleDraft && <button className="button secondary" type="button" disabled={busy} onClick={() => void reloadDecision()}>Reload the decision from your PC and replace this draft</button>}
                         {busy && <p role="status">{staleDraft ? "Refreshing from your PC…" : "Saving on your PC…"}</p>}
                         {message && staleDraft && <Notice>{message}</Notice>}
-                        {error && <Notice error>{error}</Notice>}
+                        {error && !importOpen && <Notice error>{error}</Notice>}
                     </form>
                 )}
             </Sheet>

@@ -154,8 +154,8 @@ try {
         assert.equal(await page.locator(".bottom-nav button").count(), 5);
         assert.equal(await page.locator(".finance-tabs button").count(), 4);
         assert.equal(posts, 0);
-        await page.locator(".finance-import > summary").click();
-        const file = page.locator(".finance-import input[type=file]");
+        await page.getByRole("button", { name: "Import file", exact: true }).click();
+        const file = page.getByRole("dialog", { name: "Import file" }).locator("input[type=file]");
         await file.setInputFiles({
             name: "invalid.json",
             mimeType: "application/json",
@@ -195,7 +195,7 @@ try {
         await page
             .getByRole("heading", { name: "Where is the money going?" })
             .waitFor();
-        await page.locator(".finance-import > summary").click();
+        assert.equal(await page.getByRole("dialog", { name: "Import file" }).count(), 0);
         assert.equal(await page.getByLabel("Month", { exact: true }).inputValue(), "9");
         await page.getByRole("button", { name: "Previous month", exact: true }).click();
         assert.equal(await page.getByLabel("Month", { exact: true }).inputValue(), "8");

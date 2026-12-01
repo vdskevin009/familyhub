@@ -1,6 +1,6 @@
 import { SkeletonList } from "../ui/primitives";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Building2, ChevronLeft, ChevronRight, CreditCard, SlidersHorizontal } from "lucide-react";
+import { Building2, ChartNoAxesCombined, ChevronLeft, ChevronRight, CreditCard, SlidersHorizontal, Wallet } from "lucide-react";
 import { shiftMonth } from "../finance-trends";
 import { displayMonthlyCapture, historicalAccountVersions, sourceAccountVersions, selectAccountVersion, summarizeMonthlyAccounts, type MonthlyAccountSelection, type MonthlyAccountRow } from "../finance-monthly-accounts";
 import type { AccountHistoryRead } from "../use-finance-account-history";
@@ -10,6 +10,15 @@ import "../finance-monthly-accounts.css";
 const money = (value: number | null, currency: string) => value === null ? "Not established" : new Intl.NumberFormat("en-CA", { style: "currency", currency }).format(value / 100);
 const dateLabel = (date: string) => new Date(date.length === 10 ? date + "T12:00:00Z" : date).toLocaleDateString("en-CA", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const monthLabel = (month: string) => new Date(month + "-15T12:00:00Z").toLocaleDateString("en-CA", { month: "long", year: "numeric", timeZone: "UTC" });
+const accountGroups = [
+  { type: "bank", title: "Bank accounts", Icon: Building2, kinds: ["bank", "depository", "checking", "chequing", "savings"] },
+  { type: "investment", title: "Investments", Icon: ChartNoAxesCombined, kinds: ["investment", "brokerage", "gic"] },
+  { type: "credit", title: "Credit cards", Icon: CreditCard, kinds: ["credit", "credit-card"] },
+  { type: "other", title: "Other accounts", Icon: Wallet, kinds: [] },
+] as const;
+function accountGroup(kind: string) {
+  return accountGroups.find(({ kinds }) => (kinds as readonly string[]).includes(kind.toLowerCase()))?.type ?? "other";
+}
 const kindLabels: Record<string, string> = { depository: "Bank account", bank: "Bank account", credit: "Credit card", "credit-card": "Credit card", investment: "Investment", brokerage: "Investment", loan: "Loan", gic: "GIC", other: "Other account", unknown: "Type not provided" };
 export default function FinanceMonthlyAccounts({ read, history, selection, onSelection, onOpenHistorical, historicalAccountIds, legacy }: {
   read: AccountCaptureRead; history: AccountHistoryRead; selection: MonthlyAccountSelection;
@@ -70,10 +79,16 @@ export default function FinanceMonthlyAccounts({ read, history, selection, onSel
       </section>
       <p className="accounts-received"><time dateTime={version.date}>{stamp}</time></p>
       <div className="accounts-list-heading"><h2>{summary.rows.length} account{summary.rows.length === 1 ? "" : "s"}</h2><small>{version.dateKind === "source" ? "History" : "Received version"}</small></div>
-      <div className="accounts-month-list">{summary.rows.map(row => <button type="button" key={row.id} className="accounts-month-row" data-account-row={row.id} data-investment-account={row.canonicalAccountId} data-liability={version.dateKind !== "source" && row.netCents !== null && row.netCents < 0} onClick={event => openRow(row, event.currentTarget)}>
+      <div className="accounts-type-grid">{accountGroups.map(({type, title, Icon}) => {
+        const rows = summary.rows.filter(row => accountGroup(row.kind) === type);
+        return rows.length > 0 && <section key={type} className="surface accounts-type-card" aria-label={title}>
+          <h3><Icon size={19} aria-hidden="true" />{title}</h3>
+          <div className="accounts-type-rows">{rows.map(row => <button type="button" key={row.id} className="accounts-month-row" data-account-row={row.id} data-investment-account={row.canonicalAccountId} data-liability={version.dateKind !== "source" && row.netCents !== null && row.netCents < 0} onClick={event => openRow(row, event.currentTarget)}>
         <span className="accounts-row-title"><span className="accounts-row-icon">{["credit", "credit-card", "loan"].includes(row.kind) ? <CreditCard size={19} aria-hidden="true" /> : <Building2 size={19} aria-hidden="true" />}</span><span><strong>{row.name}</strong><small>{kindLabels[row.kind] ?? "Type not provided"}{version.dateKind !== "source" && row.netCents !== null && row.netCents < 0 ? " · debt" : ""}</small></span></span>
         <span className="accounts-row-money">{row.currency ? money(row.netCents ?? row.rawCents, row.currency) : "Missing value"}<small>{row.currency ?? "Unknown currency"}{row.netCents === null && row.rawCents !== null ? " · raw, excluded from total" : ""}</small></span>
       </button>)}</div>
+        </section>;
+      })}</div>
       {summary.rows.length === 0 && <p className="accounts-status">There are no accounts in this version that match this filter. No amounts are assumed to be zero.</p>}
     </> : read.status !== "loading" && <p className="accounts-status">{month ? "No version available for this month or selection." : "No recorded account versions."}</p>}
     <CompactDialog id={filterId} title="Account filters" open={filters} onClose={() => setFilters(false)} anchor={filterAnchor}><div className="accounts-filter-content">
@@ -91,6 +106,6 @@ export default function FinanceMonthlyAccounts({ read, history, selection, onSel
       {detail.source?.credit && <><p>Statement balance: {detail.source.credit.statementBalance ? money(detail.source.credit.statementBalance.amountCents, detail.source.credit.statementBalance.currency) : "Not provided"}. {detail.source.credit.statementBalance?.sourceAsOf ? "Bank date: " + dateLabel(detail.source.credit.statementBalance.sourceAsOf) : "Bank date not provided"}.</p><p>Minimum payment: {detail.source.credit.minimumPayment ? money(detail.source.credit.minimumPayment.amountCents, detail.source.credit.minimumPayment.currency) : "Not provided"}. {detail.source.credit.minimumPayment?.sourceAsOf ? "Bank date: " + dateLabel(detail.source.credit.minimumPayment.sourceAsOf) : "Bank date not provided"}. Payment due: {detail.source.credit.paymentDueOn ?? "Not provided"}.</p></>}
       <p>This balance alone does not establish holdings or individual transactions. No match with the historical register is assumed.</p>
     </>}</CompactDialog>
-    <details className="accounts-legacy-disclosure" open={read.status === "unsupported" && history.status === "unsupported" || undefined}><summary className="accounts-history-link">More details and historical register</summary>{legacy}</details>
+    {read.status === "unsupported" && history.status === "unsupported" && legacy}
   </div>;
 }
