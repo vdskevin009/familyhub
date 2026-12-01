@@ -2,6 +2,7 @@ import { SkeletonList } from "../ui/primitives";
 import { displayFinanceError } from "../finance-error-copy";
 import { useFinanceAccountHistory } from "../use-finance-account-history";
 import FinanceMonthlyAccounts from "./FinanceMonthlyAccounts";
+import FinancePlaidConnections from "./FinancePlaidConnections";
 import { useFinanceAccountCaptures } from "../use-finance-account-captures";
 import { initialAccountSelection, type MonthlyAccountSelection } from "../finance-monthly-accounts";
 import ContributionsView from "./ContributionsView";
@@ -275,6 +276,7 @@ export default function FinancesView({
 }) {
     const sourceInventory = useFinanceSourceInventory(hub.worker);
     const accountCaptures = useFinanceAccountCaptures(hub.worker);
+    const plaidScope = useMemo(() => crypto.randomUUID(), [hub.worker.Endpoint, hub.worker.ApiKey]);
     const accountHistory = useFinanceAccountHistory(hub.worker);
     const [accountSelection, setAccountSelection] = useState<MonthlyAccountSelection>(initialAccountSelection);
     useEffect(() => { setAccountSelection(initialAccountSelection); }, [hub.worker.Endpoint, hub.worker.ApiKey]);
@@ -761,6 +763,12 @@ export default function FinancesView({
                 {bindingRead.status === "error" && <p>Matches are unavailable. No identities are assumed.</p>}
             </div>}
             {paired && tab === "expenses" && !data && sourceExpenses.snapshots.length>0 && <section className="surface view-stack"><h2>Transaction register</h2><p>No subtotal is available: the historical register has no reconciled transactions.</p><FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={{from,to}} onPeriod={range=>{setFrom(range.from);setTo(range.to);}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency}/><label>Search for a transaction<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label><FinanceRegisterSources result={unifiedResult}/></section>}
+            {paired && tab === "investments" && !investmentDetail && <FinancePlaidConnections key={plaidScope} config={hub.worker} onCapture={capture => {
+                const currencies = capture.snapshot.accounts.flatMap(account => account.balance ? [account.balance.currency] : []);
+                const currency = currencies.includes("CAD") ? "CAD" : currencies[0] ?? "CAD";
+                setAccountSelection({ month: capture.snapshot.collectedAt.slice(0, 7), versionId: capture.id, accountId: "", currency });
+                void accountCaptures.reload();
+            }} />}
             {paired && tab === "investments" && !investmentDetail && <FinanceMonthlyAccounts read={accountCaptures} history={accountHistory} historicalAccountIds={data?.accounts.filter(a => a.type !== "credit-card").map(a => a.id) ?? []} selection={accountSelection} onSelection={setAccountSelection} onOpenHistorical={openInvestment} legacy={<FinanceReceivedAccounts data={data ?? null} inventory={sourceInventory} onOpen={openInvestment} historicalOpen={historicalAccountsOpen} onHistoricalOpen={setHistoricalAccountsOpen} />} />}
             {tab === "weekly" && <>
                 {paired && data && <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s => s.rows.map(r => r.currency))}
