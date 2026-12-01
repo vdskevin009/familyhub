@@ -6,7 +6,7 @@ import FinanceImportNotice from "./FinanceImportNotice";
 import { Sheet } from "../ui/primitives";
 import { useFinanceDialogHistory } from "../use-finance-dialog-history";
 import { attributeSpendingDifference, leadingSpendingDifferences } from "../finance-trend-attribution";
-import { FinanceCollectionNote } from "./FinanceCollectionNote";
+import { displayFinanceCapture, FinanceCollectionNote } from "./FinanceCollectionNote";
 import InfoPopover from "../ui/InfoPopover";
 import "../finance-trends.css";
 
@@ -61,6 +61,7 @@ export default function FinanceTrends({ state, trend, account, currency, onMonth
     const leaders = leadingSpendingDifferences(attribution);
     const leaderScale = Math.max(1, ...leaders.map(row => Math.abs(row.displayDifferenceCents)));
     const signed = (cents:number)=>`${cents>0?"+":""}${money(cents,currency)}`;
+    const collection = state.imports.at(-1)?.collection;
     const importGaps = gapsInPeriod(state.transactionGaps, trend.from, trend.to);
     const close = ()=>{setDetail(false);requestAnimationFrame(()=>trigger.current?.focus());};
     useFinanceDialogHistory(detail,close);
@@ -103,7 +104,7 @@ export default function FinanceTrends({ state, trend, account, currency, onMonth
                 </button></li>;
             })}</ul></> : <p>No comparable baseline is available. No difference is assumed.</p>}
         </section>
-        <div className="trend-collection compact-heading"><InfoPopover title="How to read trends">{method}</InfoPopover></div>
+        <div className="trend-collection compact-heading">{collection && <small>Collected on <time dateTime={collection.retrievedAt}>{displayFinanceCapture(collection.retrievedAt)}</time></small>}<InfoPopover title="How to read trends">{method}</InfoPopover></div>
         <Sheet open={detail} onClose={close} title="Difference from baseline" wide className="trend-attribution-dialog">
             <div className="view-stack"><p>{monthName(trend.month)}{account && " · " + (state.data?.accounts.find(a=>a.id===account)?.name ?? "Selected account")}</p>
                 <strong className={`trend-attribution-total ${attribution.displayDifferenceCents!==null&&attribution.displayDifferenceCents<0?"favorable":"higher"}`}>{attribution.displayDifferenceCents===null ? "Not established" : signed(attribution.displayDifferenceCents)}</strong>

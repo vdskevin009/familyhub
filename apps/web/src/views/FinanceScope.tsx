@@ -27,8 +27,8 @@ export default function FinanceScope({ data, range, onPeriod, account, currency,
             {monthFilter && <label>Month<input type="month" aria-label="Month analysed" value={monthFilter.value} onChange={e => { if (/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)) monthFilter.onChange(e.target.value); }} /></label>}
             <label>Account<select aria-label="Account" value={account} onChange={e => onAccount(e.target.value)}><option value="">All accounts</option>{[...data.accounts,...additionalAccounts].map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
             <label>Currency<select aria-label="Currency" value={currency} onChange={e => onCurrency(e.target.value)}>{[...new Set(["CAD", ...data.accounts.map(a => a.currency), ...currencies])].map(c => <option key={c}>{c}</option>)}</select></label>
-            <button className="button" type="button" onClick={() => setOpen(false)}>View results</button>
             {onImport && <button className="button secondary" type="button" onClick={() => { setOpen(false); requestAnimationFrame(onImport); }}>Import file</button>}
+            <button className="button" type="button" onClick={() => setOpen(false)}>View results</button>
         </CompactDialog>
     </div>;
 }
