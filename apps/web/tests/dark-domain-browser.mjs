@@ -155,7 +155,7 @@ try {
       }
 
       await page.goto(entry + "?view=property");
-      const card = page.locator(".property-card").first();
+      const card = page.locator("article.property-card").filter({ has: page.getByRole("button", { name: "Synthetic home", exact: true }) });
       await card.waitFor();
       const propertyColors = await card.evaluate(el => ({ ink: getComputedStyle(el).color, canvas: getComputedStyle(el).backgroundColor }));
       assert.ok(ratio(propertyColors.ink, propertyColors.canvas) >= 4.5);
