@@ -309,8 +309,7 @@ try {
     assert.equal(new URL(await first.getByRole("link").getAttribute("href"), base).searchParams.get("view"), "reimbursements");
     await page.getByRole("heading", { name: "In progress", exact: true }).waitFor();
     assert.equal(await page.locator(".today-follow-up").count(), 1);
-    const positions = await page.evaluate(() => ({ action: document.querySelector(".today-priorities").getBoundingClientRect().top, totals: document.querySelector(".today-benefits").getBoundingClientRect().top }));
-    assert.ok(positions.action < positions.totals, "The first useful action appears before aggregate money");
+    assert.equal(await page.locator(".today-benefits:visible").count(), 0, "The follow-up overview also keeps secondary totals out of the action list");
     const nav = page.locator(".bottom-nav:visible, .app-rail nav:visible");
     await nav.getByRole("button", { name: "Reimbursements", exact: true }).click();
     await page.getByRole("heading", { name: "Claims", exact: true }).waitFor();
