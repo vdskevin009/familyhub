@@ -1,5 +1,9 @@
 # FamilyHub - Canonical Requirements
 
+## FH-FIN-036 — Plaid account import (#336)
+
+**Testing.** The owner can connect selected Canadian institution accounts through Plaid Hosted Link and import their available names, types, currencies and cached current balances into the private Accounts view. Persist encrypted Item credentials on the PC. Retain the reported institution scope, immutable account versions and unknown bank freshness. Store no raw provider identifiers in captures. Individual connection snapshots and the existing financial register remain independently evidenced. The paid-plan transition and production bank authorization remain with the owner. Live acceptance requires a read-back production version for an explicitly authorized institution. [Setup and acceptance](docs/FINANCE-PLAID.md)
+
 ## Worker startup preservation — FH-CONNECT-001 / #110
 
 Testing. Startup claims the configured socket before touching private state and holds requests at 503 until initialization completes. Existing invalid state or an unreadable pairing key is preserved. The opt-in Windows supervisor verifies the reviewed bundle, listener and process before a health check. Its recovery is limited to a missing worker under a single owner. Native installation and reboot acceptance require a separately verified operator window. [Windows procedure](docs/STABLE-TUNNEL-NGROK.md#worker-startup-and-recovery).

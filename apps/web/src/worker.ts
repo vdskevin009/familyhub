@@ -557,6 +557,33 @@ export async function fetchResearchWatch(config: WorkerConfig, id: string): Prom
   catch { return null; }
 }
 
+export type PlaidConnectionStatus = {
+    configured: boolean;
+    pending: { id: string; url: string | null; expiresAt: string; exchanging: boolean } | null;
+    connections: { id: string; institution: string; lastCaptureId: string | null }[];
+};
+
+export async function fetchPlaidConnections(config: WorkerConfig): Promise<PlaidConnectionStatus | null> {
+    const health = await request<{ capabilities?: string[] }>(config, "/health");
+    if (!health.capabilities?.includes("finance-plaid-accounts-v1")) return null;
+    return request(config, "/finance/plaid");
+}
+
+export function changePlaidConnection(config: WorkerConfig, action: "start" | "check" | "import", body: { id?: string; product?: string }) {
+    return request<PlaidConnectionStatus>(config, "/finance/plaid/" + action, { method: "POST", body: JSON.stringify(body) }, 45_000);
+}
+
+export async function fetchPlaidCaptures(config: WorkerConfig, checkCapability = false) {
+    if (checkCapability) {
+        const health = await request<{ capabilities?: string[] }>(config, "/health");
+        if (!health.capabilities?.includes("finance-plaid-accounts-v1")) return [];
+    }
+    const result = await request<{ state: unknown }>(config, "/finance/plaid/captures");
+    const state = validateFinanceAccountCapturesState(result.state);
+    if (state.captures.some(capture => capture.snapshot.source !== "plaid")) throw new Error("Plaid account versions unconfirmed.");
+    return state.captures;
+}
+
 /** Read-only account versions. No inferred fallback or mutation on missing capability. */
 export async function fetchFinanceAccountCaptures(config: WorkerConfig): Promise<FinanceAccountCapturesState | null> {
     const capability = "finance-account-captures-v1";
