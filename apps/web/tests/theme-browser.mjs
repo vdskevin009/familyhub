@@ -59,17 +59,11 @@ try {
       if (overflow) console.log('OVERFLOW', JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('body *')].map(e => ({ tag: e.tagName, cls: e.className, right: e.getBoundingClientRect().right, width: e.getBoundingClientRect().width, position: getComputedStyle(e).position, overflow: getComputedStyle(e).overflowX })).filter(e => e.width && e.right > innerWidth + 1))));
       assert.equal(overflow, false, `${view} ${width} overflow`);
       const titleSize = await page.locator('main h1').first().evaluate(e => parseFloat(getComputedStyle(e).fontSize));
-      if (view === 'today') assert.ok(titleSize >= 23 && titleSize <= 30);
-      else if (view === 'finances') assert.ok(titleSize >= 26 && titleSize <= 34, 'Approved finance title remains legible across viewport sizes');
-      else assert.equal(titleSize, 20);
-      if (['invoices', 'desjardins', 'blue-cross'].includes(view)) {
-        const bell = await page.getByRole('button', { name: 'Open notifications', exact: true }).boundingBox();
-        const tabs = page.getByRole('navigation', { name: 'Document sources', exact: true });
-        for (const button of await tabs.getByRole('button').all()) {
-          const box = await button.boundingBox();
-          assert.ok(box.x + box.width <= bell.x || box.y >= bell.y + bell.height, 'Source tab label/control must not sit beneath notification bell');
-          await button.click({ trial: true });
-        }
+      assert.equal(titleSize, 23, "Shared page title size");
+      assert.equal(await page.getByRole("button", { name: "Open notifications", exact: true }).count(), 0);
+      if (["invoices", "desjardins", "blue-cross"].includes(view)) {
+        const tabs = page.getByRole("navigation", { name: "Document sources", exact: true });
+        for (const button of await tabs.getByRole("button").all()) await button.click({ trial: true });
       }
       metrics.push({ view, width, colorScheme, overflow: false });
       if (colorScheme === 'light' || [320, 390, 1440].includes(width)) await page.screenshot({ path: join(output, `${view}-${colorScheme}-${width}.png`), fullPage: true });
@@ -95,7 +89,7 @@ try {
     await page.locator('.project-tiles').getByRole('button', { name: 'Groceries', exact: true }).click();
     await page.getByRole('button', { name: 'Purchases', exact: true }).click();
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), expectedCanvas[colorScheme]);
-    assert.equal(await page.locator('main h1').first().evaluate(e => getComputedStyle(e).fontSize), '20px');
+    assert.equal(await page.locator('main h1').first().evaluate(e => getComputedStyle(e).fontSize), '23px');
     assert.equal(await page.getByRole('button', { name: 'Catalogue', exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Cheaper elsewhere', exact: true }).count(), 0);
     await nav.getByRole('button', { name: 'More', exact: true }).click();

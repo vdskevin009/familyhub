@@ -48,6 +48,7 @@ strong { font-weight: 650; font-variant-numeric: tabular-nums; }
 .view-stack { display: grid; gap: 16px; min-width: 0; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
 .page-heading-copy { min-width: 0; }
+.proactive-shell .app-main :is(.page-heading, .property-heading, .mortgage-heading, .ma-heading, .projects-overview) h1 { font-family: inherit; font-size: 23px; line-height: 1.2; font-weight: 700; letter-spacing: -.035em; }
 .page-subtitle { color: var(--muted); font-size: 12px; margin-top: 4px; }
 .page-heading-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .finance-excluded-payments { border-top: 1px solid var(--line); padding-top: 12px; }
@@ -121,10 +122,10 @@ label { font-size: 12px; color: var(--muted); }
 .app-sheet { border: 0; border-radius: var(--radius-lg); padding: 0; width: min(560px, calc(100vw - 32px)); max-height: min(88dvh, 940px); overflow: hidden; color: var(--ink); background: var(--surface); box-shadow: var(--shadow-overlay); }
 .app-sheet.wide { width: min(760px, calc(100vw - 32px)); }
 .app-sheet[open] { display: flex; flex-direction: column; }
-.app-sheet { --sheet-travel: 8px; }
-@media (max-width: 760px) { .app-sheet { --sheet-travel: 18px; } }
+dialog { --sheet-travel: 16px; }
+@media (max-width: 760px) { dialog { --sheet-travel: 28px; } }
 @media (prefers-reduced-motion: no-preference) {
-  .app-sheet[open][data-enter="pointer"] { animation: sheet-enter var(--motion-sheet) var(--motion-ease) both; }
+  dialog[open] { animation: sheet-enter var(--motion-sheet) var(--motion-ease) both; }
 }
 .app-sheet::backdrop { background: var(--scrim); }
 .sheet-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
@@ -506,7 +507,7 @@ label { font-size: 12px; color: var(--muted); }
 /* Motion and loading ------------------------------------------------------- */
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes sheet-enter { from { opacity: .72; transform: translateY(var(--sheet-travel)); } to { opacity: 1; transform: translateY(0); } }
+@keyframes sheet-enter { from { opacity: .72; translate: 0 var(--sheet-travel); } to { opacity: 1; translate: 0 0; } }
 @keyframes skeleton { 50% { opacity: .45; } }
 .skeleton-list { display: grid; gap: 12px; }
 .skeleton-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; background: var(--surface); display: grid; gap: 14px; }
@@ -710,7 +711,7 @@ label { font-size: 12px; color: var(--muted); }
 .savings-sources a { text-decoration: underline; overflow-wrap: anywhere; }
 .savings-privacy { font-size: 12px; max-width: 75ch; line-height: 1.6; }
 .savings-offer .toggle-label { align-items: start; white-space: normal; line-height: 1.5; }
-.document-tabs { margin-bottom: 0; margin-right: 56px; flex-wrap: wrap; }
+.document-tabs { margin-bottom: 0; flex-wrap: wrap; }
 @media (max-width: 859px) { .bottom-nav { grid-template-columns: repeat(6,minmax(0,1fr)); padding-inline: 4px; } .bottom-nav button { min-width: 0; padding-inline: 2px; font-size: 10px; overflow-wrap: anywhere; } }
 
 /* Finances: readable registers and directly labelled charts share the product tokens. */

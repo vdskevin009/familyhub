@@ -2,7 +2,6 @@ import { SkeletonList } from "../ui/primitives";
 import { displayFinanceError } from "../finance-error-copy";
 import { useFinanceAccountHistory } from "../use-finance-account-history";
 import FinanceMonthlyAccounts from "./FinanceMonthlyAccounts";
-import FinancePlaidConnections from "./FinancePlaidConnections";
 import { useFinanceAccountCaptures } from "../use-finance-account-captures";
 import { initialAccountSelection, type MonthlyAccountSelection } from "../finance-monthly-accounts";
 import ContributionsView from "./ContributionsView";
@@ -20,6 +19,7 @@ import { byAmountDescending, sortedExpenseCategories } from "../finance-order";
 import FinanceTrends from "./FinanceTrends";
 import { trendEntryMonth } from "../finance-trend-attribution";
 import { localToday, monthEnd, spendingTrend } from "../finance-trends";
+import { useAnimatedGoalCents } from "../ui/useAnimatedGoalCents";
 import { gapsInPeriod, transactionPeriod } from "../finance-import-coverage";
 import FinanceImportNotice from "./FinanceImportNotice";
 import { RefreshCw, Upload } from "lucide-react";
@@ -36,14 +36,12 @@ import {
     summarizeSpending,
     classifiedRows,
     investmentCashFlows,
-    recurringObservations,
     type ExpenseCategory,
     type Nature,
     type Evidence,
     type FinanceState,
     type FinanceDecision,
 } from "../../../worker/src/finance-model";
-import { benchmarkMeta, benchmarkProfiles } from "../finance-benchmarks";
 import { calendarPeriod, defaultPeriod } from "../finance-periods";
 import PeriodNavigator from "./PeriodNavigator";
 import FinanceScope from "./FinanceScope";
@@ -82,11 +80,17 @@ function Sources({ sources }: { sources: Evidence[] }) {
         </details>
     );
 }
+function AnimatedSpendingAmount({cents,currency,revision}: {cents:number|null;currency:string;revision:string}) {
+    const scope = useMemo(() => ({}), [currency]);
+    const value = useAnimatedGoalCents(cents ?? 0, scope, revision, cents !== null);
+    return <strong>{cents === null ? "Not established" : <><span aria-hidden="true">{money(value,currency)}</span><span className="sr-only">{money(cents,currency)}</span></>}</strong>;
+}
 function Bars({
     values,
     onSelect,
     currency = "CAD",
     scale,
+    motion = false,
     signed = values.some(value => value.cents !== null && value.cents < 0),
 }: {
     values: { id: string; label: string; cents: number | null; note?: string }[];
@@ -94,12 +98,13 @@ function Bars({
     currency?: string;
     scale?: number;
     signed?: boolean;
+    motion?: boolean;
 }) {
     const max = scale ?? Math.max(1, ...values.map((v) => Math.abs(v.cents ?? 0)));
     return (
         <>
         {signed && <p className="finance-signed-legend" aria-hidden="true"><span>Refunds</span><span>0</span><span>Spending</span></p>}
-        <ul className={`finance-bars${signed ? " finance-bars-signed" : ""}`}>
+        <ul className={`finance-bars${signed ? " finance-bars-signed" : ""}${motion ? " finance-bars-motion" : ""}`}>
             {values.map((v) => (
                 <li key={v.id}>
                     <button
@@ -119,8 +124,8 @@ function Bars({
                             {v.cents !== null && <span
                                 className={v.cents < 0 ? "negative" : ""}
                                 style={{
-                                    width:
-                                        (Math.abs(v.cents) / max) * (signed ? 50 : 100) + "%",
+                                    width: (Math.abs(v.cents) / max) * (signed ? 50 : 100) + "%",
+                                    ...(motion ? { transformOrigin: v.cents < 0 ? "right" : "left" } : {}),
                                     ...(signed ? { left: `${v.cents < 0 ? 50 - Math.abs(v.cents) / max * 50 : 50}%` } : {}),
                                 }}
                             />}
@@ -130,137 +135,6 @@ function Bars({
             ))}
         </ul>
         </>
-    );
-}
-function Benchmarks({
-    state,
-    from,
-    to,
-    account,
-    currency,
-}: {
-    state: FinanceState;
-    from: string;
-    to: string;
-    account: string;
-    currency: string;
-}) {
-    const [profileId, setProfile] = useState("families");
-    const profile = benchmarkProfiles.find((p) => p.id === profileId)!;
-    const summary = summarizeSpending(state, from, to, account);
-    const complete =
-        currency === "CAD" &&
-        !gapsInPeriod(state.transactionGaps, from, to).length &&
-        summary.months.length > 0 &&
-        summary.months.every((m) => m.full) &&
-        !account &&
-        summary.unreviewedCount === 0 &&
-        summary.reviewCount === 0;
-    return (
-        <section className="surface view-stack">
-            <h2>Spending benchmarks</h2>
-            <label>
-                Reference population
-                <select
-                    value={profileId}
-                    onChange={(e) => setProfile(e.target.value)}
-                >
-                    {benchmarkProfiles.map((p) => (
-                        <option key={p.id} value={p.id}>
-                            {p.label}
-                        </option>
-                    ))}
-                </select>
-            </label>
-            <p>
-                {benchmarkMeta.year} annual averages divided by 12, in 2023 dollars. Revised on {benchmarkMeta.released}. These are descriptive benchmarks, not budget targets.
-            </p>
-            <p className="muted">
-                The survey does not give figures specifically for two adults and a 15-month-old in North or West Vancouver. {profile.geography} ·{" "}
-                {profile.population}. Figures are not adjusted for inflation or household size.
-            </p>
-            <div className="finance-benchmark-head">
-                <span>Category</span>
-                <span>Monthly benchmark</span>
-                <span>Your monthly average</span>
-            </div>
-            {profile.values.map((v) => {
-                const own = summary.categories.find((c) => c.key === v.key);
-                const comparable =
-                    complete &&
-                    own &&
-                    own.count > 0 &&
-                    v.annual !== null &&
-                    !["health", "recreation"].includes(v.key);
-                return (
-                    <div className="finance-benchmark-row" key={v.key}>
-                        <span>{v.label}</span>
-                        <strong>
-                            {v.annual === null
-                                ? "Unavailable (F)"
-                                : money((v.annual * 100) / 12)}
-                        </strong>
-                        <span>
-                            {comparable
-                                ? money(own.cents / summary.months.length)
-                                : "Comparison unavailable"}
-                        </span>
-                    </div>
-                );
-            })}
-            {!complete && (
-                <p className="muted">
-                    A personal comparison needs full months, all accounts and reviewed transactions. Categories must match the survey definitions.
-                </p>
-            )}
-            <details>
-                <summary>Definitions, limitations and sources</summary>
-                <div className="view-stack">
-                    <p>
-                        The average includes households with no spending in the category. It is not a median or a cost per child. Groups are not combined.
-                    </p>
-                    <p>
-                        Housing includes energy, the principal residence and other accommodation. Transportation includes net vehicle purchases and travel. Child care and communications are already included in household operations. Energy and water are already included in housing. Do not add these rows together.
-                    </p>
-                    <p>
-                        Groceries exclude non-food items; restaurant spending excludes alcohol. A supermarket description does not establish what was purchased. Health and recreation need further reconciliation for refunds and included services. Values marked F are too unreliable to publish.
-                    </p>
-                    <p>
-                        Mortgage payments retain both principal and interest. Taxes, investments, transfers and contributions are not current consumption in the survey. No overall ratio is calculated.
-                    </p>
-                    <p>
-                        <a href={profile.url} target="_blank" rel="noreferrer">
-                            Statistics Canada · Table {profile.table}
-                        </a>{" "}
-                        ·{" "}
-                        <a
-                            href={benchmarkMeta.methodology}
-                            target="_blank"
-                            rel="noreferrer"
-                        >
-                            Methodology
-                        </a>{" "}
-                        ·{" "}
-                        <a
-                            href={benchmarkMeta.revision}
-                            target="_blank"
-                            rel="noreferrer"
-                        >
-                            Revision
-                        </a>
-                    </p>
-                    <ul>
-                        {profile.values.map((v) => (
-                            <li key={v.key}>
-                                {v.sourceCategory} :{" "}
-                                {v.annual === null ? "F" : `${v.annual} CAD/an`}{" "}
-                                ({v.vector})
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            </details>
-        </section>
     );
 }
 export default function FinancesView({
@@ -276,7 +150,6 @@ export default function FinancesView({
 }) {
     const sourceInventory = useFinanceSourceInventory(hub.worker);
     const accountCaptures = useFinanceAccountCaptures(hub.worker);
-    const plaidScope = useMemo(() => crypto.randomUUID(), [hub.worker.Endpoint, hub.worker.ApiKey]);
     const accountHistory = useFinanceAccountHistory(hub.worker);
     const [accountSelection, setAccountSelection] = useState<MonthlyAccountSelection>(initialAccountSelection);
     useEffect(() => { setAccountSelection(initialAccountSelection); }, [hub.worker.Endpoint, hub.worker.ApiKey]);
@@ -292,6 +165,7 @@ export default function FinancesView({
             return query.has("from") ? "expenses" : "investments";
         });
     const [weeklyRefresh, setWeeklyRefresh] = useState(0);
+    const [chosenWeeklyMonth, setChosenWeeklyMonth] = useState("");
     const [registerReadFailed, setRegisterReadFailed] = useState(false);
     const goals = useDashboardContributions(hub.worker, weeklyRefresh, tab === "weekly");
     const goalScope = useMemo(() => ({}), [hub.worker.Endpoint, hub.worker.ApiKey]);
@@ -309,7 +183,7 @@ export default function FinancesView({
     }
     const [operationSort, setOperationSort] = useState<"date" | "amount">("date");
     function showOperations() { setOperationsOpen(true); requestAnimationFrame(() => document.getElementById("finance-operations-title")?.focus()); }
-    function closeOperations() { setOperationsOpen(false); requestAnimationFrame(() => document.getElementById("finance-open-operations")?.focus()); }
+    function closeOperations() { setOperationsOpen(false); requestAnimationFrame(() => document.getElementById("finance-scope-toggle")?.focus()); }
     const [error, setError] = useState(""),
         [message, setMessage] = useState(""),
         [busy, setBusy] = useState(false),
@@ -684,7 +558,11 @@ export default function FinancesView({
         gic = data?.gics
             .filter((g) => g.accountId === selected?.id)
             .sort((a, b) => b.issueDate.localeCompare(a.issueDate))[0];
-    const recurring = recurringObservations(summary?.rows ?? []);
+    const latestWeeklyMonth = data ? [localToday(), data.scope.to, data.collectedOn].sort()[0].slice(0,7) : "";
+    const weeklyMonth = chosenWeeklyMonth || latestWeeklyMonth;
+    const pickSpendingMonth = (value: string) => { const range = calendarPeriod(Number(value.slice(0,4)), Number(value.slice(5,7))); setFrom(range.from); setTo(range.to); };
+    const rangeMonths = {min: filterData.scope.from.slice(0,7), max: filterData.scope.to.slice(0,7)};
+    const spendingRail = {value:from.slice(0,7), onChange:pickSpendingMonth, ...rangeMonths};
     const expenseValues = summary?.categories.filter(c => c.count).sort((a, b) => b.cents - a.cents).map(c => ({ id: c.key, label: expenseCategories[c.key], cents: c.cents })) ?? [];
     const expenseScale = Math.max(1, ...expenseValues.map(c => Math.abs(c.cents)));
     const expenseGaps = from && to ? gapsInPeriod(state?.transactionGaps, from, to) : state?.transactionGaps ?? [];
@@ -757,23 +635,17 @@ export default function FinancesView({
                 </div>
             )}
 
-            {paired && tab === "expenses" && <div className="finance-register-status" role="status">
+            {paired && tab === "expenses" && operationsOpen && <div className="finance-register-status" role="status">
                 {sourceExpenses.status === "error" ? "Some collections are unavailable. The register shown is partial." : sourceExpenses.status === "loading" ? "Loading saved collections." : ""}
                 {bindingRead.status === "unsupported" && sourceExpenses.snapshots.length>0 && <p>Update the worker to recognize archived matches. Source transactions still need reconciliation.</p>}
                 {bindingRead.status === "error" && <p>Matches are unavailable. No identities are assumed.</p>}
             </div>}
-            {paired && tab === "expenses" && !data && sourceExpenses.snapshots.length>0 && <section className="surface view-stack"><h2>Transaction register</h2><p>No subtotal is available: the historical register has no reconciled transactions.</p><FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={{from,to}} onPeriod={range=>{setFrom(range.from);setTo(range.to);}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency}/><label>Search for a transaction<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label><FinanceRegisterSources result={unifiedResult}/></section>}
-            {paired && tab === "investments" && !investmentDetail && <FinancePlaidConnections key={plaidScope} config={hub.worker} onCapture={capture => {
-                const currencies = capture.snapshot.accounts.flatMap(account => account.balance ? [account.balance.currency] : []);
-                const currency = currencies.includes("CAD") ? "CAD" : currencies[0] ?? "CAD";
-                setAccountSelection({ month: capture.snapshot.collectedAt.slice(0, 7), versionId: capture.id, accountId: "", currency });
-                void accountCaptures.reload();
-            }} />}
-            {paired && tab === "investments" && !investmentDetail && <FinanceMonthlyAccounts read={accountCaptures} history={accountHistory} historicalAccountIds={data?.accounts.filter(a => a.type !== "credit-card").map(a => a.id) ?? []} selection={accountSelection} onSelection={setAccountSelection} onOpenHistorical={openInvestment} legacy={<FinanceReceivedAccounts data={data ?? null} inventory={sourceInventory} onOpen={openInvestment} historicalOpen={historicalAccountsOpen} onHistoricalOpen={setHistoricalAccountsOpen} />} />}
+            {paired && tab === "expenses" && !data && sourceExpenses.snapshots.length>0 && <section className="surface view-stack"><h2>Transaction register</h2><p>No subtotal is available: the historical register has no reconciled transactions.</p><FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={{from,to}} monthFilter={spendingRail} onPeriod={range=>{setFrom(range.from);setTo(range.to);}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency}/><label>Search for a transaction<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label><FinanceRegisterSources result={unifiedResult}/></section>}
+            {paired && tab === "investments" && <div hidden={Boolean(investmentDetail)}><FinanceMonthlyAccounts read={accountCaptures} history={accountHistory} historicalAccountIds={data?.accounts.filter(a => a.type !== "credit-card").map(a => a.id) ?? []} selection={accountSelection} onSelection={setAccountSelection} onOpenHistorical={openInvestment} legacy={<FinanceReceivedAccounts data={data ?? null} inventory={sourceInventory} onOpen={openInvestment} historicalOpen={historicalAccountsOpen} onHistoricalOpen={setHistoricalAccountsOpen} />} /></div>}
             {tab === "weekly" && <>
                 {paired && data && <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s => s.rows.map(r => r.currency))}
-                    account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} onPeriod={range => { setFrom(range.from); setTo(range.to); }} />}
-                    <WeeklySpending loading={loading && !state} state={state ?? emptyState} accountId={account} currency={currency} register={unified}
+                    monthFilter={{value:weeklyMonth,onChange:setChosenWeeklyMonth,...rangeMonths,max:latestWeeklyMonth}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} onPeriod={range => { setFrom(range.from); setTo(range.to); }} />}
+                    <WeeklySpending throughMonth={chosenWeeklyMonth || undefined} loading={loading && !state} state={state ?? emptyState} accountId={account} currency={currency} register={unified}
                         scopeKey={goalScope} refreshing={loading || sourceExpenses.status === "loading" || bindingRead.status === "loading"}
                         registerReadFailed={registerReadFailed} sourcesUnavailable={registerReadFailed || sourceExpenses.status !== "ready" || bindingRead.status !== "ready" || Boolean(bindingRead.value?.unavailableArchiveCount)}>
                         {paired && <section className="weekly-context" aria-label="Contribution goals"><h3>Contribution goals</h3>
@@ -793,18 +665,18 @@ export default function FinancesView({
             {tab !== "weekly" && tab !== "contributions" && data && state && summary && (
                 <>
                     {tab === "investments" ? investmentDetail && <details className="finance-journey-controls"><summary>Activity period: {from} au {to}</summary><PeriodNavigator range={{ from, to }} scope={data.scope} onChange={range => { setFrom(range.from); setTo(range.to); }} /></details> :
-                        <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={tab === "expenses" ? { from, to } : undefined} monthFilter={tab === "trends" ? { value: trendMonth, onChange: setTrendMonth } : undefined} onImport={tab === "expenses" ? openImport : undefined} onPeriod={range => { setFrom(range.from); setTo(range.to); }} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} />}
+                        <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={tab === "expenses" ? { from, to } : undefined} monthFilter={tab === "trends" ? { value: trendMonth, onChange: setTrendMonth } : spendingRail} onOperations={tab === "expenses" && !operationsOpen ? showOperations : undefined} onImport={tab === "expenses" ? openImport : undefined} onPeriod={range => { setFrom(range.from); setTo(range.to); }} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} />}
                     {tab !== "trends" && from > to && (
                         <Notice error>
                             The start date must be before the end date.
                         </Notice>
                     )}
-                    {tab === "trends" && trend ? <FinanceTrends state={state} trend={trend} account={account} currency={currency} onMonth={setTrendMonth} onCategory={openCategory} unresolvedCount={filterFinanceRegister(unified,{from:trend.from,to:trend.to,currency,accountId:account}).unresolved.length} /> : tab === "expenses" ? (
+                    {tab === "trends" && trend ? <FinanceTrends state={state} trend={trend} account={account} currency={currency} onCategory={openCategory} unresolvedCount={filterFinanceRegister(unified,{from:trend.from,to:trend.to,currency,accountId:account}).unresolved.length} /> : tab === "expenses" ? (
                         <>
                             <div className="finance-chart-grid finance-expense-charts">
                                 <section className="surface view-stack">
                                     <div className="finance-totals compact-finance-totals finance-category-total"><div>
-                                        <span>{expenseGaps.length || unifiedResult.hasUnreconciledSources || bindingRead.value?.unavailableArchiveCount ? "Net spending (partial)" : "Net spending"} · {currency}</span><strong>{summary.included.length ? money(summary.totalCents, currency) : "Not established"}</strong><InfoPopover title="How spending is calculated">
+                                        <AnimatedSpendingAmount cents={summary.included.length ? summary.totalCents : null} currency={currency} revision={to}/><InfoPopover title="How spending is calculated">
                                         <p className="muted">
                                 Transfers, card payments, income and investments are excluded based on their proposed or confirmed classification. Principal and interest are not split. Each view shows one currency without conversion. Automatic categories remain provisional.
                             </p>
@@ -812,14 +684,12 @@ export default function FinancesView({
                                         <p>{summary.reviewCount} transactions to review · {summary.unreviewedCount} unconfirmed suggestions.</p>
                                         <p>These are transactions in the selected period, not an available bank balance.</p>
                                     </InfoPopover></div></div>
-                                    {summary.included.length>0 && <p className="finance-total-formula">{money(summary.included.filter(r => r.outflowCents > 0).reduce((sum, r) => sum + r.outflowCents, 0), currency)} spent − {money(-summary.included.filter(r => r.outflowCents < 0).reduce((sum, r) => sum + r.outflowCents, 0), currency)} refunded</p>}
-                                    <button id="finance-open-operations" className="button secondary finance-operations-link" onClick={showOperations}>View transactions</button>
-                                    <h2>Where is the money going?</h2>
+                                    <h2 className="sr-only">Where is the money going?</h2>
                                     {summary.included.length ? (
                                         <>
-                                            <Bars currency={currency} values={expenseValues.slice(0, 5)} scale={expenseScale} signed={expenseValues.some(value => value.cents < 0)} onSelect={key => openCategory(key as ExpenseCategory)} />
+                                            <Bars key={from + to + currency + account + JSON.stringify(expenseValues.map(item=>[item.id,item.cents]))} motion currency={currency} values={expenseValues.slice(0, 5)} scale={expenseScale} signed={expenseValues.some(value => value.cents < 0)} onSelect={key => openCategory(key as ExpenseCategory)} />
                                             {expenseValues.length > 5 && <details className="finance-more-categories"><summary>Other categories ({expenseValues.length - 5})</summary>
-                                                <Bars currency={currency} values={expenseValues.slice(5)} scale={expenseScale} signed={expenseValues.some(value => value.cents < 0)} onSelect={key => openCategory(key as ExpenseCategory)} />
+                                                <Bars key={from + to + currency + account + JSON.stringify(expenseValues.map(item=>[item.id,item.cents]))} motion currency={currency} values={expenseValues.slice(5)} scale={expenseScale} signed={expenseValues.some(value => value.cents < 0)} onSelect={key => openCategory(key as ExpenseCategory)} />
                                             </details>}
                                         </>
                                     ) : (
@@ -828,44 +698,8 @@ export default function FinancesView({
                                         </p>
                                     )}
                                 </section>
-                                <details className="finance-journey-disclosure"><summary>Monthly trends</summary>
-                                <section className="surface view-stack">
-                                    <div className="compact-heading"><h2>Monthly trends</h2><InfoPopover title="Monthly trends"><p>Partial months are not extrapolated. No transactions shown does not establish that there was no spending.</p></InfoPopover></div>
-                                    <Bars
-                                        currency={currency}
-                                        onSelect={(month) => { const period = calendarPeriod(Number(month.slice(0, 4)), Number(month.slice(5, 7))); setFrom(period.from); setTo(period.to); }}
-                                        values={summary.months.map((m) => ({
-                                            id: m.month,
-                                            label: m.month,
-                                            cents: partialMonth(m.month) && !summary.included.some(r => r.date.startsWith(m.month)) ? null : m.cents,
-                                            note: m.full && !partialMonth(m.month)
-                                                ? "Full period observed"
-                                                : "Partial period or limited coverage",
-                                        }))}
-                                    />
-
-                                </section>
-                                </details>
                             </div>
-                            <details className="finance-journey-disclosure"><summary>Categorized savings and investments</summary>
-                            <section className="surface view-stack finance-savings-flow" aria-label="Categorized savings and investments">
-                                <h2>Savings and investments</h2>
-                                {summary.savings.count > 0 ? <>
-                                    <div className="finance-totals">
-                                        <div><small>Categorized outflows · {currency}</small><strong>{expenseGaps.length && !summary.savings.outgoingCents ? "Not established" : money(summary.savings.outgoingCents, currency)}</strong></div>
-                                        <div><small>Categorized inflows · {currency}</small><strong>{expenseGaps.length && !summary.savings.incomingCents ? "Not established" : money(summary.savings.incomingCents, currency)}</strong></div>
-                                    </div>
-                                    <p>Only explicitly categorized bank activity is shown here, separately from spending. The two sides of a transfer are not added together. Brokerage activity remains separate. These amounts are not household net savings or investment returns.</p>
-                                    {summary.savings.months.length > 1 && <details><summary>Monthly activity</summary><div className="finance-chart-grid">
-                                        <div><h3>Categorized outflows</h3><Bars currency={currency} values={summary.savings.months.map(m => ({ id: m.month, label: m.month, cents: partialMonth(m.month) && !m.outgoingCents ? null : m.outgoingCents, note: m.full && !partialMonth(m.month) ? "Full period observed" : "Partial coverage" }))} onSelect={month => { const p = calendarPeriod(Number(month.slice(0, 4)), Number(month.slice(5, 7))); setFrom(p.from); setTo(p.to); }} /></div>
-                                        <div><h3>Categorized inflows</h3><Bars currency={currency} values={summary.savings.months.map(m => ({ id: m.month, label: m.month, cents: partialMonth(m.month) && !m.incomingCents ? null : m.incomingCents, note: m.full && !partialMonth(m.month) ? "Full period observed" : "Partial coverage" }))} onSelect={month => { const p = calendarPeriod(Number(month.slice(0, 4)), Number(month.slice(5, 7))); setFrom(p.from); setTo(p.to); }} /></div>
-                                    </div></details>}
-                                    <button className="button secondary" onClick={() => openCategory("savings-investments")}>View categorized transactions</button>
-                                </> : <p>No transactions were explicitly categorized as savings or investments in this period. Choose “Savings and investments” when categorizing a transaction. No category is assigned automatically.</p>}
-                            </section>
-                            </details>
-                            <details className="finance-journey-disclosure finance-operations-panel" open={operationsOpen} onToggle={event => { if (event.currentTarget.open !== operationsOpen) { if (event.currentTarget.open) showOperations(); else setOperationsOpen(false); } }}><summary>View transactions and categories ({rows.length})</summary>
-                            <section className="surface view-stack">
+                            {operationsOpen && <div className="finance-operations-panel">                            <section className="surface view-stack">
                                 <button className="button secondary finance-operations-back" onClick={closeOperations}>Back to spending</button><h2 id="finance-operations-title" tabIndex={-1}>Transactions</h2><label>Sort transactions<select value={operationSort} onChange={event => setOperationSort(event.target.value as "date" | "amount")}><option value="date">Date, newest first</option><option value="amount">Amount, highest first</option></select></label>
                                 {undoOptions.length > 0 && <details className="finance-edit-history">
                                     <summary>Recent changes</summary>
@@ -1000,105 +834,7 @@ export default function FinancesView({
                                     </button>
                                 </div>
                             </section>
-                            </details>
-                            <details className="finance-journey-disclosure"><summary>Spending benchmarks</summary>
-                            <Benchmarks
-                                state={state}
-                                from={from}
-                                to={to}
-                                account={account}
-                                currency={currency}
-                            />
-                            </details>
-                            <details className="finance-journey-disclosure"><summary>Recurring services and charges</summary>
-                            <section className="surface view-stack">
-                                <h2>Items to review</h2>
-                                <p>
-                                    Recurring fees, subscriptions and communications charges. Check the bill, plan and included services before concluding that a price increased or a charge is a duplicate.
-                                </p>
-                                {recurring.length ? (
-                                    <div className="finance-register">
-                                        {recurring.slice(0, 8).map((r) => (
-                                            <button
-                                                className="finance-service"
-                                                key={r.latest.id}
-                                                onClick={() => {
-                                                    setCategory(
-                                                        r.latest.category,
-                                                    );
-                                                    setSearch(
-                                                        r.latest.description,
-                                                    );
-                                                    setAccount(
-                                                        r.latest.accountId,
-                                                    );
-                                                }}
-                                            >
-                                                <span>
-                                                    <strong>
-                                                        {transactionLabel(r.latest)}
-                                                    </strong>
-                                                    <small>
-                                                        {r.count} debits observed ·{" "}
-                                                        {
-                                                            data.accounts.find(
-                                                                (a) =>
-                                                                    a.id ===
-                                                                    r.latest
-                                                                        .accountId,
-                                                            )?.name
-                                                        }
-                                                    </small>
-                                                    <small>
-                                                        {r.previous.date} :{" "}
-                                                        {money(
-                                                            r.previous
-                                                                .outflowCents,
-                                                            r.previous.currency,
-                                                        )}{" "}
-                                                        → {r.latest.date} :{" "}
-                                                        {money(
-                                                            r.latest
-                                                                .outflowCents,
-                                                            r.latest.currency,
-                                                        )}
-                                                    </small>
-                                                </span>
-                                                <span>
-                                                    <strong>
-                                                        {r.changeCents > 0
-                                                            ? "Possible increase"
-                                                            : r.changeCents < 0
-                                                              ? "Observed decrease"
-                                                              : "Stable amount"}
-                                                    </strong>
-                                                    <small>
-                                                        {money(
-                                                            r.totalCents,
-                                                            r.latest.currency,
-                                                        )}{" "}
-                                                        during the period
-                                                    </small>
-                                                </span>
-                                            </button>
-                                        ))}
-                                    </div>
-                                ) : (
-                                    <p>
-                                        No repeated descriptions of this type were found in this period. Description changes may hide recurring charges.
-                                    </p>
-                                )}
-                                <button
-                                    className="button secondary"
-                                    onClick={() => onNavigate("savings")}
-                                >
-                                    View services and contracts
-                                </button>
-                                <p className="muted">
-                                    Past spending is not potential savings. No contracts are cancelled or changed.
-                                </p>
-                            </section>
-                            </details>
+                            </div>}
                         </>
                     ) : (
                         <>
@@ -1366,8 +1102,8 @@ export default function FinancesView({
                 </>
             )}
             <CategoryPayments category={categoryPayments} open={Boolean(categoryPayments) && !editing} summary={tab === "trends" ? trend?.summary ?? null : summary} state={state} onSave={saveInline} onReload={reloadInline} onUndo={id => undoChange(id, true)} accounts={data?.accounts ?? []} account={account} currency={currency} from={tab === "trends" ? trend?.from ?? "" : from} to={tab === "trends" ? trend?.to ?? "" : to} onClose={closeCategory} onEdit={(id, queueIds) => openDecision(id, state, queueIds)} />
-            {paired && tab !== "weekly" && tab !== "contributions" && tab !== "trends" && state && data && !(tab === "investments" && !investmentDetail) && <FinanceCollectionNote state={state} />}
-            {paired && tab !== "weekly" && tab !== "contributions" && tab !== "trends" && !(tab === "investments" && !investmentDetail) && <details className="surface finance-source-panel">
+            {paired && tab === "investments" && investmentDetail && state && data && <FinanceCollectionNote state={state} />}
+            {paired && tab === "investments" && investmentDetail && <details className="surface finance-source-panel">
                 <summary>{sourceInventory.status === "ready" && sourceInventory.snapshot ? `${sourceInventory.snapshot.accounts.length} unreconciled accounts and other data` : "Accounts and other source data"}</summary>
                 <div role="status">{sourceInventory.status === "loading" ? "Loading the inventory saved on your PC…" : sourceInventory.status === "unsupported" ? "Update the worker on your PC to view the source inventory. The register is still available." : sourceInventory.status === "error" ? "Source inventory unavailable. Refresh to reload from your PC. The existing register was kept." : ""}</div>
                 {sourceInventory.status === "ready" && <FinanceSourceInventory snapshot={sourceInventory.snapshot} />}

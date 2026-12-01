@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateSales, projectDecision, vehicleAsks, localDay, newSale, priceQualification, listingStatus, criteriaLabel } from '../src/opportunity-analysis';
+import { evaluateSales, projectDecision, vehicleAsks, localDay, newSale, priceQualification, listingStatus, criteriaLabel, rankProjectCards } from '../src/opportunity-analysis';
 import type { PropertyCard } from '../src/property-api';
 import type { VehicleCard } from '../src/vehicle-api';
 
@@ -22,6 +22,24 @@ test('price and availability use each fact date independently at the 48-hour bou
   assert.equal(listingStatus({...prior,status:'sold'},at),'Sold');
   assert.equal(listingStatus({...property,statusEvidence:fact('active',boundary)},at),'For sale');
   assert.deepEqual(criteriaLabel({...property,priceCad:fact(530000,boundary-1)},at),{text:'Criteria 0/1 · 1 to verify',complete:false});
+});
+
+test('project shortlist ranks fresh active evidence ahead of unavailable cards without converting unknowns into facts',()=>{
+  const matches={...property,listingId:'match'};
+  const unknown={...property,listingId:'unknown',priceCad:fact(530000,at-48*3_600_000-1)};
+  const mismatch={...property,listingId:'mismatch',criteria:property.criteria.map(row=>({...row,pass:false}))};
+  const stale={...property,listingId:'stale',statusEvidence:fact('active',at-48*3_600_000-1)};
+  const sold={...property,listingId:'sold',status:'sold' as const};
+  const input=[sold,stale,mismatch,unknown,matches];
+  assert.deepEqual(rankProjectCards(input,at).map(card=>card.listingId),['match','unknown','mismatch','stale','sold']);
+  assert.deepEqual(input.map(card=>card.listingId),['sold','stale','mismatch','unknown','match']);
+});
+
+test('verified AWD only breaks a tie between equivalently ranked vehicles',()=>{
+  const front={...property,listingId:'a',awd:fact(false)} as unknown as VehicleCard;
+  const awd={...front,listingId:'b',awd:fact(true)};
+  const staleAwd={...awd,listingId:'c',awd:fact(true,at-49*3_600_000)};
+  assert.deepEqual(rankProjectCards([front,staleAwd,awd],at).map(card=>card.listingId),['b','a','c']);
 });
 
 test('dated concluded sales place the ask relative to the actual interval',()=>{

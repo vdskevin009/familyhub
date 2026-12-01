@@ -24,7 +24,7 @@ const results = [];
 try {
   await mkdir(output, { recursive: true }); server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/familyhub/`;
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true, channel: process.env.FAMILYHUB_TEST_BROWSER_CHANNEL || undefined });
   for (const width of [320, 390, 768, 1440]) for (const scenario of cases) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
     const page = await context.newPage(), errors = [], external = [], requests = [], waiting = [], receivedCallbacks = [];
@@ -116,6 +116,29 @@ try {
     if (width === 390 && ['normal', 'normal-error', 'save-late-success'].includes(scenario) || width === 320 && scenario === 'save-late-success') await panel.screenshot({ path: join(output, `${scenario}-${width}.png`) });
     results.push({ width, scenario, savedEndpoint: saved.Endpoint, requestCount: requests.length, healthReads: requests.filter(r => r.path === '/health').length, errors, external, keyboardControls: true, noOverflow: true });
     await context.close(); console.log(`Settings connection PASS ${width} ${scenario}`);
+  }
+  for (const width of [390, 1440]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    const reads = [];
+    await context.addInitScript(initial => localStorage.setItem('familyhub.worker.v1', JSON.stringify(initial)), original);
+    await context.route(A + '/**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      assert.equal(route.request().method(), 'GET');
+      reads.push(path);
+      if (path === '/health') return route.fulfill({ json: { status: 'ok', capabilities: ['finance-plaid-accounts-v1'] } });
+      if (path === '/finance/plaid') return route.fulfill({ json: { configured: true, connections: [], pending: null } });
+      return route.fulfill({ status: 404, json: {} });
+    });
+    await page.goto(base + '?view=more');
+    const disclosure = page.locator('summary').filter({ hasText: /^Bank connections with Plaid$/ });
+    await disclosure.waitFor();
+    assert.deepEqual(reads, [], 'Collapsed settings never probe Plaid');
+    await disclosure.click();
+    await page.getByRole('button', { name: 'Connect an institution' }).waitFor();
+    assert.deepEqual(reads, ['/health', '/finance/plaid']);
+    assert.equal(await page.getByRole('button', { name: 'Open notifications', exact: true }).count(), 0);
+    await context.close();
   }
   await writeFile(join(output, 'acceptance.json'), JSON.stringify({ synthetic: true, workerStarted: false, results }, null, 2));
 } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }

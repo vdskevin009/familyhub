@@ -65,7 +65,7 @@ try {
         await page.getByRole("button", { name: "Back to spending", exact: true }).click();
         // Complete and verify the return-focus transition before starting a new keyboard action.
         // Otherwise its queued animation frame can steal focus after bar.focus(), so Enter reopens Operations.
-        await page.waitForFunction(() => document.activeElement?.id === "finance-open-operations");
+        await page.waitForFunction(() => document.activeElement?.id === "finance-scope-toggle");
         await bar.focus(); await page.keyboard.press("Enter");
         const sheet = page.getByRole("dialog", { name: /^Payments.*Uncategorized$/ });
         await sheet.waitFor();

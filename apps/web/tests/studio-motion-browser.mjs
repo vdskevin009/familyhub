@@ -152,7 +152,7 @@ try {
     await dialog.waitFor();
     if (!baseline) {
       assert.equal(await dialog.getAttribute("data-enter"), "instant");
-      assert.equal(await dialog.evaluate(el => getComputedStyle(el).animationName), "none");
+      assert.equal(await dialog.evaluate(el => getComputedStyle(el).animationName), motion === "reduce" ? "none" : "sheet-enter");
     }
     for (const k of ["Tab", "Shift+Tab", "Tab"]) {
       await page.keyboard.press(k);

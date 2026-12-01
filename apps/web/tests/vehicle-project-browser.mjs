@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { resolve, join, extname, sep } from "node:path";
 import { once } from "node:events";
-const root = resolve("apps/web/dist");
+const root = resolve(process.env.FAMILYHUB_WEB_DIST ?? "apps/web/dist");
 const server = createServer(async (req, res) => {
   const pathname = new URL(req.url, "http://localhost").pathname;
   const file = resolve(root, "." + pathname.replace(/^\/familyhub/, ""));
@@ -14,7 +14,7 @@ const server = createServer(async (req, res) => {
 });
 server.listen(0, "127.0.0.1"); await once(server, "listening");
 const base = `http://127.0.0.1:${server.address().port}/familyhub/`;
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true, ...(process.platform === 'win32' ? {channel:'chrome'} : {})});
 try {
  for(const width of [390,1100]){
   const context=await browser.newContext({viewport:{width,height:844}}),page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -29,7 +29,10 @@ try {
    if(path==='/vehicle-project'){reads++;if(reads===1)await initialGate;return route.fulfill({status:mode==='offline'?503:200,json:{cards:mode==='empty'?[]:cards,followingRevision:revision}});}
    return route.fulfill({json:{status:'ok',capabilities:[],items:[],records:[],jobs:[],state:'idle'}});
   });
-  await page.goto(base+'?view=vehicle');const refresh=page.locator('.property-heading button');await refresh.waitFor();assert.equal(await refresh.isDisabled(),true);await refresh.evaluate(el=>el.click());assert.equal(reads,1);assert.equal(writes,0);releaseInitial();await page.locator('.vehicle-project .property-card').first().waitFor();assert.equal(await page.locator('.vehicle-project .property-card').count(),2);assert.equal(writes,0);
+  await page.goto(base+'?view=vehicle');const refresh=page.locator('.property-heading button');await refresh.waitFor();assert.equal(await refresh.isDisabled(),true);await refresh.evaluate(el=>el.click());assert.equal(reads,1);assert.equal(writes,0);await page.getByRole('status',{name:'Loading vehicles'}).waitFor();assert.equal(await page.locator('.project-card-loading').count(),2);releaseInitial();await page.locator('.vehicle-project article.property-card').first().waitFor();assert.equal(await page.locator('.vehicle-project .property-card').count(),2);assert.equal(writes,0);
+  assert.deepEqual(await page.locator('article.property-card h2').allTextContents(),['Véhicule fictif a','Véhicule fictif b']);
+  assert.equal(await page.getByText('Illustration · No listing photo',{exact:true}).count(),2);
+  const details=page.locator('.project-search-details');assert.ok(!(await details.getByText('AWD preferred',{exact:true}).isVisible()));await details.getByText('Search details',{exact:true}).click();assert.ok(await details.getByText('AWD preferred',{exact:true}).isVisible());await details.getByText('Search details',{exact:true}).click();
   assert.ok(await page.getByText(/Not AWD/).isVisible());assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   await page.getByRole('button',{name:'Follow Véhicule fictif a',exact:true}).click();await page.getByRole('button',{name:'Unfollow Véhicule fictif a',exact:true}).waitFor();assert.equal(writes,1);
   await page.getByRole('button',{name:'Following',exact:true}).click();assert.equal(await page.locator('.vehicle-project .property-card').count(),1);await page.getByRole('button',{name:'All',exact:true}).click();

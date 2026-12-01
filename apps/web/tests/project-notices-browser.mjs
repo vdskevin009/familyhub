@@ -89,8 +89,13 @@ try {
       screenshots.push(filename);
     };
 
-    await page.goto(base + '?view=more');
-    await page.getByRole('button', { name: 'Open notifications' }).click();
+    const openNotifications = async () => {
+      assert.equal(await page.getByRole('button', { name: 'Open notifications', exact: true }).count(), 0);
+      await page.getByRole('button', { name: 'More', exact: true }).filter({ visible: true }).click();
+      await page.getByRole('button', { name: /^Notifications\b/ }).click();
+    };
+    await page.goto(base);
+    await openNotifications();
     await heading();
     await cards.nth(1).waitFor();
     await fits();
@@ -120,7 +125,7 @@ try {
       await page.keyboard.press('Escape');
       await page.waitForFunction(id => document.activeElement?.id === id, 'project-listing-' + snapshot.listingId);
       assert.equal(await page.getByRole('dialog').count(), 0);
-      await page.getByRole('button', { name: 'Open notifications' }).click();
+      await openNotifications();
       await cards.nth(1).waitFor();
     }
     await cardFor('vehicle').getByRole('button', { name: 'Mark as read' }).click();
@@ -140,7 +145,7 @@ try {
       assert.equal(await page.getByRole('dialog').count(), 0);
     }
     legacy = true;
-    await page.getByRole('button', { name: 'Open notifications' }).click();
+    await openNotifications();
     await page.getByText('Update the PC service to see price changes for followed listings.', { exact: true }).waitFor();
     assert.equal(await cards.count(), 0);
     await fits(); await capture('old-worker');

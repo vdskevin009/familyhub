@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { expenseCategories, type ExpenseCategory, type FinanceState } from "../../../worker/src/finance-model";
-import { baselineWindowMonths, shiftMonth, type SpendingTrend } from "../finance-trends";
+import { baselineWindowMonths, monthEnd, type SpendingTrend } from "../finance-trends";
 import { gapsInPeriod } from "../finance-import-coverage";
 import FinanceImportNotice from "./FinanceImportNotice";
 import { Sheet } from "../ui/primitives";
@@ -8,10 +8,11 @@ import { useFinanceDialogHistory } from "../use-finance-dialog-history";
 import { attributeSpendingDifference, leadingSpendingDifferences } from "../finance-trend-attribution";
 import { displayFinanceCapture, FinanceCollectionNote } from "./FinanceCollectionNote";
 import InfoPopover from "../ui/InfoPopover";
+import { financeMonthLabel as monthName } from "./FinanceMonthRail";
 import "../finance-trends.css";
 
 const money = (cents: number | null, currency: string) => cents === null ? "Unavailable" : new Intl.NumberFormat("en-CA", { style: "currency", currency }).format(cents / 100);
-const monthName = (month: string, short = false) => new Date(month + "-15T12:00:00Z").toLocaleDateString("en-CA", { month: short ? "short" : "long", ...(short ? {} : { year: "numeric" }) });
+
 
 /** Signed observed amounts on a common annual scale, never a goal or progress ring. */
 export function Gauge({ actual, baseline, scale }: { actual: number | null; baseline: number | null; scale?: number }) {
@@ -26,7 +27,12 @@ export function Gauge({ actual, baseline, scale }: { actual: number | null; base
     </svg>;
 }
 
-export function DailyCurve({ trend, currency }: { trend: Pick<SpendingTrend, "daily" | "elapsedDays" | "baselineReady">; currency: string }) {
+export function DailyCurve({ trend, currency, month }: { trend: Pick<SpendingTrend, "daily" | "elapsedDays" | "baselineReady">; currency: string; month?: string }) {
+    const [selection, setSelection] = useState<number | null>(null);
+    const touch = useRef<{id:number; x:number; y:number; horizontal:boolean} | null>(null);
+    const selected = selection === null ? null : trend.daily.find(day => day.day === selection) ?? null;
+    const lastDay = month ? Math.min(trend.daily.length, Number(monthEnd(month).slice(8))) : trend.daily.length;
+    const labelDay = (day: number) => month ? new Intl.DateTimeFormat("en-CA", {month:"short", day:"numeric", timeZone:"UTC"}).format(new Date(`${month}-${String(day).padStart(2,"0")}T12:00:00Z`)) : `Day ${day}`;
     const values = trend.daily.flatMap(d => [d.actualCents, d.baselineCents]).filter((v): v is number => v !== null);
     if (!values.length) return <p>No daily totals for this month.</p>;
     const low = Math.min(0, ...values), high = Math.max(1, ...values), height = 160, width = 360;
@@ -35,26 +41,55 @@ export function DailyCurve({ trend, currency }: { trend: Pick<SpendingTrend, "da
     const points = (key: "actualCents" | "baselineCents") => trend.daily.filter(d => d[key] !== null).map(d => ({ x: x(d.day), y: y(d[key]!) }));
     const actual = points("actualCents"), baseline = points("baselineCents");
     const path = (points: { x: number; y: number }[]) => points.map((p, i) => `${i ? "L" : "M"}${p.x},${p.y}`).join(" ");
+    const scrub = (event: PointerEvent<SVGSVGElement>) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        const point = ((event.clientX - box.left) / Math.max(1,box.width) * width - 8) / (width - 16);
+        setSelection(Math.max(1, Math.min(lastDay, 1 + Math.round(point * (trend.daily.length - 1)))));
+    };
     return <>
         <figure className="trend-curve">
+            <label className="trend-day-picker"><span>Explore by day</span><input type="range" min={1} max={lastDay} value={selected?.day ?? Math.max(1, trend.elapsedDays)}
+                onChange={event => setSelection(Number(event.target.value))}
+                aria-valuetext={selected ? labelDay(selected.day) + ", " + money(selected.actualCents, currency) : "Choose a day to see observed spending"}/></label>
+            <p className="trend-scrub-readout">{selected && <><time dateTime={month ? `${month}-${String(selected.day).padStart(2,"0")}` : undefined}>{labelDay(selected.day)}</time><strong>{money(selected.actualCents, currency)}</strong></>}</p>
             <div className="trend-plot">
                 <div className="trend-y-labels"><span>{money(high, currency)}</span><span>{money((high + low) / 2, currency)}</span><span>{money(low, currency)}</span></div>
-                <svg viewBox="0 0 360 180" preserveAspectRatio="none" role="img" aria-label="Observed daily totals and baseline. All values are available in the table below.">
+                <svg viewBox="0 0 360 180" preserveAspectRatio="none" className="trend-scrub-plot" role="img" aria-label="Observed daily totals and baseline. All values are available in the table below."
+                    onPointerDown={event => {
+                        if (!event.isPrimary || event.button !== 0) return;
+                        touch.current = {id:event.pointerId, x:event.clientX, y:event.clientY, horizontal:event.pointerType !== "touch"};
+                        if (event.pointerType !== "touch") { event.currentTarget.setPointerCapture(event.pointerId); scrub(event); }
+                    }}
+                    onPointerMove={event => {
+                        const drag = touch.current;
+                        if (!drag || drag.id !== event.pointerId) return;
+                        if (!drag.horizontal) {
+                            const horizontal = Math.abs(event.clientX-drag.x), vertical = Math.abs(event.clientY-drag.y);
+                            if (vertical >= 8 && vertical > horizontal) { touch.current = null; return; }
+                            if (horizontal < 8 || horizontal <= vertical) return;
+                            drag.horizontal = true;
+                        }
+                        scrub(event);
+                    }}
+                    onPointerUp={event => { if (touch.current?.id === event.pointerId) { scrub(event); touch.current = null; } }}
+                    onPointerCancel={() => { touch.current = null; }} onLostPointerCapture={() => { touch.current = null; }}>
                     {[low, (high + low) / 2, high].map(v => <line key={v} x1="8" x2="352" y1={y(v)} y2={y(v)} stroke="var(--line)" />)}
                     {baseline.length > 0 && <path d={path(baseline)} fill="none" stroke="var(--muted)" strokeWidth="2" strokeDasharray="6 4" />}
                     {actual.length > 0 && <><path d={path(actual)} fill="none" stroke="var(--green)" strokeWidth="3" /><circle cx={actual.at(-1)!.x} cy={actual.at(-1)!.y} r="4" fill="var(--green)" /></>}
+                    {selected && <><line x1={x(selected.day)} x2={x(selected.day)} y1="6" y2="174" stroke="var(--accent)" strokeDasharray="3 3"/>
+                       {selected.actualCents !== null && <circle cx={x(selected.day)} cy={y(selected.actualCents)} r="5" fill="var(--accent)"/>}</>}
                 </svg>
             </div>
             <div className="trend-x-labels"><span>Jour 1</span><span>Jour {Math.ceil(trend.daily.length / 2)}</span><span>Jour {trend.daily.length}</span></div>
-            <figcaption className="trend-legend"><span className="trend-key actual">Observed</span><span className="trend-key typical">Baseline {trend.baselineReady ? "available" : "unavailable"}</span></figcaption>
+            <figcaption className="trend-legend"><span className="trend-key actual">Observed cumulative spending</span><span className="trend-key typical">Baseline {trend.baselineReady ? "available" : "unavailable"}</span></figcaption>
         </figure>
         <details><summary>Daily values</summary><table className="trend-table"><caption>Cumulative spending, net of refunds</caption><thead><tr><th>Day</th><th>Observed</th><th>Baseline</th></tr></thead><tbody>{trend.daily.map(d => <tr key={d.day}><th>{d.day}</th><td>{d.actualCents === null && d.day > trend.elapsedDays ? "Month ended" : money(d.actualCents, currency)}</td><td>{money(d.baselineCents, currency)}</td></tr>)}</tbody></table></details>
     </>;
 }
 
-export default function FinanceTrends({ state, trend, account, currency, onMonth, onCategory, unresolvedCount = 0 }: {
+export default function FinanceTrends({ state, trend, account, currency, onCategory, unresolvedCount = 0 }: {
     state: FinanceState; trend: SpendingTrend; account: string; currency: string;
-    onMonth: (month: string) => void; onCategory: (category: ExpenseCategory) => void; unresolvedCount?: number;
+    onCategory: (category: ExpenseCategory) => void; unresolvedCount?: number;
 }) {
     const [detail,setDetail] = useState(false), trigger = useRef<HTMLButtonElement>(null);
     const attribution = useMemo(()=>attributeSpendingDifference(trend),[trend]);
@@ -65,10 +100,9 @@ export default function FinanceTrends({ state, trend, account, currency, onMonth
     const importGaps = gapsInPeriod(state.transactionGaps, trend.from, trend.to);
     const close = ()=>{setDetail(false);requestAnimationFrame(()=>trigger.current?.focus());};
     useFinanceDialogHistory(detail,close);
-    const openMonth = (month:string)=>{if(/^\d{4}-(0[1-9]|1[0-2])$/.test(month))onMonth(month);};
     const method = <div className="view-stack trend-method">
         <p>{trend.from} to {trend.to}{trend.partial ? ` · ${trend.elapsedDays} first days` : ""}. {trend.referenceIndicative ? "Indicative baseline." : ""}</p>
-        <p>The baseline averages observed periods from the prior {baselineWindowMonths} months, excluding the selected month and incomplete months. A partial month is compared over the same first {trend.elapsedDays} days. Missing months are excluded, not treated as zero. No values are extrapolated.</p>
+        <p>The baseline averages observed periods from the prior {baselineWindowMonths} months, excluding the selected month. A partial month is compared over the same first {trend.elapsedDays} days. Missing months are excluded, not treated as zero. No values are extrapolated.</p>
         <p>Transaction dates do not establish complete history. Incomplete accounts are not assumed to be zero. A favourable difference is not guaranteed savings.</p>
         <p>Transfers, card payments, investments, confirmed duplicates and transaction types that need review are excluded. Refunds keep their original sign. {trend.summary.included.filter(r=>!r.reviewed).length} classifications are still suggestions.</p>
         {unresolvedCount>0 && <p>{unresolvedCount} source transactions without verified matches are excluded from this subtotal. Find them in Spending.</p>}
@@ -82,18 +116,12 @@ export default function FinanceTrends({ state, trend, account, currency, onMonth
     </div>;
     return <div className="finance-trends view-stack">
         <FinanceImportNotice gaps={importGaps} />
-        <div className="trend-month-navigation" aria-label="Navigation mensuelle">
-            <button type="button" className="icon-button" aria-label="Previous month" onClick={()=>openMonth(shiftMonth(trend.month,-1))}>‹</button>
-            {[-2,-1,0,1].map(offset=>{const month=shiftMonth(trend.month,offset);return <button type="button" key={month} data-trend-month={month} className={month===trend.month?"selected":""} aria-current={month===trend.month?"date":undefined} aria-label={monthName(month)} onClick={()=>openMonth(month)}>{monthName(month,true)}</button>;})}
-            <button type="button" className="icon-button" aria-label="Next month" onClick={()=>openMonth(shiftMonth(trend.month,1))}>›</button>
-        </div>
-        <div className="compact-heading trend-period-heading"><h2 id="trends-month-title" tabIndex={-1}>{monthName(trend.month)}</h2></div>
         <section className="surface view-stack trend-overview" aria-label="Monthly summary">
-            <div className="trend-headline"><span>{importGaps.length ? "Net spending (partial)" : "Net spending"} · {currency}</span><strong className="trend-total" data-trend-actual={trend.actualCents ?? "unknown"}>{money(trend.actualCents,currency)}</strong>
+            <div className="trend-headline"><h2 id="trends-month-title" tabIndex={-1}>{monthName(trend.month)}</h2><strong className="trend-total" data-trend-actual={trend.actualCents ?? "unknown"}>{money(trend.actualCents,currency)}</strong>
                 {attribution.available ? <button type="button" ref={trigger} className={`trend-difference ${attribution.displayDifferenceCents!<0?"favorable":attribution.displayDifferenceCents!>0?"higher":"equal"}`} data-trend-delta={attribution.displayDifferenceCents} aria-haspopup="dialog" aria-expanded={detail} onClick={()=>setDetail(true)}>{signed(attribution.displayDifferenceCents!)} vs. baseline <span aria-hidden="true">›</span></button> : <p className="trend-no-reference">{attribution.unavailableReason==="observed-unavailable" ? "Difference not established: observed amount unavailable." : attribution.unavailableReason==="inconsistent-categories" ? "A breakdown of the difference is not available." : "Baseline unavailable"}</p>}
-                <p className="trend-reference-status" role="status">{trend.baselineReady ? `${trend.referenceIndicative ? "Indicative baseline" : "Observed baseline"} : ${money(trend.baselineCents,currency)} · same period` : "No baseline amount is assumed."}{trend.partial ? ` · ${trend.elapsedDays} first days` : ""}</p>
+                <p className="trend-reference-status" role="status">{trend.baselineReady ? <>{trend.referenceIndicative ? "Indicative baseline" : "Observed baseline"}: {money(trend.baselineCents,currency)} · {trend.referenceMonths.length === baselineWindowMonths ? `${baselineWindowMonths}-month average` : `${trend.referenceMonths.length} of ${baselineWindowMonths} months`}</> : "No baseline amount is assumed."}{trend.partial ? ` · first ${trend.elapsedDays} days` : ""}</p>
             </div>
-            <DailyCurve trend={trend} currency={currency}/>
+            <DailyCurve key={trend.month + "-" + account + "-" + currency} trend={trend} currency={currency} month={trend.month}/>
         </section>
         <section className="surface view-stack trend-explanation" aria-label="Explanation of the difference"><h2>What explains the difference</h2>
             {attribution.available ? <><p className="finance-signed-legend" aria-hidden="true"><span>Moins</span><span>0</span><span>Plus</span></p><ul>{leaders.map(c=>{

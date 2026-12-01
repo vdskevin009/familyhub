@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import type { FinanceAccountCapture } from "../../../worker/src/finance-account-captures-model";
+import "../finance-monthly-accounts.css";
 import type { WorkerConfig } from "../types";
 import { changePlaidConnection, fetchPlaidConnections, fetchPlaidCaptures, type PlaidConnectionStatus } from "../worker";
 
-export default function FinancePlaidConnections({ config, onCapture }: {
+export default function FinancePlaidConnections({ config, onViewAccounts }: {
   config: WorkerConfig;
-  onCapture: (capture: FinanceAccountCapture) => void;
+  onViewAccounts: () => void;
 }) {
+  const [requested, setRequested] = useState(false);
   const [status, setStatus] = useState<PlaidConnectionStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -14,21 +15,29 @@ export default function FinancePlaidConnections({ config, onCapture }: {
   const generation = useRef(0);
 
   useEffect(() => {
+    if (!requested) return;
+    setStatus(null);
+    setBusy(false);
+    setMessage("");
     const request = ++generation.current;
     void fetchPlaidConnections(config).then(value => {
-      if (generation.current === request) setStatus(value);
+      if (generation.current === request) {
+        setStatus(value);
+        if (!value) setMessage("Plaid is unavailable on this FamilyHub worker.");
+      }
     }, () => {
       if (generation.current === request) setMessage("Could not check Plaid connections.");
     });
     return () => { generation.current++; };
-  }, [config.Endpoint, config.ApiKey]);
+  }, [config.Endpoint, config.ApiKey, requested]);
 
-  async function showCapture(id: string | null | undefined, request: number) {
+  async function showCapture(id: string | null | undefined, request: number, openAccounts = false) {
     const capture = id ? (await fetchPlaidCaptures(config)).find(version => version.id === id) : undefined;
     if (generation.current !== request) return;
     if (!capture) throw new Error("The saved Plaid version could not be read back.");
-    onCapture(capture);
+
     setMessage(`${capture.snapshot.accounts.length} account(s) available in the verified Plaid version.`);
+    if (openAccounts) onViewAccounts();
   }
 
   async function run(action: "start" | "check" | "import", id?: string) {
@@ -60,10 +69,10 @@ export default function FinancePlaidConnections({ config, onCapture }: {
     }
   }
 
-  if (!status) return message ? <p role="status">{message}</p> : null;
-  return <details className="accounts-legacy-disclosure" open={status.pending ? true : undefined}>
+  return <details className="accounts-legacy-disclosure" onToggle={event => { if (event.currentTarget.open) setRequested(true); }}>
     <summary className="accounts-history-link">Bank connections with Plaid</summary>
-    <div className="accounts-filter-content" aria-busy={busy}>
+    {requested && !status && <p role="status">{message || "Checking Plaid."}</p>}
+    {status && <div className="accounts-filter-content" aria-busy={busy}>
       {!status.configured && <p>Set up Plaid Production on your FamilyHub PC to connect a bank.</p>}
       {status.configured && status.pending && <>
         {status.pending.url && <a className="button" href={status.pending.url} target="_blank" rel="noopener noreferrer">Continue to Plaid</a>}
@@ -84,12 +93,12 @@ export default function FinancePlaidConnections({ config, onCapture }: {
         </button>
         {connection.lastCaptureId && <button type="button" className="button secondary" disabled={busy} onClick={() => {
           const request = generation.current;
-          void showCapture(connection.lastCaptureId, request).catch(() => {
+          void showCapture(connection.lastCaptureId, request, true).catch(() => {
             if (generation.current === request) setMessage("Saved Plaid version unavailable.");
           });
         }}>View imported accounts</button>}
       </div>)}
       {(busy || message) && <p role="status">{busy ? "Checking Plaid…" : message}</p>}
-    </div>
+    </div>}
   </details>;
 }

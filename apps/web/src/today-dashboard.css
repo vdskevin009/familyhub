@@ -143,6 +143,33 @@
 
 .today-dashboard .today-refresh-result:empty { margin: 0; }
 
+/* A status label must not move the first cards when it changes on narrow phones. */
+@media (max-width: 359px) {
+  .proactive-shell .today-dashboard .today-intro {
+    display: grid;
+    grid-template-columns: minmax(0, .87fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 7px;
+  }
+  .proactive-shell .today-dashboard .today-source-status {
+    min-width: 0;
+    max-width: 100%;
+    justify-self: end;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .today-dashboard .today-source-status .source-indicators { display: none; }
+  .today-dashboard .today-source-status > span:not(.source-indicators) {
+    min-width: 0;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+}
+
 /* Keep the next action and the four dated bars together on a portrait phone. */
 @media (min-width: 360px) and (max-width: 599px) {
   .proactive-shell .today-dashboard .today-intro .page-heading { padding-inline-end: 0; }
@@ -151,7 +178,6 @@
     grid-template-columns: minmax(0, .85fr) minmax(0, 1fr);
     align-items: center;
     gap: 7px;
-    padding-inline-end: 51px;
   }
   .proactive-shell .today-dashboard .today-source-status {
     justify-self: end;

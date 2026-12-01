@@ -1,4 +1,5 @@
 import { setAppearance, useAppearance } from "../theme";
+import FinancePlaidConnections from "./FinancePlaidConnections";
 import { PageHeader } from "../ui/primitives";
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -15,7 +16,7 @@ import { runResearchWatch, syncResearchWatch, testWorker } from "../worker";
 import { isNgrokFreeEndpoint } from "../worker-transport";
 import { exportContractDocuments, restoreContractDocuments, type DocumentBackup } from "../contract-documents";
 
-type Props = { hub: HubState; installAvailable?: boolean; installed?: boolean; onInstall?: () => void };
+type Props = { hub: HubState; installAvailable?: boolean; installed?: boolean; onInstall?: () => void; onViewAccounts: () => void };
 
 type Backup = {
   schemaVersion: 2;
@@ -30,7 +31,7 @@ type Backup = {
   savingsDocuments?: DocumentBackup[];
 };
 
-export default function MoreView({ hub, installAvailable = false, installed = false, onInstall }: Props) {
+export default function MoreView({ hub, installAvailable = false, installed = false, onInstall, onViewAccounts }: Props) {
   const appearance = useAppearance();
   const [endpoint, setEndpoint] = useState(hub.worker.Endpoint);
   const [apiKey, setApiKey] = useState(hub.worker.ApiKey);
@@ -228,6 +229,7 @@ export default function MoreView({ hub, installAvailable = false, installed = fa
           </select>
         </label>
       </section>
+      {hub.worker.Endpoint && hub.worker.ApiKey && <section className="surface" aria-label="Bank connection settings"><FinancePlaidConnections config={hub.worker} onViewAccounts={onViewAccounts} /></section>}
       <section className="surface pwa-install-surface" aria-label="Install FamilyHub">
         <div>
           <span className="eyebrow">Phone app</span>

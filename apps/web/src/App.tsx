@@ -234,7 +234,6 @@ export default function App() {
       <div className="rail-footnote">Your private data<br />on your paired PC</div>
     </aside>
     <div className="app-stage">
-      <div className="shell-tools"><button type="button" className="icon-button" title="Notifications" aria-label="Open notifications" onClick={() => navigate("notifications")}><Bell size={19} aria-hidden="true" /></button></div>
       <main className="app-main" id="main-content" tabIndex={-1} ref={mainRef}>
         <WeeklyMotionContext.Provider value={weeklyMotion}>
         <SectionBoundary key={view} label={pageName} onHome={() => navigate("today")}>
@@ -254,7 +253,7 @@ export default function App() {
         {view === "other" && <section className="view-stack more-hub"><PageHeader title="More" subtitle="All your tools in one place">{!installed && installPrompt && <button type="button" className="button secondary" onClick={() => void installApp()}><Download size={15} aria-hidden="true" />Install</button>}</PageHeader><div className="other-grid">{otherViews.map(item => { const Icon = item.icon; return <button type="button" key={item.id} className="other-link" onClick={() => navigate(item.id)}><span className="other-icon"><Icon size={22} aria-hidden="true" /></span><span><strong>{item.label}</strong><small>{item.description}</small></span><ChevronRight size={18} aria-hidden="true" /></button>; })}</div></section>}
         {view === "plan" && <PlanView hub={state} />}
         {view === "money" && <MoneyView hub={state} />}
-        {view === "more" && <MoreView hub={state} installAvailable={Boolean(installPrompt)} installed={installed} onInstall={() => void installApp()} />}
+        {view === "more" && <MoreView hub={state} installAvailable={Boolean(installPrompt)} installed={installed} onInstall={() => void installApp()} onViewAccounts={() => { const target = new URL(location.href); target.search = "?view=finances&tab=investments"; target.hash = ""; openTarget(target.href); }} />}
         </Suspense>
         </SectionBoundary>
         </WeeklyMotionContext.Provider>

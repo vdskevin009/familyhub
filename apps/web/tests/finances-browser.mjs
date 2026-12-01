@@ -1,4 +1,4 @@
-import { openFinanceRegister, openFinanceSection, openFinanceFilters, selectFinanceFilter, fillFinanceFilter } from "./finance-filter-helpers.mjs";
+import { openFinanceRegister, openFinanceFilters, selectFinanceFilter, fillFinanceFilter } from "./finance-filter-helpers.mjs";
 /** Synthetic built-PWA acceptance. No private worker or financial provider is contacted. */
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
@@ -203,12 +203,9 @@ try {
         await selectFinanceFilter(page, "View", "year");
         assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Groceries.*109\.99/s);
         assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Restaurants and delivery/);
-        await openFinanceSection(page, "Monthly trends");
-        assert.equal(await page.locator(".finance-journey-disclosure").filter({ has: page.getByRole("heading", { name: "Monthly trends", exact: true }) }).locator(".finance-bars li").count(), 12);
-        await openFinanceSection(page, "Monthly trends");
-        assert.match(await page.locator(".finance-expense-charts").innerText(), /Partial period/);
-        await page.locator(".finance-journey-disclosure").filter({ has: page.getByRole("heading", { name: "Monthly trends", exact: true }) }).getByRole("button", { name: /2026-04/ }).click();
-        assert.equal(await page.getByLabel("Month", { exact: true }).inputValue(), "4");
+        assert.equal(await page.locator(".finance-journey-disclosure > summary").filter({hasText:"Monthly trends"}).count(),0);
+        await selectFinanceFilter(page, "View", "month");
+        await selectFinanceFilter(page, "Month", "4");
         assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Groceries.*100\.00/s);
         await selectFinanceFilter(page, "View", "custom");
         await fillFinanceFilter(page, "From", "2026-04-01");
@@ -225,18 +222,13 @@ try {
             await page.locator(".finance-totals").first().innerText(),
             /2,852/,
         );
-        await openFinanceSection(page, "Recurring services and charges");
-        assert.match(
-            await page
-                .getByRole("button", { name: /SPOTIFY SYNTHETIC.*Possible increase/ })
-                .innerText(),
-            /2026-08-10.*2026-09-10/s,
-        );
+        assert.equal(await page.getByText("Recurring services and charges",{exact:true}).count(),0);
         await selectFinanceFilter(page, "Currency", "USD");
         assert.match(
             await page.locator(".finance-totals").first().innerText(),
             /25\.00/,
         );
+        await openFinanceRegister(page);
         assert.equal(
             await page
                 .locator(".finance-register button")
@@ -303,11 +295,7 @@ try {
         await selectFinanceFilter(page, "View", "custom");
         await fillFinanceFilter(page, "From", "2026-03-15");
         await fillFinanceFilter(page, "To", "2026-09-30");
-        await openFinanceSection(page, "Monthly trends");
-        assert.match(
-            await page.locator(".finance-expense-charts").innerText(),
-            /Partial period/,
-        );
+        assert.equal(await page.getByText("Monthly trends",{exact:true}).count(),0);
         await fillFinanceFilter(page, "From", "2026-04-01");
         // The chart and category details inherit the register's search/review filters.
         await openFinanceRegister(page);
@@ -317,7 +305,7 @@ try {
         await page.getByRole("button", { name: "Back to spending", exact: true }).click();
         // Finish and verify the return-focus frame before starting another keyboard action.
         // Otherwise it can steal foodBar.focus(), so Enter reopens Operations instead of the category.
-        await page.waitForFunction(() => document.activeElement?.id === "finance-open-operations");
+        await page.waitForFunction(() => document.activeElement?.id === "finance-scope-toggle");
         const categoryBars = page.locator(".finance-expense-charts > section").first();
         assert.equal(await categoryBars.getByRole("button", { name: /^Groceries/ }).count(),0);
         await openFinanceRegister(page);
@@ -335,7 +323,7 @@ try {
             throw error;
         });
         await page.getByRole("button", { name: "Back to spending", exact: true }).click();
-        await page.waitForFunction(() => document.activeElement?.id === "finance-open-operations");
+        await page.waitForFunction(() => document.activeElement?.id === "finance-scope-toggle");
         const foodBar = categoryBars.locator('[data-finance-bar="groceries"]');
         await foodBar.waitFor({state:'attached'}).catch(async error=>{console.error('Synthetic category scope',await page.locator('.finance-view').innerText());await page.screenshot({path:join(screenshots,'failure-'+width+'.png'),fullPage:true});throw error;});
         if (!await foodBar.isVisible()) await categoryBars.locator('.finance-more-categories > summary').click();
@@ -389,8 +377,11 @@ try {
         await foodSheet.getByRole("button", { name: "Close category", exact: true }).click();
         await page.waitForFunction(() => document.activeElement?.textContent?.startsWith("Groceries"));
         assert.equal(await page.locator(".finance-more-categories").getAttribute("open"), "", "Category moved into the remainder is reopened for focus return");
+        await openFinanceRegister(page);
         assert.equal(await page.getByLabel("Search", { exact: true }).inputValue(), "");
         assert.equal(await page.locator(".finance-check input").isChecked(), false);
+        await page.getByRole("button",{name:"Back to spending",exact:true}).click();
+        await page.waitForFunction(() => document.activeElement?.id === "finance-scope-toggle");
         assert.equal(await page.getByLabel("From", { exact: true }).inputValue(), "2026-04-01");
         assert.equal(await page.getByLabel("To", { exact: true }).inputValue(), "2026-09-30");
         assert.match(await categoryBars.innerText(), /Travel.*124\.50/s);
@@ -432,42 +423,15 @@ try {
             await sheet.getByRole("button", { name: "Save decision", exact: true }).click();
             await sheet.waitFor({ state: "hidden" });
         }
-        await openFinanceSection(page, "Categorized savings and investments");
-        const flows = page.getByRole("region", { name: "Categorized savings and investments", exact: true });
-        await openFinanceSection(page, "Categorized savings and investments");
-        assert.match(await flows.locator(".finance-totals").innerText(), /Categorized outflows.*500\.00.*Categorized inflows.*500\.00/s);
-        assert.match(await page.locator(".finance-totals").first().innerText(), /2,852/);
+        await page.getByRole("button",{name:"Back to spending",exact:true}).click();
+        assert.equal(await page.getByText("Categorized savings and investments",{exact:true}).count(),0);
         assert.equal(await page.locator(".finance-tabs button").count(), 4);
-        await selectFinanceFilter(page, "View", "year");
-        await flows.getByText("Monthly activity", { exact: true }).click();
-        assert.equal(await flows.locator(".finance-bars li").count(), 24);
-        await flows.getByRole("button", { name: /2026-06/ }).first().click();
-        assert.equal(await page.getByLabel("Month", { exact: true }).inputValue(), "6");
-        await openFinanceSection(page, "Categorized savings and investments");
-        assert.match(await flows.locator(".finance-totals").innerText(), /500\.00.*500\.00/s);
-        await flows.getByRole("button", { name: "View categorized transactions", exact: true }).click();
-        const categorySheet = page.getByRole("dialog", { name: /Payments · Savings and investments/ });
-        await categorySheet.waitFor();
-        assert.equal(await categorySheet.locator(".finance-register button").count(), 2);
-        assert.match(await categorySheet.innerText(), /Categorized outflows.*500\.00.*Categorized inflows.*500\.00/s);
-        await categorySheet.locator(".finance-register button").first().click();
-        assert.equal(await sheet.getByLabel("Transaction type", { exact: true }).inputValue(), "transfer");
-        await sheet.getByRole("button", { name: "Back to category payments", exact: true }).click();
-        await categorySheet.getByRole("button", { name: "Close category", exact: true }).click();
-        await page.reload();
-        await page.getByRole("heading", { name: "Where is the money going?", exact: true }).waitFor();
-        await selectFinanceFilter(page, "Month", "6");
-        await openFinanceSection(page, "Categorized savings and investments");
-        assert.match(await flows.locator(".finance-totals").innerText(), /500\.00.*500\.00/s);
         const decisions = (await finance.read()).decisions;
         assert.equal(decisions.transfer.category, "savings-investments");
         assert.equal(decisions["saving-in"].category, "savings-investments");
         assert.equal(decisions.groceries.note, "Synthetic reviewed purchase");
         await selectFinanceFilter(page, "View", "year");
-        await flows.getByText("Monthly activity", { exact: true }).click();
-        await openFinanceSection(page, "Spending benchmarks");
-        await page.getByLabel("Reference population").selectOption("bc");
-        assert.match(await page.locator(".finance-view").innerText(), /2023/);
+        assert.equal(await page.getByText("Spending benchmarks",{exact:true}).count(),0);
         const checkExpenseWidth = async () => {
             const layout = await page.evaluate(() => ({
                 overflow: document.documentElement.scrollWidth > innerWidth,
@@ -492,6 +456,8 @@ try {
             .click();
         assert.equal(await page.locator("#investment-detail-title").count(), 0, "Account landing contains no automatic detail");
         await page.screenshot({ path: join(screenshots, "investment-accounts-" + width + ".png"), fullPage: true });
+        const investmentGroup = page.locator('[data-account-group="investment"] .accounts-group-toggle');
+        if(await investmentGroup.count() && await investmentGroup.getAttribute("aria-expanded")==="false") await investmentGroup.click();
         await page.locator('[data-investment-account="rrsp"]').focus();
         await page.keyboard.press("Enter");
         await page.waitForFunction(() => document.activeElement?.id === "investment-detail-title");

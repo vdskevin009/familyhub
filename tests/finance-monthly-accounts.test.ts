@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initialAccountSelection, sourceAccountVersions, selectAccountVersion, summarizeMonthlyAccounts, displayMonthlyCapture, historicalAccountVersions } from "../apps/web/src/finance-monthly-accounts.ts";
+import { accountVersionMonth, comparableMonthlyBalance, initialAccountSelection, sourceAccountVersions, selectAccountVersion, summarizeMonthlyAccounts, displayMonthlyCapture, historicalAccountVersions } from "../apps/web/src/finance-monthly-accounts.ts";
 import { monthlyCapture, monthlyState, monthlyHistory } from "./finance-monthly-accounts-fixture.ts";
 test("latest source version wins over a later legacy batch; captures are never added", () => { const s = monthlyState(), v = sourceAccountVersions(s.captures), r = selectAccountVersion(v, initialAccountSelection); assert.equal(r.month, "2026-11"); assert.equal(r.version?.origin, "source-capture"); assert.equal(summarizeMonthlyAccounts(r.version!, "", "CAD").netCents, 4875000); });
 test("month and explicit date choose one autonomous version", () => { const v = sourceAccountVersions(monthlyState().captures); const old = selectAccountVersion(v, { ...initialAccountSelection, month: "2026-10" }); assert.equal(summarizeMonthlyAccounts(old.version!, "", "CAD").netCents, 4855000); const legacy = v.find(v => v.origin === "legacy-inventory")!; assert.equal(selectAccountVersion(v, { ...initialAccountSelection, month: "2026-11", versionId: legacy.id }).version?.id, legacy.id); assert.equal(summarizeMonthlyAccounts(legacy, "", "CAD").netCents, null); });
@@ -17,3 +17,27 @@ test("projections do not mutate captures or map identities by duplicate names", 
 test('immutable historical values retain signs and source date, without source identity mapping',()=>{const h=monthlyHistory(),v=historicalAccountVersions(h.versions)[0];assert.equal(v.date,'2026-10-09');assert.equal(v.dateKind,'source');assert.equal(v.snapshot,undefined);assert.equal(summarizeMonthlyAccounts(v,'','CAD').netCents,4855000);assert.equal(v.rows.find(r=>r.kind==='credit')?.netCents,-125000);});
 
 test('complete historical scope wins over partial hashes while latest source remains authoritative',()=>{const full=historicalAccountVersions(monthlyHistory().versions)[0],partial={...full,id:'z',coverage:'partial' as const,rows:full.rows.slice(0,2)};assert.equal(selectAccountVersion([partial,full],initialAccountSelection).version?.id,full.id);const source=sourceAccountVersions([monthlyCapture()])[0];source.coverage='partial';assert.equal(selectAccountVersion([full,source],initialAccountSelection).version?.id,source.id);});
+
+
+test("only adjacent complete Plaid snapshots with the same identities, scope and currency can show a balance change", () => {
+  const [prior,current] = monthlyState().captures;
+  prior.snapshot.source="plaid"; current.snapshot.source="plaid";
+  const project = () => sourceAccountVersions([prior,current]);
+  let [a,b] = project();
+  assert.equal(comparableMonthlyBalance(b,a,initialAccountSelection), 20000);
+  assert.equal(comparableMonthlyBalance(b,a,{...initialAccountSelection,accountId:b.rows[0].id}), null);
+  assert.equal(comparableMonthlyBalance(b,undefined,initialAccountSelection), null);
+  assert.equal(comparableMonthlyBalance(b,{...a,superseded:true},initialAccountSelection), null);
+  assert.equal(comparableMonthlyBalance(b,{...a,coverage:"partial"},initialAccountSelection), null);
+  assert.equal(comparableMonthlyBalance(b,historicalAccountVersions(monthlyHistory().versions)[0],initialAccountSelection), null);
+  prior.snapshot.accounts[0].netBalance=null;
+  [a,b] = project();
+  assert.equal(comparableMonthlyBalance(b,a,initialAccountSelection), null);
+});
+test("Plaid receipt month follows the device calendar without changing named archive dates",()=>{
+  const r=monthlyCapture(); r.snapshot.source="plaid"; r.snapshot.collectedAt="2026-11-01T00:15:00.000Z";
+  const local=new Date(r.snapshot.collectedAt), expected=local.getFullYear()+"-"+String(local.getMonth()+1).padStart(2,"0");
+  const [version]=sourceAccountVersions([r]);
+  assert.equal(accountVersionMonth(version),expected);
+  assert.equal(selectAccountVersion([version],initialAccountSelection).month,expected);
+});

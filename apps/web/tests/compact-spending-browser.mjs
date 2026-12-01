@@ -75,15 +75,17 @@ try {
         };
         await page.goto(base + "?view=finances&tab=expenses");
         await page.getByRole("heading", { name: "Where is the money going?", exact: true }).waitFor();
-        const noBellOverlap = async () => assert(await page.locator(".shell-tools button").evaluate(el => {
-            const a = el.getBoundingClientRect(), action = document.querySelector(".page-heading-actions button")?.getBoundingClientRect();
-            return !action || a.right <= action.left || a.left >= action.right || a.bottom <= action.top || a.top >= action.bottom;
-        }), "Compact bell does not cover a header action");
-        await noBellOverlap();
+        assert.equal(await page.locator(".shell-tools button").count(),0,"No global header bell occupies the content header");
         assert.equal(await page.getByLabel("View", { exact: true }).inputValue(), "month");
         const tabs = await page.locator(".finance-tabs button").evaluateAll(els => els.map(el => el.getBoundingClientRect().top));
         assert(tabs.every(top => Math.abs(top - tabs[0]) < 2), "Tabs remain on one line");
         assert.equal(await page.locator(".bottom-nav button").count(), 5);
+        assert.deepEqual(await page.locator(".finance-spending-period").getByRole("button").allTextContents(), ["Monthly","Weekly"]);
+        const periodTabs = await page.locator(".finance-spending-period").evaluate(el=>{
+            const row=el.getBoundingClientRect(), parent=el.parentElement.getBoundingClientRect(), tabs=[...el.querySelectorAll("button")].map(button=>button.getBoundingClientRect().width);
+            return {left:Math.abs(row.left-parent.left),right:Math.abs(row.right-parent.right),equal:Math.abs(tabs[0]-tabs[1])<1};
+        }); assert(periodTabs.equal && periodTabs.left<2 && periodTabs.right<2);
+        assert.equal(await page.getByRole("button",{name:"View transactions",exact:true}).count(),0);
         const categories = page.locator(".finance-expense-charts > section").first();
         assert.equal(await categories.locator(".finance-bars li:visible").count(), 5, "Overview retains five leading categories");
         const more = categories.locator(".finance-more-categories > summary");
@@ -107,7 +109,7 @@ try {
             await page.keyboard.press("Escape"); await page.waitForFunction(() => document.activeElement?.textContent?.startsWith("Filters"));
         }
         await click(filters); await filterDialog.getByLabel("View", { exact: true }).selectOption("year"); await filterDialog.getByRole("button", { name: "View results" }).click();
-        assert.match(await page.locator(".finance-scope").innerText(), /2026/);
+        assert.match(await page.locator('.finance-scope [aria-current="date"]').getAttribute('aria-label'), /2026/);
         await click(filters); await filterDialog.getByLabel("View", { exact: true }).selectOption("month"); await filterDialog.getByLabel("Month", { exact: true }).selectOption("9"); await filterDialog.getByRole("button", { name: "View results" }).click();
         assert.equal(await page.locator(".finance-totals").first().innerText(), total);
         const info = page.getByRole("button", { name: "Information: How spending is calculated", exact: true });
@@ -115,12 +117,12 @@ try {
         assert.match(await infoDialog.innerText(), /Principal and interest/); await page.keyboard.press("Escape"); assert(await info.evaluate(el => el === document.activeElement));
         await page.screenshot({ path: join(output, `finances-${width}.png`) });
         const operations = page.locator('.finance-operations-panel');
-        await operations.locator(':scope > summary').focus();
+        await click(filters); const registerAction=filterDialog.getByRole('button',{name:'Transaction register'}); await registerAction.focus();
         await page.keyboard.press('Enter');
         await page.waitForFunction(() => document.activeElement?.id === 'finance-operations-title');
         await page.getByRole('button', { name: 'Back to spending', exact: true }).click();
         for (let repeat = 0; repeat < 3; repeat++) {
-            await page.getByRole('button', { name: 'View transactions', exact: true }).click();
+            await click(filters); await filterDialog.getByRole('button',{name:'Transaction register'}).click();
             await page.getByRole('heading', { name: 'Transactions', exact: true }).waitFor();
             assert.equal(await categories.isVisible(), false, 'Operation screen isolates the list');
             await overflow(operations);
@@ -128,10 +130,10 @@ try {
             await operations.getByLabel('Sort transactions').selectOption('amount');
             await operations.getByLabel('Sort transactions').selectOption('date');
             await page.getByRole('button', { name: 'Back to spending', exact: true }).click();
-            await page.waitForFunction(() => document.activeElement?.id === 'finance-open-operations');
+            await page.waitForFunction(() => document.activeElement?.id === 'finance-scope-toggle');
             assert.equal(await categories.isVisible(), true);
         }
-        await page.getByRole('button', { name: 'View transactions', exact: true }).click();
+        await click(filters); await filterDialog.getByRole('button',{name:'Transaction register'}).click();
         assert.equal(await operations.getByLabel('Search', { exact: true }).inputValue(), 'SYNTHETIC', 'Back retains list filters');
         await page.screenshot({ path: join(output, `operations-${width}.png`) });
         await page.getByRole('button', { name: 'Back to spending', exact: true }).click();
@@ -142,7 +144,7 @@ try {
 
         await page.goto(base + "?view=savings");
         await page.getByRole("button", { name: /Open contract: Synthetic internet package/ }).waitFor();
-        await noBellOverlap();
+        assert.equal(await page.locator(".shell-tools button").count(),0);
         await page.getByRole("button",{name:"Previous month",exact:true}).click();
         const disclosure = page.locator(".saved-comparisons > summary"), paid = page.getByRole("region", { name: "Payments during the period, tax included" });
         await page.waitForFunction(() => document.querySelector(".saved-comparisons .count-badge")?.textContent === "3");
@@ -212,7 +214,7 @@ try {
         await page.screenshot({ path: join(output, `services-${width}.png`), fullPage: true });
         await page.getByRole("button", { name: "Projects", exact: true }).filter({ visible: true }).click(); await page.locator(".project-tiles").getByRole("button", { name: "Groceries", exact: true }).click(); await page.getByRole("heading", { name: "Groceries", exact: true }).waitFor(); assert.match(page.url(), /view=groceries/);
         await page.getByRole("button", { name: "More", exact: true }).filter({ visible: true }).click(); assert.equal(await page.locator(".other-link strong").filter({ hasText: /^Groceries$/ }).count(), 0);
-        const bell = page.getByRole("button", { name: "Open notifications", exact: true }); assert.equal((await bell.innerText()).trim(), ""); await click(bell); assert.match(page.url(), /view=notifications/);
+        assert.equal(await page.getByRole("button", { name: "Open notifications", exact: true }).count(), 0); await click(page.getByRole("button", { name: /^Notifications\b/ })); assert.match(page.url(), /view=notifications/);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
         assert.deepEqual(writes, []); assert.equal(JSON.stringify(await library.read()), before); assert.deepEqual(errors, []);
         await context.close(); console.log(`PASS compact controls, comparison evidence/focus/touch and direct navigation at ${width}px`);
