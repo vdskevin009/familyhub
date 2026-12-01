@@ -122,7 +122,6 @@ try {
     assert.equal(await nav.locator('button[aria-current="page"]' ).getAttribute("aria-label") ?? await nav.locator('button[aria-current="page"]' ).innerText(), "Today");
     assert.equal(await page.locator(activeCards).count(), 3);
     assert.equal(await page.getByText("LOCAL_ONLY_STALE_CARD", { exact: false }).count(), 0);
-    assert.equal(await page.locator(".benefit-tile").count(), 3);
     assert.equal(await page.locator(".source-indicators .source-dot.ready").count(), 7, "Source bars show availability only, beside the explicit source label");
     const leadingAction = page.locator(activeCards).first();
     const summaryOrder = await page.evaluate(() => ({
@@ -142,6 +141,7 @@ try {
     assert.deepEqual(controls.filter(control => control.width < 47.9 || control.height < 47.9), [], "Today controls have 48px touch areas");
 
     await page.locator(".today-source-status").click();
+    assert.equal(await page.getByRole("dialog", {name:"Source status"}).locator(".benefit-tile").count(), 3);
     await page.locator(".benefit-tile").nth(1).getByText("No estimate", { exact: true }).waitFor();
     await page.locator(".benefit-tile").nth(2).getByText("Not measured", { exact: true }).click();
     const amounts = page.getByRole("dialog", { name: "Understanding the amounts", exact: true }); await amounts.waitFor();

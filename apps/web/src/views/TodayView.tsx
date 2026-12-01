@@ -135,9 +135,9 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
   function opportunityCard(item: Opportunity, rank?: number) {
     const Icon = domainIcons[item.domain];
     const isManaged = Boolean(item.decision && item.decision !== "seen");
-    if (item.domain === "groceries" && !isManaged) return <article key={item.id} data-domain={item.domain} className="opportunity-card today-review-compact">
+    if ((item.domain === "groceries" || item.title === "Review spending") && !isManaged) return <article key={item.id} data-domain={item.domain} className="opportunity-card today-review-compact">
       <a className="today-review-link" href={opportunityHref(item.target)} onClick={event => followLink(event, item)}>
-        <span className="opportunity-icon"><Icon size={20} aria-hidden="true" /></span><span><small>Groceries</small><strong>{item.title}</strong></span><span className="today-review-value">{benefitLabel(item)}</span>
+        <span className="opportunity-icon"><Icon size={20} aria-hidden="true" /></span><span><small>{domainLabels[item.domain]}</small><strong>{item.title}</strong></span><span className="today-review-value">{item.benefit.amount === null ? <ChevronRight size={17} aria-hidden="true" /> : benefitLabel(item)}</span>
       </a><button type="button" className="opportunity-details icon-button" onClick={() => { setNotice(""); setSelectedId(item.id); }} aria-label={`Sources and options: ${item.title}`} aria-haspopup="dialog"><Info size={18} aria-hidden="true" /></button>
     </article>;
     return <article className={`opportunity-card${rank === 0 ? " opportunity-first" : ""}${isManaged ? " opportunity-managed" : ""}`} data-domain={item.domain} key={item.id}>
