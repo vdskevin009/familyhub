@@ -91,13 +91,20 @@ try {
     assert.equal(await page.locator("html").getAttribute("lang"), "en-CA");
     assert.equal(await page.locator("html").getAttribute("data-theme"), scheme, "Unconfigured theme follows System");
     await page.getByRole("button", { name: /1 partial source/ }).waitFor();
-    await page.getByText("Partial coverage", { exact: true }).waitFor();
     const prioritize = await page.evaluate(() => ({
       button: document.querySelector(".opportunity-first a").getBoundingClientRect().bottom,
-      summary: document.querySelector(".today-benefits").getBoundingClientRect().top,
+      summary: document.querySelector(".today-benefits")?.getBoundingClientRect().top ?? null,
       nav: document.querySelector(".bottom-nav").getBoundingClientRect().top,
     }));
-    assert.ok(prioritize.button < prioritize.summary, "An actionable item still precedes totals");
+    if (baseline) {
+      await page.getByText("Partial coverage", { exact: true }).waitFor();
+      assert.ok(prioritize.button < prioritize.summary, "An actionable item still precedes totals");
+    } else {
+      assert.equal(prioritize.summary, null, "Secondary totals do not compete with the lead action");
+      await page.getByRole("button", { name: /1 partial source/ }).click();
+      await page.getByRole("dialog", { name: "Source status" }).getByText("Partial coverage", { exact: true }).waitFor();
+      await page.keyboard.press("Escape");
+    }
     if (width < 760) assert.ok(prioritize.button <= prioritize.nav, "The lead action is above the mobile nav");
     assert.equal(await nav.locator('[aria-current="page"]').count(), 1);
     const contrast = await primary.evaluate(el => {
