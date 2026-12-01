@@ -228,7 +228,9 @@ try {
       assert.deepEqual(resolved[0].context, renewalContext);
       await page.reload(); await waitReady(page);
       assert.equal(await page.locator(activeActionRegions).locator("a").evaluateAll((elements, href) => elements.filter(element => element.getAttribute("href") === href).length, targetHref), 0, "Treated renewal stays managed after reload");
+      await page.locator(".today-source-status").click();
       await page.locator(".benefit-tile").nth(2).getByText("Not measured", { exact: true }).waitFor();
+      await page.keyboard.press("Escape");
       await page.getByRole("button", { name: /^Managed items/ }).click();
       await page.locator(".opportunity-managed").getByRole("button", { name: /^Sources and options/ }).click();
       await page.locator("dialog[open]").getByRole("button", { name: "Restore to my actions", exact: true }).click();
