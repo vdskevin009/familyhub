@@ -177,7 +177,7 @@
 
 
 .trend-scrub-plot { touch-action:pan-y pinch-zoom; cursor:ew-resize; }
-.trend-scrub-readout { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:24px; margin:0; color:var(--text); font-variant-numeric:tabular-nums; }
+.trend-scrub-readout { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:24px; margin:0; color:var(--ink); font-variant-numeric:tabular-nums; }
 .trend-day-picker { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; color:var(--muted); font-size:.8rem; }
 .trend-day-picker input { flex:1; min-width:0; max-width:220px; accent-color:var(--accent); }
 .trend-headline h2 { margin:0; font-size:.92rem; font-weight:650; color:var(--muted); }

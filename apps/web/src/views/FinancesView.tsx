@@ -673,7 +673,7 @@ export default function FinancesView({
                     )}
                     {tab === "trends" && trend ? <FinanceTrends state={state} trend={trend} account={account} currency={currency} onCategory={openCategory} unresolvedCount={filterFinanceRegister(unified,{from:trend.from,to:trend.to,currency,accountId:account}).unresolved.length} /> : tab === "expenses" ? (
                         <>
-                            {!operationsOpen && <div className="finance-chart-grid finance-expense-charts">
+                            <div className="finance-chart-grid finance-expense-charts">
                                 <section className="surface view-stack">
                                     <div className="finance-totals compact-finance-totals finance-category-total"><div>
                                         <AnimatedSpendingAmount cents={summary.included.length ? summary.totalCents : null} currency={currency} revision={to}/><InfoPopover title="How spending is calculated">
@@ -698,7 +698,7 @@ export default function FinancesView({
                                         </p>
                                     )}
                                 </section>
-                            </div>}
+                            </div>
                             {operationsOpen && <div className="finance-operations-panel">                            <section className="surface view-stack">
                                 <button className="button secondary finance-operations-back" onClick={closeOperations}>Back to spending</button><h2 id="finance-operations-title" tabIndex={-1}>Transactions</h2><label>Sort transactions<select value={operationSort} onChange={event => setOperationSort(event.target.value as "date" | "amount")}><option value="date">Date, newest first</option><option value="amount">Amount, highest first</option></select></label>
                                 {undoOptions.length > 0 && <details className="finance-edit-history">

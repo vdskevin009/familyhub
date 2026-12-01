@@ -81,7 +81,7 @@ export function DailyCurve({ trend, currency, month }: { trend: Pick<SpendingTre
                 </svg>
             </div>
             <div className="trend-x-labels"><span>Jour 1</span><span>Jour {Math.ceil(trend.daily.length / 2)}</span><span>Jour {trend.daily.length}</span></div>
-            <figcaption className="trend-legend"><span className="trend-key actual">Observed</span><span className="trend-key typical">Baseline {trend.baselineReady ? "available" : "unavailable"}</span></figcaption>
+            <figcaption className="trend-legend"><span className="trend-key actual">Observed cumulative spending</span><span className="trend-key typical">Baseline {trend.baselineReady ? "available" : "unavailable"}</span></figcaption>
         </figure>
         <details><summary>Daily values</summary><table className="trend-table"><caption>Cumulative spending, net of refunds</caption><thead><tr><th>Day</th><th>Observed</th><th>Baseline</th></tr></thead><tbody>{trend.daily.map(d => <tr key={d.day}><th>{d.day}</th><td>{d.actualCents === null && d.day > trend.elapsedDays ? "Month ended" : money(d.actualCents, currency)}</td><td>{money(d.baselineCents, currency)}</td></tr>)}</tbody></table></details>
     </>;

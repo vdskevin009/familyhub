@@ -144,7 +144,7 @@ try {
 
         await page.goto(base + "?view=savings");
         await page.getByRole("button", { name: /Open contract: Synthetic internet package/ }).waitFor();
-        await noBellOverlap();
+        assert.equal(await page.locator(".shell-tools button").count(),0);
         await page.getByRole("button",{name:"Previous month",exact:true}).click();
         const disclosure = page.locator(".saved-comparisons > summary"), paid = page.getByRole("region", { name: "Payments during the period, tax included" });
         await page.waitForFunction(() => document.querySelector(".saved-comparisons .count-badge")?.textContent === "3");

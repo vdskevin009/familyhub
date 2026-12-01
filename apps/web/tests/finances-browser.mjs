@@ -228,6 +228,7 @@ try {
             await page.locator(".finance-totals").first().innerText(),
             /25\.00/,
         );
+        await openFinanceRegister(page);
         assert.equal(
             await page
                 .locator(".finance-register button")
@@ -376,8 +377,11 @@ try {
         await foodSheet.getByRole("button", { name: "Close category", exact: true }).click();
         await page.waitForFunction(() => document.activeElement?.textContent?.startsWith("Groceries"));
         assert.equal(await page.locator(".finance-more-categories").getAttribute("open"), "", "Category moved into the remainder is reopened for focus return");
+        await openFinanceRegister(page);
         assert.equal(await page.getByLabel("Search", { exact: true }).inputValue(), "");
         assert.equal(await page.locator(".finance-check input").isChecked(), false);
+        await page.getByRole("button",{name:"Back to spending",exact:true}).click();
+        await page.waitForFunction(() => document.activeElement?.id === "finance-scope-toggle");
         assert.equal(await page.getByLabel("From", { exact: true }).inputValue(), "2026-04-01");
         assert.equal(await page.getByLabel("To", { exact: true }).inputValue(), "2026-09-30");
         assert.match(await categoryBars.innerText(), /Travel.*124\.50/s);
@@ -419,6 +423,7 @@ try {
             await sheet.getByRole("button", { name: "Save decision", exact: true }).click();
             await sheet.waitFor({ state: "hidden" });
         }
+        await page.getByRole("button",{name:"Back to spending",exact:true}).click();
         assert.equal(await page.getByText("Categorized savings and investments",{exact:true}).count(),0);
         assert.equal(await page.locator(".finance-tabs button").count(), 4);
         const decisions = (await finance.read()).decisions;
