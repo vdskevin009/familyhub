@@ -19,6 +19,7 @@ export function TodayContributionGoals({ snapshot, status, scopeKey, onOpen }: P
     <div className="today-goals-heading">
       <h2 id="today-goals-title">Contribution goals</h2>
     </div>
+    {cold && <span className="sr-only" role="status">Loading contribution goals</span>}
     <div className="today-goals-pair">
       {goalKinds.map(kind => {
         if (cold) return <CardSkeleton key={kind} />;
@@ -47,7 +48,7 @@ function TodayTfsa({snapshot, scopeKey, onOpen, animate}: Pick<Props, "snapshot"
   return <button type="button" data-goal-kind="tfsa" className="goal-summary today-tfsa" aria-label={label} onClick={onOpen}>
     <span className="goal-summary-dial today-tfsa-dial" aria-hidden="true">
       <svg viewBox="0 0 100 100" focusable="false"><circle className="goal-summary-track" cx="50" cy="50" r="44" /></svg>
-      <span>{sent === null ? "—" : transfer?.currency}</span>
+      {sent === null && <span>-</span>}
     </span>
     <strong className="goal-summary-kind">TFSA</strong>
     <span className="goal-summary-figures">{sent === null ? "—" : money.format(shown / 100)}</span>

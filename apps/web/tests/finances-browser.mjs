@@ -650,7 +650,8 @@ try {
             await page
                 .getByRole("button", { name: /Open contract: Synthetic package/ })
                 .waitFor();
-            assert.match(await paid.locator(".recurring-loading").innerText(), /Loading payments/);
+            await paid.getByRole("status", { name: "Loading payments" }).locator(".skeleton-card").waitFor();
+            assert.equal(await paid.locator(".finance-totals").count(), 0);
         } finally {
             releaseFinanceRead();
             financeReadGate = null;

@@ -5,7 +5,7 @@ import { weeklySpending, type SpendingWeek, type WeeklySpendingModel } from "../
 import { useWeeklyMotion, useWeeklyReveal } from "../weekly-motion";
 import { useFinanceDialogHistory } from "../use-finance-dialog-history";
 import { Sheet } from "../ui/primitives";
-import { comparison, dateLabel, displayedCents, money, WeekBars } from "./WeeklySpending";
+import { comparison, dateLabel, displayedCents, money, WeekBars, WeeklyChartSkeleton } from "./WeeklySpending";
 
 function scopeLabel(model: WeeklySpendingModel, week: SpendingWeek) {
   if (week.cents === null) return "No posted spending is established for this scope.";
@@ -71,7 +71,10 @@ export default function WeeklySpending({ state, register, accountId, currency, s
             <li key={row.id}><span>{transactionLabel(row)} · {dateLabel(row.date)}</span><strong>{money(row.outflowCents,currency)}</strong></li>)}</ul></details>}
         </div>}
       </Sheet>
-    </> : <p className="weekly-unavailable weekly-shared-surface" role="status">{loading ? "Loading the saved spending register…" : "Weekly spending is not established. A dated register of posted transactions is needed."}</p>}
+    </> : loading ? <div className="weekly-board weekly-shared-surface" aria-busy="true">
+      <span className="sr-only" role="status">Loading weekly spending</span>
+      <span className="weekly-skeleton-value" aria-hidden="true" /><WeeklyChartSkeleton />
+    </div> : <p className="weekly-unavailable weekly-shared-surface" role="status">Weekly spending is not established. A dated register of posted transactions is needed.</p>}
     {children}
   </section>;
 }

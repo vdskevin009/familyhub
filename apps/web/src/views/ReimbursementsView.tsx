@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, CircleDollarSign, ExternalLink, RefreshCw } from "lucide-react";
 import { dateLabel } from "../domain";
 import { googleBridge } from "../google";
@@ -11,7 +11,6 @@ import type { BlueCrossSyncStatus, BlueCrossSyncResult, DesjardinsSyncStatus, De
 import ReconciliationQueue from "./ReconciliationQueue";
 import { manualMatchExpenseId, manualMatchUnavailableReason } from "../reconciliation-triage";
 import ClaimCard from "./ClaimCard";
-import PrepareClaim from "./PrepareClaim";
 import ClaimDossier from "./ClaimDossier";
 import { FilterButton, FilterChips, Notice, PageHeader, SearchField, Sheet, SkeletonList, useSessionValue, type ActiveFilter } from "../ui/primitives";
 import { applicableInsurerPreview, insurerSyncMessage, insurerCollectionNeedsRefresh, insurerCoverageNotice, insurerCoverageSummary, invoiceCollectionNotice } from "../insurer-sync";
@@ -20,6 +19,8 @@ import { fetchPortalReconnect, reconnectPortal, type PortalReconnect } from "../
 import { requireSaved } from "../ui/mutation-queue";
 import { sumKnownAmounts } from "../ui/known-amount";
 import "../reimbursements-visual.css";
+
+const PrepareClaim = lazy(() => import("./PrepareClaim"));
 
 type Props = { hub: HubState };
 const statusCopy: Record<ReimbursementCaseStatus, string> = {
@@ -66,7 +67,7 @@ export default function ReimbursementsView({ hub }: Props) {
   const [preparingExpense, setPreparingExpense] = useState("");
   const [preparingInsurer, setPreparingInsurer] = useState<"blue-cross" | "desjardins">();
   const [reviewingExpense, setReviewingExpense] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(() => Boolean(hub.worker.Endpoint.trim() && hub.worker.ApiKey.trim()));
   const [error, setError] = useState("");
   const [invoiceNotice, setInvoiceNotice] = useState<string | null>(null);
   const [lastSuccess, setLastSuccess] = useState("");
@@ -114,32 +115,40 @@ export default function ReimbursementsView({ hub }: Props) {
     const connection = currentConnection();
     if (!paired || !connection) return;
     const epoch = ++refreshEpoch.current;
-    if (!quiet) { setBusy(true); setError(""); }
+    const invoiceRequest = fetchInvoices(hub.worker);
+    if (!quiet) {
+      setBusy(true); setError("");
+      const isCurrent = () => epoch === refreshEpoch.current && connection === activeConnection.current;
+      void fetchBlueCrossStatus(hub.worker).then(status => { if (isCurrent()) setBlueCrossStatus(status); }).catch(() => {});
+      void fetchDesjardinsStatus(hub.worker).then(status => { if (isCurrent()) setDesjardinsStatus(status); }).catch(() => {});
+    }
     try {
-      const [snapshot, bc, dj] = await Promise.all([fetchInvoices(hub.worker), fetchBlueCrossStatus(hub.worker).catch(() => null), fetchDesjardinsStatus(hub.worker).catch(() => null)]);
+      const snapshot = await invoiceRequest;
       if (epoch !== refreshEpoch.current || connection !== activeConnection.current) return;
-      setBlueCrossStatus(bc); setDesjardinsStatus(dj);
-      hub.setReimbursements(previous => ({
-        ...previous,
-        SchemaVersion: 2,
-        Items: mergeInvoiceItems(previous.Items, snapshot.items),
-        Reconciliations: mergeReconciliationHistory(previous.Reconciliations ?? [], snapshot.reconciliations, mergeInvoiceItems(previous.Items, snapshot.items)),
-        CleanupSuggestions: snapshot.cleanupSuggestions,
-        ImportantMail: snapshot.importantMail,
-        LearningDecisions: snapshot.learning.decisions,
-        UnmatchedReimbursements: snapshot.unmatchedReimbursements,
-        IgnoredUnmatchedReimbursements: snapshot.ignoredUnmatchedReimbursements,
-        AgentReviews: snapshot.agentReviews ?? [],
-        IgnoredExpenses: snapshot.ignoredExpenses ?? [],
-        InvoiceCoverage: snapshot.coverage
-      }));
+      hub.setReimbursements(previous => {
+        const items = mergeInvoiceItems(previous.Items, snapshot.items);
+        return {
+          ...previous,
+          SchemaVersion: 2,
+          Items: items,
+          Reconciliations: mergeReconciliationHistory(previous.Reconciliations ?? [], snapshot.reconciliations, items),
+          CleanupSuggestions: snapshot.cleanupSuggestions,
+          ImportantMail: snapshot.importantMail,
+          LearningDecisions: snapshot.learning.decisions,
+          UnmatchedReimbursements: snapshot.unmatchedReimbursements,
+          IgnoredUnmatchedReimbursements: snapshot.ignoredUnmatchedReimbursements,
+          AgentReviews: snapshot.agentReviews ?? [],
+          IgnoredExpenses: snapshot.ignoredExpenses ?? [],
+          InvoiceCoverage: snapshot.coverage
+        };
+      });
       setLastSuccess(snapshot.lastSuccess || "");
       setInvoiceNotice(invoiceCollectionNotice(snapshot));
     } catch (err) {
       if (epoch !== refreshEpoch.current || connection !== activeConnection.current) return;
       if (quiet) throw err;
       setError(err instanceof Error ? err.message : "The PC results could not be refreshed.");
-    } finally { if (!quiet && epoch === refreshEpoch.current) setBusy(false); }
+    } finally { if (epoch === refreshEpoch.current && connection === activeConnection.current) setBusy(false); }
   }
 
   const { pending, pendingFor, queue } = useMutations({
@@ -338,8 +347,7 @@ export default function ReimbursementsView({ hub }: Props) {
       .filter((entry): entry is { result: UnmatchedReimbursement; item: ReimbursementItem } => Boolean(entry.item))
       .sort((a, b) => dateValue(b.item.ServiceDate || b.item.StatementDate || b.item.ReceivedAt)
         - dateValue(a.item.ServiceDate || a.item.StatementDate || a.item.ReceivedAt));
-    const warnings = [...new Set(hub.reimbursements.Items.filter(item => item.Status !== 4).map(item => item.ImportWarning).filter(Boolean))];
-    return { cases, unmatched, ignoredUnmatched, warnings };
+    return { cases, unmatched, ignoredUnmatched };
   }, [hub.reimbursements.Items, hub.reimbursements.Reconciliations, hub.reimbursements.IgnoredExpenses, hub.reimbursements.UnmatchedReimbursements, hub.reimbursements.IgnoredUnmatchedReimbursements]);
 
   const reviews = new Map((hub.reimbursements.AgentReviews ?? []).map(review => [review.key, review]));
@@ -482,9 +490,9 @@ export default function ReimbursementsView({ hub }: Props) {
     </details><button type="button" className="text-action" onClick={() => setSourcesOpen(true)} aria-haspopup="dialog">Review Sources</button>
   </section>;
   return <div className={`view-stack reimbursement-app-view${linkedRecord ? " reimbursement-dossier-view" : ""}`}>
-    {preparingExpense && <PrepareClaim key={preparingExpense} expenseId={preparingExpense}
+    {preparingExpense && <Suspense fallback={<SkeletonList label="Loading claim preparation" />}><PrepareClaim key={preparingExpense} expenseId={preparingExpense}
       initialInsurer={preparingInsurer || (preparingNextInsurer === "Desjardins" ? "desjardins" : preparingNextInsurer === "Blue Cross" ? "blue-cross" : undefined)}
-      config={hub.worker} onClose={() => setPreparingExpense("")} />}
+      config={hub.worker} onClose={() => setPreparingExpense("")} /></Suspense>}
     <Sheet open={Boolean(reviewingExpense)} onClose={() => setReviewingExpense("")} title="Reimbursement details" description={reviewingCase ? `${reviewingCase.Member} · ${healthcareTitle(reviewingCase)}` : "Evidence and preparation"}>
       {reviewingExpense && <ClaimDossier key={reviewingExpense + ":" + reviewingCase?.NextInsurer} expenseId={reviewingExpense} initialInsurer={insurerFor(reviewingCase)} config={hub.worker} remaining={reviewingCase?.PotentialRemaining} sourceRevision={dossierRevision(reviewingCase)} preparationAllowed={Boolean(reviewingCase && reimbursementWorkflowStatus(reviewingCase) === "open" && !reviewingCase.InferredFromInsurer)} onPrepare={insurer => beginPreparation(reviewingExpense, insurer)} />}
     </Sheet>
@@ -541,9 +549,6 @@ export default function ReimbursementsView({ hub }: Props) {
     {error && <Notice error onDismiss={() => setError("")}>{error}</Notice>}
     {workerVersion && !manualActionsAvailable && <div className="banner error" role="status"><AlertTriangle size={17} />PC worker {workerVersion} is outdated for manual reimbursement matching. Update/restart the FamilyHub worker to {manualReconciliationWorkerVersion} or later, then refresh this page.</div>}
     {savedMessage && <Notice success onDismiss={() => setSavedMessage("")}>{savedMessage}</Notice>}
-    {!linkedRecord && model.warnings.length > 0 && <details className="source-notices"><summary>Source notes · {model.warnings.length}</summary>
-      {model.warnings.map(warning => <p key={warning}>{warning}</p>)}
-    </details>}
 
     {linkedRecord && <div className="claim-dossier-return"><button type="button" className="text-action" onClick={returnToList}>Back to list</button><small>Filters saved</small></div>}
     {linkedRecord && !busy && !filteredCases.length && !model.unmatched.some(entry => entry.item.Id === linkedRecord) && <Notice>This claim is no longer available or has been matched since the link was created.</Notice>}

@@ -39,10 +39,8 @@ function formatMoney(cents: number, currency: string) {
 function ConfirmedFigures({ plan, sentCents, evaluatedOn, scope, variant, animate }: Pick<Props, "plan" | "evaluatedOn" | "variant" | "animate"> & { scope: object; sentCents: number }) {
   const cents = useAnimatedGoalCents(sentCents, scope, evaluatedOn, animate);
   const percent = cents / plan.goalCents * 100;
-  const identified = plan.sourcePersonalGoal.status === "partial";
   const tone = goalVisualState(plan, evaluatedOn, animate);
-  const formatted = formatContributionPercent(identified && variant === "cockpit" ? Math.floor(percent * 10) / 10 : percent);
-  const label = identified && variant === "cockpit" ? "≥" + formatted : formatted;
+  const label = Math.round(percent) + "%";
   // Exceptionally large percentages need room outside the circle at either density.
   const outside = label.length > (variant === "compact" ? 6 : 8);
   return <>

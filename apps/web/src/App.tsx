@@ -8,6 +8,7 @@ import { primaryDestination } from "./navigation";
 import { useFamilyHubState } from "./state";
 import type { AppView } from "./types";
 import TodayView from "./views/TodayView";
+import { SkeletonList } from "./ui/primitives";
 const InboxView = lazy(() => import("./views/InboxView"));
 const ReimbursementsView = lazy(() => import("./views/ReimbursementsView"));
 const PlanView = lazy(() => import("./views/PlanView"));
@@ -237,7 +238,7 @@ export default function App() {
       <main className="app-main" id="main-content" tabIndex={-1} ref={mainRef}>
         <WeeklyMotionContext.Provider value={weeklyMotion}>
         <SectionBoundary key={view} label={pageName} onHome={() => navigate("today")}>
-        <Suspense fallback={<div role="status" className="notice">Loading section…</div>}>
+        <Suspense fallback={<SkeletonList label="Loading section" />}>
         {view === "today" && <TodayView key={workerContextKey} hub={state} onNavigate={navigate} onOpenTarget={openTarget} commandOpen={commandOpen} onCommandOpenChange={setCommandOpen} />}
         {view === "inbox" && <InboxView hub={state} />}
         {view === "notifications" && <NotificationsView hub={state} onNavigate={navigate} />}

@@ -184,7 +184,7 @@ try {
     let neutralContrast = null;
     if (!baseline) {
       const observed = rrsp.locator("[data-contribution-identified]");
-      await observed.locator(".contribution-ring-number").filter({hasText:/37\.5%/}).waitFor(); assert.equal(await observed.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "≥37.5%");
+      await observed.locator(".contribution-ring-number").filter({hasText:/38%/}).waitFor(); assert.equal(await observed.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "38%");
       assert.equal(await observed.locator(".contribution-ring-centre > :not(.contribution-ring-number)").count(), 0);
       assert.doesNotMatch(await rrsp.innerText(), /Partial transfer history/);
       assert.match(await rrsp.innerText(), /\$1,500\.00/);

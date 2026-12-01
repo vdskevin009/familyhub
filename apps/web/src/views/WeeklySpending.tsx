@@ -50,19 +50,34 @@ export function WeekBars({ model, selected, onSelect, progress = 1 }: { model: W
   </ol>;
 }
 
-export function WeeklySpendingPreview({ state, status, onOpen }: {
-  state: FinanceState | null; status?: string; onOpen?: () => void;
+export function WeeklyChartSkeleton() {
+  return <div className="weekly-bars weekly-bars-skeleton" aria-hidden="true">
+    {[35, 61, 43, 84].map(height => <span className="weekly-bar" key={height}>
+      <i className="weekly-skeleton-label" /><span className="weekly-bar-plot">
+        <i className="weekly-column" style={{ bottom: 0, height: height + "%" }} />
+      </span><i className="weekly-skeleton-label" />
+    </span>)}
+  </div>;
+}
+
+export function WeeklySpendingPreview({ state, status, reloading, onOpen }: {
+  state: FinanceState | null; status?: string; reloading?: boolean; onOpen?: () => void;
 }) {
   const motion = useWeeklyMotion();
   const model = useMemo(() => state ? weeklySpending(state, { sourcesUnavailable: true }) : motion?.seed ?? null, [state, motion]);
   const last = model?.weeks.at(-1);
   const link = useRef<HTMLAnchorElement>(null);
   const hasData = model?.weeks.some(week => week.cents !== null) ?? false;
-  const {progress, pending} = useWeeklyReveal(link, "preview", hasData, status !== "error");
+  const loading = Boolean(reloading || (status === "loading" && !hasData));
+  const {progress, pending} = useWeeklyReveal(link, "preview", hasData && !loading, status !== "error");
   const cents = last?.cents ?? null;
-  const caption = status === "error" && model?.through
-    ? "Last saved register · refresh failed"
-    : model && last ? "Saved register · coverage unverified" : status === "loading" ? "Checking the saved register" : "Spending records unavailable";
+  if (loading) return <section className="weekly-preview weekly-shared-surface" aria-busy="true" aria-label="Weekly spending">
+    <div className="weekly-topline"><h2>Weekly spending</h2><span className="weekly-skeleton-value" aria-hidden="true" /></div>
+    <span className="sr-only" role="status">Loading weekly spending</span>
+    <WeeklyChartSkeleton />
+  </section>;
+  const caption = status === "error" && model?.through ? "Refresh failed. Showing the last available week."
+    : hasData ? "Coverage not verified. Open for details." : "Spending records unavailable.";
   return <a ref={link} href={weeklySpendingHref} className="weekly-preview weekly-shared-surface"
     style={pending ? { "--weekly-opacity": .25 + .75 * progress, "--weekly-drift": `${(1 - progress) * 20}px` } as CSSProperties : undefined}
     aria-label="Explore weekly spending" aria-describedby="today-weekly-description" data-weekly-revealing={pending || undefined}
@@ -76,8 +91,8 @@ export function WeeklySpendingPreview({ state, status, onOpen }: {
       onOpen();
     }}>
     <div className="weekly-topline"><h2>Weekly spending</h2><strong aria-hidden="true">{cents !== null && model ? money(displayedCents(cents, progress), model.currency) : "Not established"}</strong></div>
-    <span className="weekly-visually-hidden" id="today-weekly-description">{last && `Week ending ${dateLabel(last.to, true)}. `}{cents !== null && model ? money(cents, model.currency) : "Not established"}. {caption}.</span>
-    {last && model && <><p aria-hidden="true">Week ending {dateLabel(last.to, true)} · {model.currency}</p><WeekBars model={model} selected={last.to} progress={progress}/></>}
-    <p className="weekly-preview-note" role={status === "error" ? "status" : undefined}>{caption}</p>
+    <span className="weekly-visually-hidden" id="today-weekly-description">{last && `Week ending ${dateLabel(last.to, true)}. `}{cents !== null && model ? money(cents, model.currency) : "Not established"}. {caption}</span>
+    {last && model && <WeekBars model={model} selected={last.to} progress={progress}/>}
+    {(status === "error" || !hasData) && <p className="weekly-preview-note" role="status">{caption}</p>}
   </a>;
 }

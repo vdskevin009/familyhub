@@ -45,7 +45,7 @@ export function useWeeklyReveal(
       if (motion.matches) { finish(); return; }
       const start = performance.now();
       const tick = (now: number) => {
-        const fraction = Math.min(1, Math.max(0, (now - start) / 670));
+        const fraction = Math.min(1, Math.max(0, (now - start) / 930));
         if (fraction === 1) { finish(); return; }
         setProgress(1 - (1 - fraction) ** 3);
         frame = requestAnimationFrame(tick);

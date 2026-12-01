@@ -1,3 +1,4 @@
+import { SkeletonList } from "../ui/primitives";
 import { useEffect, useRef, useState } from "react";
 import { Bell, CalendarClock, CheckCircle2, CircleDollarSign, Clock3, FileSearch, HeartHandshake, Home, Landmark, RefreshCw, Settings2, ShoppingBasket, Tag, TrendingUp } from "lucide-react";
 import type { HubState } from "../state";
@@ -91,7 +92,7 @@ export default function NotificationsView({ hub, onNavigate }: { hub: HubState; 
     </PageHeader>
     {!paired && <Notice>Pair your PC to see private details.<button className="text-action" onClick={() => onNavigate("more")}>Open settings</button></Notice>}
     {error && <Notice error>{error}</Notice>}{message && <Notice>{message}</Notice>}
-    {busy && !state && <p role="status">Loading history from your PC…</p>}
+    {busy && !state && <SkeletonList label="Loading notification history" count={2} />}
     {state && <>
       {!state.projectPricesSupported && <Notice>Update the PC service to see price changes for followed listings.</Notice>}
       {state.deliveryPolicy && <div className="notification-delivery-status"><Bell size={18} aria-hidden="true" /><strong>At most one automatic push notification per day</strong><span>8 a.m. to 9 p.m. · Vancouver</span></div>}

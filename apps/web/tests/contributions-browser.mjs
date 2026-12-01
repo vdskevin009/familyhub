@@ -82,14 +82,14 @@ try {
             const number = Number(ring?.querySelector(".contribution-ring-number")?.textContent.replace(/[^0-9.]/g, ""));
             const arc = ring?.querySelector("[data-ring-fill]");
             if (Number.isFinite(number) && arc) sampled.push({ number, sweep: 100 - parseFloat(getComputedStyle(arc).strokeDashoffset) });
-            if (number === final) return done(sampled);
+            if (number === Math.round(final) && arc && Math.abs(100 - parseFloat(getComputedStyle(arc).strokeDashoffset) - final) < .005) return done(sampled);
             if (performance.now() - start > 3000) return fail(new Error("Goal animation did not finish"));
             requestAnimationFrame(sample);
           }
           sample();
         });
       }, final);
-      assert.ok(frames.every(({ number, sweep }) => Math.abs(number - sweep) < .06), JSON.stringify(frames));
+      assert.ok(frames.every(({ number, sweep }) => Math.abs(number - sweep) <= .51), JSON.stringify(frames));
       const inFlight = frames.filter(({ number }) => number > from && number < final);
       assert.equal(inFlight.length > 0, motion === "no-preference" && from < final);
       return inFlight.length;
@@ -120,7 +120,7 @@ try {
     assert.equal(await neutralRings.count(), 0);
     assert.equal(await identifiedRings.count(), 0);
     assert.equal(await progress.getAttribute("value"), "37.5");
-    assert.equal(await rrsp.locator(".contribution-ring-centre").innerText(), "37.5%");
+    assert.equal(await rrsp.locator(".contribution-ring-centre").innerText(), "38%");
     const order = await rrsp.evaluate(card => card.querySelector(".contribution-ring").getBoundingClientRect().left >= card.querySelector(".contribution-summary").getBoundingClientRect().right);
     assert.ok(order, "Goal amounts sit to the left of the ring");
     assert.equal(await progress.getAttribute("aria-label"), "RRSP: progress toward your personal goal");
@@ -219,7 +219,7 @@ try {
       assert.doesNotMatch(await words(rrsp), /goal reached|goal exceeded|remaining to send/i, state);
       if (subtotalCount) {
         const ring = rrsp.locator("[data-contribution-identified]");
-        await ring.locator(".contribution-ring-number").filter({hasText:/37\.5%/}).waitFor(); assert.equal(await ring.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "≥37.5%");
+        await ring.locator(".contribution-ring-number").filter({hasText:/38%/}).waitFor(); assert.equal(await ring.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "38%");
         assert.equal(await ring.locator(".contribution-ring-centre > :not(.contribution-ring-number)").count(), 0);
         assert.doesNotMatch(await words(rrsp), /Partial transfer history/);
         assert.equal(await ring.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
