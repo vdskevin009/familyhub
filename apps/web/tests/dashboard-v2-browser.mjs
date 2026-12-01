@@ -541,6 +541,13 @@ try {
         await goal.locator(".goal-reached-check").waitFor();
         assert.equal(await goal.locator("[data-goal-percent]").count(),0);
         assert.equal(Number(await goal.locator("[data-goal-arc]").getAttribute("stroke-dashoffset")),0);
+        const check = goal.locator(".goal-reached-check");
+        await check.evaluate(async el => { await Promise.all(el.getAnimations().map(a => a.finished)); });
+        const centered = await check.evaluate(el => {
+          const a = el.getBoundingClientRect(), b = el.parentElement.getBoundingClientRect();
+          return Math.abs(a.x+a.width/2-b.x-b.width/2)<1 && Math.abs(a.y+a.height/2-b.y-b.height/2)<1;
+        });
+        assert.ok(centered,"Completion check is centered in the ring");
         await goal.click();
         await page.getByRole("dialog",{name:"RRSP personal goal"}).getByText("102%",{exact:true}).waitFor();
         await page.keyboard.press("Escape");
