@@ -1099,7 +1099,7 @@ Testing in the isolated schema-2 recovery candidate; not activated. New cloud pr
 
 ## Today and Claims visual follow-up (FH-UX-008, issue #358)
 
-Testing. Today replaces the percent with a check only for confirmed goals at or above target, after the fill; the detail retains measured progress. Weekly chart motion leaves its header and compact total fixed. Grocery actions are compact, and secondary summaries and the optional assistant are discoverable from Source status rather than the dashboard. Claims show a checking state and card placeholders on a cold read while preserving saved cards on refresh and retaining existing reconciliation actions. Expandable Accounts group headers replace counts with currency-scoped recorded subtotals; missing amounts are never assumed to be zero (FH-FIN-026). No new collection, financial logic or private data used.
+Testing. The original confirmed-history gate for the Today completion check is superseded by FH-UX-009. The detail retains measured progress. Weekly chart motion leaves its header and compact total fixed. Grocery actions are compact, and secondary summaries and the optional assistant are discoverable from Source status rather than the dashboard. Claims show a checking state and card placeholders on a cold read while preserving saved cards on refresh and retaining existing reconciliation actions. Expandable Accounts group headers replace counts with currency-scoped recorded subtotals; missing amounts are never assumed to be zero (FH-FIN-026). No new collection, financial logic or private data used.
 
 ## Post-release dashboard corrections (FH-UX-009, issue #361)
 
