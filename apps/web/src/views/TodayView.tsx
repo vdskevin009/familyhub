@@ -45,7 +45,6 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
   const financeSource = feed.sources.find(source => source.id === "finances");
   const checking = feed.loading || feed.refreshing;
   const [online, setOnline] = useState(() => navigator.onLine);
-  const [showAll, setShowAll] = useState(false);
   const [showManaged, setShowManaged] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -64,7 +63,6 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
   useEffect(() => { askGeneration.current++; setAsking(false); setAnswer(""); setAskError(""); setSelectedId(null); setNotice(""); return () => { askGeneration.current++; }; }, [hub.worker.Endpoint, hub.worker.ApiKey]);
   const actions = feed.opportunities.filter(item => item.status !== "waiting");
   const followUps = feed.opportunities.filter(item => item.status === "waiting");
-  const visible = showAll ? actions : actions.slice(0, 3);
   const managed = feed.allOpportunities.filter(item => item.decision && item.decision !== "seen");
   const selected = feed.allOpportunities.find(item => item.id === selectedId);
   const snoozeWarningId = useId();
@@ -187,13 +185,12 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
             <button type="button" className="icon-button" onClick={refreshSources} aria-disabled={!canRefresh}
               aria-label="Refresh priorities" title="Refresh"><RefreshCw size={19} aria-hidden="true" /></button>
           </div>
-          {visible.length ? <div className="opportunity-list">{opportunityCard(visible[0], 0)}</div> : feed.loading ? <CardSkeleton layout="lines" /> : <div className="today-empty"><CheckCircle2 size={25} aria-hidden="true" /><h3>{managed.length ? "Your opportunities are set aside" : sourceErrors.length ? "Priorities are incomplete" : "No actionable items found"}</h3><p>{sourceErrors.length ? "Some sources did not respond. Check their status before assuming everything is up to date." : managed.length ? "Find your snoozed, hidden or handled items below." : "This result covers only the sources checked. No savings are assumed."}</p><button type="button" className="button secondary" onClick={() => setSourceOpen(true)}>View sources</button></div>}
+          {actions.length ? <div className="opportunity-list">{opportunityCard(actions[0], 0)}</div> : feed.loading ? <CardSkeleton layout="lines" /> : <div className="today-empty"><CheckCircle2 size={25} aria-hidden="true" /><h3>{managed.length ? "Your opportunities are set aside" : sourceErrors.length ? "Priorities are incomplete" : "No actionable items found"}</h3><p>{sourceErrors.length ? "Some sources did not respond. Check their status before assuming everything is up to date." : managed.length ? "Find your snoozed, hidden or handled items below." : "This result covers only the sources checked. No savings are assumed."}</p><button type="button" className="button secondary" onClick={() => setSourceOpen(true)}>View sources</button></div>}
         </section>
       </div>
-      {visible.length > 1 && <section className="today-additional-actions" aria-labelledby="today-other-actions">
+      {actions.length > 1 && <section className="today-additional-actions" aria-labelledby="today-other-actions">
         <h2 id="today-other-actions">More actions</h2>
-        <div className="opportunity-list today-action-list">{visible.slice(1).map(item => opportunityCard(item))}</div>
-        {actions.length > 3 && <button type="button" className="today-more-button" onClick={() => setShowAll(!showAll)} aria-expanded={showAll}>{showAll ? "Back to top 3" : "View all " + actions.length + " actions"}<ChevronDown size={17} aria-hidden="true" /></button>}
+        <div className="opportunity-list today-action-list">{actions.slice(1).map(item => opportunityCard(item))}</div>
       </section>}
       {followUps.length > 0 && <section className="today-follow-ups" aria-labelledby="today-follow-ups-title"><div className="today-section-heading"><div><h2 id="today-follow-ups-title">In progress</h2><p>Waiting for a response. No further contact has been made.</p></div></div>{followUps.map(item => <article className="today-follow-up" key={item.id}><div><span className="opportunity-status">Pending</span><h3>{item.description}</h3><p>{item.dueDate ? "Deadline: " + dateLabel(item.dueDate) : "Deadline unknown"}</p></div><button type="button" className="opportunity-details" onClick={() => setSelectedId(item.id)} aria-label={`Sources and options: ${item.title}`} aria-haspopup="dialog">View follow-up<ChevronRight size={18} aria-hidden="true" /></button></article>)}</section>}
       {managed.length > 0 && <section className="today-managed"><button type="button" className="today-disclosure" onClick={() => setShowManaged(!showManaged)} aria-expanded={showManaged}><span>Managed items <small>{managed.length}</small></span><ChevronDown size={18} aria-hidden="true" /></button>{showManaged && <div className="opportunity-list">{managed.map(item => opportunityCard(item))}</div>}</section>}

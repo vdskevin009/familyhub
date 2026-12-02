@@ -55,8 +55,10 @@ try {
                         const plan = fixture.config.plans.find(p => p.kind === kind);
                         await card.locator(".contribution-identified dd").filter({hasText:sent === null ? "Not established" : money(sent)}).waitFor(); assert.equal(await card.locator(".contribution-identified dd").innerText(), sent === null ? "Not established" : money(sent));
                         assert.equal(await card.getByRole("progressbar").count(), complete ? 1 : 0);
-                        assert.equal(await card.getByText("Remaining to send", {exact:true}).count(), complete ? 1 : 0);
-                        if (complete) assert.ok((await card.innerText()).includes(money(plan.personalGoalCents - sent)));
+                        const toggle = card.locator(".contribution-amount-toggle");
+                        await toggle.click();
+                        assert.equal(await toggle.locator("strong").innerText(), complete ? money(Math.max(0, plan.personalGoalCents - sent)) : "Not established");
+                        await toggle.click();
                         if (mode === "mixed" || mode === "partial-at-goal") {
                             assert.doesNotMatch(await card.innerText(), /Partial transfer history/);
                             assert.equal(await card.getByText(/A matching transfer is pending/).count(), 0, "Specific source limitations stay in the transfer details");
@@ -88,7 +90,7 @@ try {
                     const refresh = page.getByRole("button", {name:"Refresh contributions", exact:true});
                     const beforeRefresh = reads.length;
                     await Promise.all([page.waitForResponse(r => new URL(r.url()).pathname === "/contributions/progress" && r.request().method() === "GET"), refresh.click()]);
-                    await page.waitForFunction(() => document.querySelector(".contributions-view button[aria-disabled]")?.getAttribute("aria-disabled") === "false");
+                    await page.waitForFunction(() => document.querySelector(".contribution-refresh")?.getAttribute("aria-disabled") === "false");
                     assert.equal(reads.length, beforeRefresh + 1);
                     assert(reads.every(query => query === "sourceGoals=1&ownerRules=1"));
                     if (mode === "mixed") await page.screenshot({path: join(output, "mixed-" + width + ".png")});

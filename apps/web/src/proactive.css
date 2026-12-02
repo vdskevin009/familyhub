@@ -40,8 +40,7 @@
 .proactive-shell .opportunity-first { border-color: var(--accent-line); border-inline-start: 4px solid var(--accent); background: var(--accent-soft); padding: clamp(17px, 3vw, 24px); }
 .proactive-shell .opportunity-first .opportunity-icon { background: var(--surface); }
 .proactive-shell .opportunity-first h3 { font-size: clamp(19px, 3.6vw, 26px); letter-spacing: -.035em; text-wrap: pretty; }
-.proactive-shell .today-action-list { gap: 0; margin-top: 8px; }
-.proactive-shell .today-action-list .opportunity-card { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
+.proactive-shell .today-action-list { gap: 10px; margin-top: 8px; }
 .proactive-shell .today-action-list .opportunity-card h3 { font-size: 17px; text-wrap: pretty; }
 .proactive-shell .today-action-list .opportunity-card .button { background: var(--surface); color: var(--accent); border-color: var(--line); }
 .proactive-shell .today-action-list .opportunity-card .button:hover { background: var(--accent-soft); border-color: var(--accent-line); }
@@ -188,8 +187,7 @@
   .proactive-shell .opportunity-card { padding: 15px; }
   .proactive-shell .opportunity-card h3 { font-size: 18px; }
   .proactive-shell .opportunity-first h3 { font-size: clamp(20px, 5.1vw, 24px); }
-  .proactive-shell .today-action-list .opportunity-card { padding-inline: 2px; }
-}
+  }
 
 .proactive-shell .section-load-error { margin-top: 48px; }
 .proactive-shell .section-load-actions { display: flex; flex-wrap: wrap; gap: 10px; }

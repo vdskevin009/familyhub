@@ -87,7 +87,7 @@ try {
         assert.equal(await page.getByRole('button',{name:'Historical register',exact:true}).count(),0);
         const openMonth=async month=>{await filterButton.click();await monthControl.fill(month);await filters.getByRole('button',{name:'View results'}).click();await page.waitForFunction(month=>document.querySelector('[data-trend-month][aria-current="date"]')?.getAttribute('data-trend-month')===month,month);};
         const headline=view.locator('.trend-headline');
-        assert.match(await headline.innerText(),/780\.00.*50\.00.*730\.00/s);
+        assert.match(await headline.innerText(),/780\.00.*50\.00/s);
         const leadingBars = await view.locator('[data-trend-leading] .trend-attribution-track > span').evaluateAll(els=>els.map(el=>({left:parseFloat(el.style.left),width:parseFloat(el.style.width),negative:el.classList.contains('favorable')})));
         assert(leadingBars.length>=2); assert.equal(Math.max(...leadingBars.map(bar=>bar.width)),50);
         for(const bar of leadingBars) { assert(bar.width>=0&&bar.width<=50); assert(Math.abs(bar.negative?bar.left+bar.width-50:bar.left-50)<0.000001,'Leading difference bars share zero'); }
@@ -96,10 +96,11 @@ try {
         const legendZero=await view.locator('.finance-signed-legend > span').nth(1).evaluate(el=>{const rect=el.getBoundingClientRect();return rect.left+rect.width/2;});
         assert(Math.abs(legendZero-axes[0])<1,'The legend labels the actual shared zero');
 
-        assert.match(await view.innerText(),/first 9 days/);
         const chart = view.getByRole('img',{name:/Observed daily totals/});
         assert(await chart.isVisible(),'Curve is visible without disclosure');
-        assert.match(await headline.innerText(), /3-month average/);
+        assert.doesNotMatch(await headline.innerText(), /baseline:|month average/i);
+        const dayControl = view.getByRole("slider", {name:"Explore by day"});
+        assert.ok((await dayControl.boundingBox()).y > (await chart.boundingBox()).y + (await chart.boundingBox()).height, "Day navigation follows the plot");
         assert.equal(await chart.evaluate(svg => getComputedStyle(svg).touchAction), "pan-y pinch-zoom");
         const location = await chart.boundingBox();
         await page.mouse.move(location.x + 9, location.y + 38);
@@ -188,8 +189,8 @@ try {
         await openMonth('2026-11');assert.match(await headline.innerText(),/Unavailable/);assert.equal(await delta.count(),0);
         await openMonth('2026-10');
         const saved=await new FinanceLibrary(join(temp,String(width))).read();assert.deepEqual(saved.data,initial.data);assert.equal(saved.decisions['oct-food'].category,'restaurants');
-        mode='missing';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.getByRole('status').filter({hasText:'Indicative baseline'}).waitFor();assert.match(await headline.innerText(),/780\.00/);
-        mode='target-gap';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.getByRole('status').filter({hasText:'Indicative baseline'}).waitFor();assert.match(await headline.innerText(),/780\.00/);
+        mode='missing';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('[data-trend-delta]').waitFor();assert.match(await headline.innerText(),/780\.00/);
+        mode='target-gap';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('[data-trend-delta]').waitFor();assert.match(await headline.innerText(),/780\.00/);
         mode='zero';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/^Unavailable/}).waitFor();assert.equal(await delta.count(),0);
         mode='net-zero';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/^\$0\.00/}).waitFor();assert.match(await headline.innerText(),/0\.00.*-\$730\.00.*730\.00/s);
         mode='refund';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/-\$20\.00/}).waitFor();assert.match(await headline.innerText(),/Baseline unavailable/);assert.equal(await delta.count(),0);

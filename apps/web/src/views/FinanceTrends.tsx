@@ -48,10 +48,6 @@ export function DailyCurve({ trend, currency, month }: { trend: Pick<SpendingTre
     };
     return <>
         <figure className="trend-curve">
-            <label className="trend-day-picker"><span>Explore by day</span><input type="range" min={1} max={lastDay} value={selected?.day ?? Math.max(1, trend.elapsedDays)}
-                onChange={event => setSelection(Number(event.target.value))}
-                aria-valuetext={selected ? labelDay(selected.day) + ", " + money(selected.actualCents, currency) : "Choose a day to see observed spending"}/></label>
-            <p className="trend-scrub-readout">{selected && <><time dateTime={month ? `${month}-${String(selected.day).padStart(2,"0")}` : undefined}>{labelDay(selected.day)}</time><strong>{money(selected.actualCents, currency)}</strong></>}</p>
             <div className="trend-plot">
                 <div className="trend-y-labels"><span>{money(high, currency)}</span><span>{money((high + low) / 2, currency)}</span><span>{money(low, currency)}</span></div>
                 <svg viewBox="0 0 360 180" preserveAspectRatio="none" className="trend-scrub-plot" role="img" aria-label="Observed daily totals and baseline. All values are available in the table below."
@@ -82,6 +78,10 @@ export function DailyCurve({ trend, currency, month }: { trend: Pick<SpendingTre
             </div>
             <div className="trend-x-labels"><span>Jour 1</span><span>Jour {Math.ceil(trend.daily.length / 2)}</span><span>Jour {trend.daily.length}</span></div>
             <figcaption className="trend-legend"><span className="trend-key actual">Observed cumulative spending</span><span className="trend-key typical">Baseline {trend.baselineReady ? "available" : "unavailable"}</span></figcaption>
+            <label className="trend-day-picker"><span>Explore by day</span><input type="range" min={1} max={lastDay} value={selected?.day ?? Math.max(1, trend.elapsedDays)}
+                onChange={event => setSelection(Number(event.target.value))}
+                aria-valuetext={selected ? labelDay(selected.day) + ", " + money(selected.actualCents, currency) : "Choose a day to see observed spending"}/></label>
+            <p className="trend-scrub-readout">{selected && <><time dateTime={month ? `${month}-${String(selected.day).padStart(2,"0")}` : undefined}>{labelDay(selected.day)}</time><strong>{money(selected.actualCents, currency)}</strong></>}</p>
         </figure>
         <details><summary>Daily values</summary><table className="trend-table"><caption>Cumulative spending, net of refunds</caption><thead><tr><th>Day</th><th>Observed</th><th>Baseline</th></tr></thead><tbody>{trend.daily.map(d => <tr key={d.day}><th>{d.day}</th><td>{d.actualCents === null && d.day > trend.elapsedDays ? "Month ended" : money(d.actualCents, currency)}</td><td>{money(d.baselineCents, currency)}</td></tr>)}</tbody></table></details>
     </>;
@@ -119,7 +119,6 @@ export default function FinanceTrends({ state, trend, account, currency, onCateg
         <section className="surface view-stack trend-overview" aria-label="Monthly summary">
             <div className="trend-headline"><h2 id="trends-month-title" tabIndex={-1}>{monthName(trend.month)}</h2><strong className="trend-total" data-trend-actual={trend.actualCents ?? "unknown"}>{money(trend.actualCents,currency)}</strong>
                 {attribution.available ? <button type="button" ref={trigger} className={`trend-difference ${attribution.displayDifferenceCents!<0?"favorable":attribution.displayDifferenceCents!>0?"higher":"equal"}`} data-trend-delta={attribution.displayDifferenceCents} aria-label={signed(attribution.displayDifferenceCents!) + ", difference from baseline. View details."} aria-haspopup="dialog" aria-expanded={detail} onClick={()=>setDetail(true)}>{signed(attribution.displayDifferenceCents!)} <span aria-hidden="true">›</span></button> : <p className="trend-no-reference">{attribution.unavailableReason==="observed-unavailable" ? "Difference not established: observed amount unavailable." : attribution.unavailableReason==="inconsistent-categories" ? "A breakdown of the difference is not available." : "Baseline unavailable"}</p>}
-                <p className="trend-reference-status" role="status">{trend.baselineReady ? <>{trend.referenceIndicative ? "Indicative baseline" : "Observed baseline"}: {money(trend.baselineCents,currency)} · {trend.referenceMonths.length === baselineWindowMonths ? `${baselineWindowMonths}-month average` : `${trend.referenceMonths.length} of ${baselineWindowMonths} months`}</> : "No baseline amount is assumed."}{trend.partial ? ` · first ${trend.elapsedDays} days` : ""}</p>
             </div>
             <DailyCurve key={trend.month + "-" + account + "-" + currency} trend={trend} currency={currency} month={trend.month}/>
         </section>

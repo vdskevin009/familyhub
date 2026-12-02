@@ -42,8 +42,8 @@
 
 /* Approved finance review, preserving all source/edit workflows. */
 .finance-view .finance-category-total > div { grid-template-columns: minmax(0, 1fr) 44px; }
-.finance-category-total > div > span { grid-column: 1; }
-.finance-view .finance-category-total > div > strong { grid-column: 1; grid-row: 2; font-size: clamp(28px, 7vw, 40px); white-space: normal; overflow-wrap: anywhere; }
+.finance-view .finance-category-total > div > .info-trigger { grid-column: 2; grid-row: 1; }
+.finance-view .finance-category-total > div > strong { grid-column: 1; grid-row: 1; font-size: clamp(28px, 7vw, 40px); white-space: normal; overflow-wrap: anywhere; }
 .finance-total-formula { color: var(--muted); font-size: 14px; line-height: 1.5; }
 .finance-operations-link { width: 100%; justify-content: space-between; min-height: 48px; }
 .finance-operations-open .finance-expense-charts,

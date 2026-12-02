@@ -69,7 +69,7 @@ try {
       const response = page.waitForResponse(res => res.request().method() === "GET" && res.url() === fake + "/contributions/progress?sourceGoals=1&ownerRules=1");
       await refresh.click();
       await response;
-      await page.waitForFunction(() => document.querySelector(".contributions-view button[aria-disabled]")?.getAttribute("aria-disabled") === "false");
+      await page.waitForFunction(() => document.querySelector(".contribution-refresh")?.getAttribute("aria-disabled") === "false");
     };
     const words = locator => locator.innerText().then(content => content.replace(/\s+/g, " "));
     async function sampleRing(final, from = 0) {
@@ -125,7 +125,16 @@ try {
     assert.ok(order, "Goal amounts sit to the left of the ring");
     assert.equal(await progress.getAttribute("aria-label"), "RRSP: progress toward your personal goal");
     assert.match(await progress.getAttribute("aria-valuetext"), /^37\.5% of goal\./);
-    assert.match(await words(rrsp), /\$1,500\.00.+\$4,000\.00.+\$2,500\.00/);
+    assert.match(await words(rrsp), /\$1,500\.00.+\$4,000\.00/);
+    assert.equal(await page.locator(".contributions-view").getByRole("heading", { name: "Contributions", exact: true }).count(), 0);
+    const toggle = rrsp.locator(".contribution-amount-toggle");
+    await toggle.focus(); await page.keyboard.press("Enter");
+    assert.match(await toggle.innerText(), /Remaining\s+\$2,500\.00/);
+    assert.equal(await toggle.locator(".contribution-amount-value").evaluate(el => getComputedStyle(el).animationName), motion === "reduce" ? "none" : "contribution-value-in");
+    await page.keyboard.press("Space");
+    assert.match(await toggle.innerText(), /Personal goal\s+\$4,000\.00/);
+    const compactHistory = await show.boundingBox();
+    assert.ok(compactHistory.width >= 44 && compactHistory.width < 52, "History is a compact, touch-size icon");
     assert.match(await words(resp), /40\s*%/);
     assert.equal(await rrsp.locator("time").count(), 0, "History remains in the detail sheet");
     assert.doesNotMatch(await words(rrsp), /\$123\.45|\$400\.00/);
