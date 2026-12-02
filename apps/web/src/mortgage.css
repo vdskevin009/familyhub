@@ -150,3 +150,8 @@
   --rate-variable-5: var(--chart-positive);
 }
 :root[data-theme="dark"] .mortgage-contact-initials { color: var(--info); }
+
+.mortgage-quote-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:0; }
+.mortgage-quote-facts > div { min-width:0; padding:10px; background:var(--surface-soft,var(--surface)); border:1px solid var(--line); border-radius:12px; }
+.mortgage-quote-facts dt { color:var(--muted); font-size:12px; }
+.mortgage-quote-facts dd { margin:4px 0 0; font-weight:680; font-variant-numeric:tabular-nums; }
