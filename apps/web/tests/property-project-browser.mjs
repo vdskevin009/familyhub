@@ -51,9 +51,17 @@ try {
   mode='empty';await page.getByRole('button',{name:'Refresh properties'}).click();await page.getByText('No properties in this selection.').waitFor();assert.equal(await page.locator('.property-card').count(),0);
   await page.getByRole('button',{name:'Projects',exact:true}).first().click();await page.getByRole('button',{name:'Property search',exact:true}).waitFor();
   const projects=page.locator('.project-showcase-card');
-  assert.equal(await projects.count(),2);
-  assert.ok((await projects.nth(1).boundingBox()).y > (await projects.nth(0).boundingBox()).y);
-  await projects.locator('img').first().evaluate(img=>img.decode());
+  const covers=['Property search','Vehicles','Groceries','Mortgage'];
+  assert.equal(await projects.count(),covers.length);
+  assert.deepEqual(await projects.evaluateAll(cards=>cards.map(card=>card.getAttribute('aria-label'))),covers);
+  let priorTop=-Infinity;
+  for(const [index,name] of covers.entries()){
+    const card=projects.nth(index);
+    const bounds=await card.boundingBox();
+    assert.ok(bounds&&bounds.y>priorTop,name+' is in the ordered shortcut stack');
+    priorTop=bounds.y;
+    assert.ok(await card.locator('img').evaluate(async img=>{await img.decode();return img.naturalWidth>0;}),name+' has a usable cover');
+  }
   await page.goBack();await page.getByRole('heading',{name:'Property search',exact:true}).waitFor();
   assert.deepEqual(errors,[]);await context.close();
  }
