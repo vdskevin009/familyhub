@@ -120,7 +120,7 @@ try {
     assert.equal(await page.locator(".bottom-nav button").count(), 5);
     const nav = page.locator(".bottom-nav:visible, .app-rail nav:visible");
     assert.equal(await nav.locator('button[aria-current="page"]' ).getAttribute("aria-label") ?? await nav.locator('button[aria-current="page"]' ).innerText(), "Today");
-    assert.equal(await page.locator(activeCards).count(), 3);
+    assert.ok(await page.locator(activeCards).count() > 3, "All actions are shown without expansion");
     assert.equal(await page.getByText("LOCAL_ONLY_STALE_CARD", { exact: false }).count(), 0);
     assert.equal(await page.locator(".source-indicators .source-dot.ready").count(), 7, "Source bars show availability only, beside the explicit source label");
     const leadingAction = page.locator(activeCards).first();
