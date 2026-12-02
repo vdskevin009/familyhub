@@ -21,6 +21,7 @@ import { requireSaved } from "../ui/mutation-queue";
 import { sumKnownAmounts } from "../ui/known-amount";
 import "../reimbursements-visual.css";
 
+import { useAnimatedGoalCents } from "../ui/useAnimatedGoalCents";
 const PrepareClaim = lazy(() => import("./PrepareClaim"));
 
 type Props = { hub: HubState };
@@ -36,6 +37,17 @@ function money(value: number | null | undefined, code = "CAD"): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
   try { return new Intl.NumberFormat("en-CA", { style: "currency", currency: code || "CAD" }).format(value); }
   catch { return `${value.toFixed(2)} ${code || "CAD"}`; }
+}
+
+function ClaimEstimate({ value, busy, scope }: { value: number | null; busy: boolean; scope: string }) {
+  if (busy) return <span className="claim-amount-skeleton" aria-label="Loading amount" role="status" />;
+  return value === null ? <>-</> : <AnimatedClaimEstimate value={value} key={scope} />;
+}
+
+function AnimatedClaimEstimate({ value }: { value: number }) {
+  const [scope] = useState(() => ({}));
+  const cents = useAnimatedGoalCents(Math.round(value * 100), scope, "");
+  return <span aria-label={money(value)}>{money(cents / 100)}</span>;
 }
 
 function SummaryAmount({ label, value, caption }: { label: string; value: ReturnType<typeof sumKnownAmounts>; caption: string }) {

@@ -222,3 +222,7 @@
 .today-review-link:focus-visible { outline:2px solid var(--accent); }
 .today-review-value { max-width:10ch; text-align:right; overflow-wrap:anywhere; color:var(--ink); font-size:.82rem; font-variant-numeric:tabular-nums; }
 .today-dashboard .today-review-compact .icon-button { min-height:48px; min-width:48px; width:48px; padding:0; flex:none; }
+
+.today-dashboard .opportunity-card.today-review-compact { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; }
+.today-dashboard .today-review-compact > .opportunity-details { grid-column:2; grid-row:1; align-self:center; }
+.today-dashboard .today-review-compact > .today-review-link { grid-column:1; grid-row:1; min-width:0; }

@@ -24,7 +24,7 @@ try{
   assert.equal(await toggle.getAttribute('aria-expanded'),'false');
   const expected={'Bank accounts':/13[,.]000\.00 CAD/,'Investments':/39[,.]000\.00 CAD/,'Credit cards':/1[,.]250\.00 CAD/};
   assert.match(await group.locator('.accounts-group-total .sr-only').textContent(),expected[type]);
-  assert.match(await group.locator('.accounts-group-total [aria-hidden=true]').textContent(),/\dK/i);
+  assert.match(await group.locator('.accounts-group-total [aria-hidden=true]').textContent(),/\d\.\dK/i);
   assert.equal(await group.locator('[data-account-row]').first().evaluate(row=>Boolean(row.closest('[inert]'))),true);
   await toggle.click();assert.equal(await toggle.getAttribute('aria-expanded'),'true');
 }assert.equal(await view.getByText('More details and historical register',{exact:true}).count(),0);assert.equal(await view.locator('[data-balance-kind]').count(),0); assert.equal(await view.getByText('Bank connections', {exact:true}).count(),0);

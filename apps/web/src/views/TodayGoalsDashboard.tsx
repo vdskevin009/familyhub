@@ -33,7 +33,7 @@ export function TodayContributionGoals({ snapshot, status, scopeKey, onOpen }: P
           <strong>{kind.toUpperCase()}</strong>
         </div>;
       })}
-      {cold ? <CardSkeleton /> : <TodayTfsa snapshot={snapshot} scopeKey={scopeKey} onOpen={onOpen} animate={status !== "error"} />}
+      {cold ? <CardSkeleton /> : snapshot?.tfsaGoal ? <GoalProgressSummary plan={snapshot.tfsaGoal} evaluatedOn={snapshot.evaluatedOn} scopeKey={scopeKey} hasImportGap={contributionGaps(snapshot.tfsaGoal,snapshot).length > 0} animate={status !== "error"} onOpen={onOpen} /> : <TodayTfsa snapshot={snapshot} scopeKey={scopeKey} onOpen={onOpen} animate={status !== "error"} />}
     </div>
     {status === "error" && snapshot && <p className="today-dashboard-note" role="status">Could not refresh. Showing the last contribution read.</p>}
   </section>;

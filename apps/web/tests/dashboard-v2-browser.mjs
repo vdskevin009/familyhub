@@ -65,7 +65,7 @@ function goalsResponse(mode) {
     const sourceGoal = (cents, status) => sentGoalFixture(plan.kind, plan.personalGoalCents, cents, status, sourceDay);
     if (mode === "gap" && rrsp) plan.sourcePersonalGoal = sourceGoal(null, "partial");
     else if (mode === "partial") plan.sourcePersonalGoal = rrsp ? sourceGoal(updated, "partial") : sourceGoal(null, "unavailable");
-    else if (mode === "reached") plan.sourcePersonalGoal = sourceGoal(Math.round(plan.personalGoalCents * 1.02), "complete");
+    else if (mode === "reached") plan.sourcePersonalGoal = sourceGoal(Math.round(plan.personalGoalCents * 1.02), "partial");
     else if (mode === "zero" || mode === "gap") plan.sourcePersonalGoal = sourceGoal(0, "complete");
     else plan.sourcePersonalGoal = sourceGoal(mode === "previous" ? previous : updated, "complete");
   }

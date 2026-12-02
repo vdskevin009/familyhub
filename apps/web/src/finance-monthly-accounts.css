@@ -68,7 +68,7 @@
 .accounts-group-motion[data-expanded="true"] .accounts-month-row:first-child { border-top:1px solid var(--line); }
 .accounts-month-change { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; align-items:center; margin:0; font-variant-numeric:tabular-nums; font-weight:650; color:var(--muted); }
 .accounts-month-change[data-change="1"] { color:var(--success); }
-.accounts-month-change[data-change="-1"] { color:var(--danger); }
+.accounts-month-change[data-change="-1"] { color:var(--warning-ink, #96510c); }
 .accounts-month-change small { color:var(--muted); font-weight:500; }
 .finance-monthly-accounts .accounts-received { text-align:center; margin:0; }
 @media(prefers-reduced-motion:reduce) { .accounts-group-motion,.accounts-group-caret { transition:none; } }

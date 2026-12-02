@@ -12,7 +12,7 @@ import FinanceImportNotice from "./FinanceImportNotice";
 import "../finance-visual.css";
 import "../contributions.css";
 
-const title = (kind: ContributionCard["kind"]) => kind === "rrsp" ? "RRSP" : "RESP";
+const title = (kind: ContributionCard["kind"]) => kind.toUpperCase();
 const money = (cents: number, currency: string) => new Intl.NumberFormat("en-CA", { style: "currency", currency, maximumFractionDigits: 2 }).format(cents / 100);
 const date = (day: string) => new Intl.DateTimeFormat("en-CA", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(day + "T12:00:00Z"));
 type RingValue = Pick<ContributionCard, "goalCents" | "beneficiary" | "deadline" | "from" | "currency"> & { cents: number; evaluatedOn: string };
@@ -22,6 +22,7 @@ function GoalRing({ plan, sentCents, cents, evaluatedOn, identifiedOnly = false 
   const label = Math.round(percent) + "%";
   const tone = goalVisualState(plan, evaluatedOn);
   const compact = label.length > 9;
+  const completed = tone === "reached" && percent >= 100;
   return <div className={`contribution-ring${identifiedOnly ? " contribution-ring-identified" : ""}`}
     data-goal-tone={tone} data-contribution-ring={identifiedOnly ? undefined : true} data-contribution-identified={identifiedOnly ? true : undefined}>
     <div className="contribution-ring-art" aria-hidden={!identifiedOnly ? true : undefined}>
@@ -32,8 +33,7 @@ function GoalRing({ plan, sentCents, cents, evaluatedOn, identifiedOnly = false 
           strokeDashoffset={100 - Math.min(100, percent)} />
       </svg>
       <div className="contribution-ring-centre">
-        <span className={compact ? "contribution-ring-number compact" : "contribution-ring-number"}>{label}{identifiedOnly && <span className="sr-only"> of personal goal recorded.</span>}</span>
-        {tone === "reached" && percent >= 100 && <span className="goal-reached-check" aria-hidden="true"><Check strokeWidth={3} /></span>}
+        {completed ? <span className="goal-reached-check" role="img" aria-label="Personal goal reached"><Check strokeWidth={3} /></span> : <span className={compact ? "contribution-ring-number compact" : "contribution-ring-number"}>{label}{identifiedOnly && <span className="sr-only"> of personal goal recorded.</span>}</span>}
       </div>
     </div>
     {!identifiedOnly && <progress className="sr-only" max={100} value={clamped} aria-label={`${title(plan.kind)}: progress toward your personal goal`}
@@ -62,15 +62,15 @@ function TransferGoalCard({ plan, previous, evaluatedOn, onOpen }: { plan: Contr
   const cents = useAnimatedGoalCents(sentCents ?? 0, scope, evaluatedOn, sentCents !== null, initial);
   const tone = goalVisualState(plan, evaluatedOn);
   const reached = tone === "reached";
-  return <article className={`contribution-card${reached ? " reached" : ""}`} aria-labelledby={`contribution-${plan.kind}`} data-goal-tone={tone}>
+  return <article className={`contribution-card contribution-goal-layout${reached ? " reached" : ""}`} aria-labelledby={`contribution-${plan.kind}`} data-goal-tone={tone}>
     <header>
-      <div><h2 id={`contribution-${plan.kind}`}>{title(plan.kind)}</h2>{plan.beneficiary && <p>{plan.beneficiary}</p>}</div>
+      <div className="contribution-card-title"><h2 id={`contribution-${plan.kind}`}>{title(plan.kind)}</h2>{plan.beneficiary && <p>{plan.beneficiary}</p>}</div>
       {status === "complete" && tone !== "neutral" && <span className="goal-tone-caption contribution-achieved">{goalStateLabel[tone]}</span>}
     </header>
     <div className="contribution-figure has-ring">
       <dl className="contribution-summary">
         <div className="contribution-identified"><dt>{status === "partial" && sentCents !== null ? "Transfers observed" : "Transfers sent"}</dt><dd>{sentCents === null ? "Not established" : <><span data-goal-amount="" aria-label={money(sentCents, plan.currency)}>{money(cents, plan.currency)}</span></>}</dd></div>
-        <div><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
+        <div className="contribution-personal-target"><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
         {remainingCents !== null && <div><dt>Remaining to send</dt><dd>{money(remainingCents, plan.currency)}</dd></div>}
       </dl>
       {sentCents === null ? <UnconfirmedGoalRing /> : <GoalRing plan={plan} evaluatedOn={evaluatedOn} sentCents={sentCents} cents={cents} identifiedOnly={status !== "complete"} />}
@@ -87,8 +87,9 @@ function TransferGoalDetails({ plan, evaluatedOn }: { plan: ContributionCard; ev
     {goal.status === "partial" && <p>Partial transfer history. The amounts shown are the transfers recorded so far.</p>}
     <dl className="contribution-detail-summary">
       <div><dt>Transfers sent</dt><dd>{goal.sentCents === null ? "Not established" : money(goal.sentCents, plan.currency)}</dd></div>
-      <div><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
+      <div className="contribution-personal-target"><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
       <div><dt>Remaining to send</dt><dd>{goal.remainingCents === null ? "Not established" : money(goal.remainingCents, plan.currency)}</dd></div>
+      {goal.sentCents !== null && <div><dt>{goal.status === "complete" ? "Progress" : "Recorded progress"}</dt><dd>{formattedPercent(goal.sentCents / plan.goalCents * 100)}</dd></div>}
       <div><dt>Deadline</dt><dd><time dateTime={plan.deadline}>{date(plan.deadline)}</time></dd></div>
       <div><dt>Evaluated on</dt><dd><time dateTime={evaluatedOn}>{date(evaluatedOn)}</time></dd></div>
     </dl>
@@ -139,7 +140,7 @@ export default function ContributionsView({ worker, embedded = false }: { worker
     void fetchContributions(worker, controller.signal).then(result => {
       if (controller.signal.aborted) return;
       const values: Partial<Record<ContributionCard["kind"], RingValue>> = {};
-      for (const plan of result.plans) {
+      for (const plan of [...result.plans, ...(result.tfsaGoal ? [result.tfsaGoal] : [])]) {
         const { status, sentCents } = plan.sourcePersonalGoal;
         if (status !== "unavailable" && sentCents !== null) values[plan.kind] = { goalCents: plan.goalCents, from: plan.from, deadline: plan.deadline,
           beneficiary: plan.beneficiary, currency: plan.currency, cents: sentCents, evaluatedOn: result.evaluatedOn };
@@ -166,7 +167,8 @@ export default function ContributionsView({ worker, embedded = false }: { worker
       return <TransferGoalCard key={kind} plan={plan} previous={previous[kind]} evaluatedOn={snapshot.evaluatedOn} onOpen={() => setSelected(plan)} />;
     })}
       {loading && !snapshot && <article className="contribution-card" aria-busy="true" aria-label="TFSA"><h2>TFSA</h2><CardSkeleton layout="lines" /></article>}
-      {snapshot && <article className="contribution-card" aria-label="TFSA"><header><h2>TFSA</h2></header>
+      {snapshot?.tfsaGoal && <TransferGoalCard plan={snapshot.tfsaGoal} previous={previous.tfsa} evaluatedOn={snapshot.evaluatedOn} onOpen={() => setSelected(snapshot.tfsaGoal!)} />}
+      {snapshot && !snapshot.tfsaGoal && <article className="contribution-card" aria-label="TFSA"><header><h2>TFSA</h2></header>
         {snapshot.tfsaTransfers ? <TransferAmount heading="TFSA" summary={snapshot.tfsaTransfers} onOpen={setSelected} /> :
           <p className="contribution-state">This PC has not supplied TFSA transfer history.</p>}</article>}
     </div>

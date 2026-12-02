@@ -99,7 +99,7 @@ export default function FinanceMonthlyAccounts({ read, history, selection, onSel
         return rows.length > 0 && <section key={type} className="surface accounts-type-card" data-account-group={type} aria-label={title}>
           <h3><button className="accounts-group-toggle" type="button" aria-controls={groupPanel} aria-expanded={expanded}
             onClick={() => setOpenGroups(groups => expanded ? groups.filter(group => group !== type) : [...groups, type])}>
-            <Icon size={19} aria-hidden="true" /><span>{title}</span><small className="accounts-group-total"><span aria-hidden="true">{subtotal === null ? "–" : compactMoney(subtotal, selection.currency, true)}{subtotal !== null && group.unknownCount > 0 ? " + ?" : ""}</span><span className="sr-only">{exactTotal}</span></small><ChevronDown size={16} aria-hidden="true" className="accounts-group-caret"/>
+            <Icon size={19} aria-hidden="true" /><span>{title}</span><small className="accounts-group-total"><span aria-hidden="true">{subtotal === null ? "–" : compactMoney(subtotal, selection.currency, true, true)}{subtotal !== null && group.unknownCount > 0 ? " + ?" : ""}</span><span className="sr-only">{exactTotal}</span></small><ChevronDown size={16} aria-hidden="true" className="accounts-group-caret"/>
           </button></h3>
           <div id={groupPanel} className="accounts-group-motion" data-expanded={expanded} inert={!expanded}>
           <div className="accounts-type-rows">{rows.map(row => <button type="button" key={row.id} className="accounts-month-row" data-account-row={row.id} data-investment-account={row.canonicalAccountId} data-liability={version.dateKind !== "source" && row.netCents !== null && row.netCents < 0} onClick={event => openRow(row, event.currentTarget)}>
