@@ -16,7 +16,7 @@ import {useSourceExpenses} from "../use-source-expenses";
 import { useEffect, useMemo, useRef, useState } from "react";
 import CategoryPayments, { type InlineEntry, type InlineResult } from "./CategoryPayments";
 import { byAmountDescending, sortedExpenseCategories } from "../finance-order";
-import FinanceTrends from "./FinanceTrends";
+import FinanceTrends, { FinanceTrendsSkeleton } from "./FinanceTrends";
 import { trendEntryMonth } from "../finance-trend-attribution";
 import { localToday, monthEnd, spendingTrend } from "../finance-trends";
 import { useAnimatedGoalCents } from "../ui/useAnimatedGoalCents";
@@ -605,7 +605,7 @@ export default function FinancesView({
             </div>}
             {tab === "contributions" && <ContributionsView worker={hub.worker} embedded refreshSlot={contributionRefreshSlot} />}
             {paired && tab === "expenses" && <FinanceImportNotice gaps={expenseGaps} />}
-            {paired && tab === "trends" && !trend && <FinanceImportNotice gaps={state?.transactionGaps ?? []} />}
+            {paired && tab === "trends" && !trend && !loading && state && <FinanceImportNotice gaps={state?.transactionGaps ?? []} />}
 
             {error && !importOpen && <Notice error>{error}</Notice>}
             {message && (
@@ -626,7 +626,7 @@ export default function FinancesView({
                     </button>
                 </div>
             )}
-            {paired && tab !== "contributions" && tab !== "investments" && tab !== "weekly" && !loading && !data && !error && (
+            {paired && tab !== "contributions" && tab !== "investments" && tab !== "weekly" && !loading && !data && !error && (tab !== "trends" || state) && (
                 <div className="surface">
                     <h2>No imported history</h2>
                     <p>
@@ -663,6 +663,7 @@ export default function FinancesView({
                         </nav>
                     </WeeklySpending>
             </>}
+            {paired && tab === "trends" && (loading || (!state && !error)) && !data && <FinanceTrendsSkeleton month={trendMonth} placeholderRail />}
             {tab !== "weekly" && tab !== "contributions" && data && state && summary && (
                 <>
                     {tab === "investments" ? investmentDetail && <details className="finance-journey-controls"><summary>Activity period: {from} au {to}</summary><PeriodNavigator range={{ from, to }} scope={data.scope} onChange={range => { setFrom(range.from); setTo(range.to); }} /></details> :
@@ -672,7 +673,7 @@ export default function FinancesView({
                             The start date must be before the end date.
                         </Notice>
                     )}
-                    {tab === "trends" && trend ? <FinanceTrends state={state} trend={trend} account={account} currency={currency} onCategory={openCategory} unresolvedCount={filterFinanceRegister(unified,{from:trend.from,to:trend.to,currency,accountId:account}).unresolved.length} /> : tab === "expenses" ? (
+                    {tab === "trends" && loading ? <FinanceTrendsSkeleton month={trendMonth} /> : tab === "trends" && trend ? <FinanceTrends state={state} trend={trend} account={account} currency={currency} onCategory={openCategory} unresolvedCount={filterFinanceRegister(unified,{from:trend.from,to:trend.to,currency,accountId:account}).unresolved.length} /> : tab === "expenses" ? (
                         <>
                             <div className="finance-chart-grid finance-expense-charts">
                                 <section className="surface view-stack">

@@ -141,7 +141,7 @@ still retain existing English strings. Full localization is not yet verified.
 Accepted A+B; **PR #294 merged and deployed at 844f991; complete CI and public runtime verified**.
 Open the selected month or current month directly. Keep compact monthly
 navigation and account/currency filters. Show observed net spending, the signed
-available reference difference, and the daily observed/reference curve. Rank the
+available reference difference, and daily observed/reference data (the default curve now shows the observed series; see FH-UX-012). Rank the
 categories that explain the difference. Open the full signed category attribution in
 an accessible panel with a shared axis around zero and category-operation access.
 All categories, or a reconciled Autres, must sum to the displayed headline difference.
@@ -1127,3 +1127,8 @@ Testing. Finances shows the observed or sent amount on the left and the progress
 ## FH-UX-011 - Claims action-first workspace (Issue #361)
 
 Candidate; verification and production release remain separate. Claims opens on compact, priority-grouped open records. Keep member filters, closed history, reconciliation, source accuracy and explicit review actions. After a foreground paired refresh, use neutral amount and card placeholders even with saved records, then restore current results or show saved results with a retry on a failure. Keep the silent post-mutation sync unchanged. Use the existing native sheet for evidence, preparation and manual matching; never submit or infer a match automatically. This supersedes the saved-cards-visible-on-refresh presentation in FH-UX-008, not its recovery math or its saved-data fallback. No worker, store, insurer or scheduler changes. Implementation: the Claims view, cards, reconciliation sheet, shared skeleton and browser regression tests.
+
+
+## FH-UX-012 - Trends mobile chart and day explorer (Issue #369)
+
+Testing. Keep the shared month rail and Filters, with a stable neutral loading frame. Show the selected month and the observed total prominently, with the signed difference at top right and no redundant baseline caption. Reveal the observed cumulative curve and animate settled amounts, with equivalent immediate reduced-motion presentation. Place the day slider and single-day steps below the plot, synchronize the point and exact amount, and preserve vertical touch scrolling. Report missing data as unavailable and keep the baseline values, coverage, method and category drill-down accessible behind details. Existing financial arithmetic, sources, persistence and worker behavior do not change. Implementation: FinanceTrends, FinancesView, the scoped Trends styles and browser regression.
