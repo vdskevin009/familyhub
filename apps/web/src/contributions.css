@@ -101,9 +101,9 @@
 .contribution-goal-layout .contribution-card-title { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; }
 .contribution-goal-layout .contribution-card-title p { margin:0; }
 .contribution-goal-layout > .contribution-figure { display:contents; }
-.contribution-goal-layout .contribution-summary { grid-area:2 / 1; min-width:0; margin:2px 0 0; }
+.contribution-goal-layout .contribution-figure.has-ring .contribution-summary { grid-area:2 / 1; min-width:0; margin:2px 0 0; }
 .contribution-goal-layout .contribution-personal-target { display:grid; justify-items:start; gap:2px; }
-.contribution-goal-layout .contribution-ring { grid-area:1 / 2 / 3; width:100%; max-width:140px; align-self:start; justify-self:end; }
+.contribution-goal-layout .contribution-figure.has-ring > .contribution-ring { grid-area:1 / 2 / 3; width:100%; max-width:140px; align-self:start; justify-self:end; }
 .contribution-goal-layout .contribution-open { grid-area:3 / 1 / 4 / 3; }
 .contribution-goal-layout .contribution-ring-number { font-size:clamp(1.01rem,4.6vw,1.45rem); }
 .contribution-goal-layout .contribution-ring-centre .goal-reached-check { width:46%; height:auto; aspect-ratio:1; animation: contribution-check-in .24s ease-out both; }
