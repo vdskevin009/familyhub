@@ -35,6 +35,19 @@ type Props = {
   openPdf: (option: ReimbursementInvoicePdfOption) => Promise<void>;
 };
 
+export function ReconcileMatchAction({ statement, expense, disabled, saving, available, onMatch }: {
+  statement: ReimbursementItem; expense: ReconciliationCase; disabled: boolean;
+  saving: boolean; available: boolean; onMatch: () => void;
+}) {
+  const reason = manualMatchUnavailableReason(statement, expense);
+  return <>
+    {reason && <small>{reason}</small>}
+    <button type="button" className="mini-button primary" disabled={disabled || Boolean(reason)} onClick={onMatch}>
+      {saving ? "Matching…" : available ? "Match to this expense" : "Update PC worker"}
+    </button>
+  </>;
+}
+
 type Sheet = "review" | "search" | "context" | null;
 
 function money(value: number | null | undefined, code = "CAD"): string {
@@ -352,11 +365,9 @@ export default function ReconciliationQueue({
         <div className="reconcile-candidate-footer">
           {itemsById.has(candidate.ExpenseDocumentId) && <SourcePdfActions item={itemsById.get(candidate.ExpenseDocumentId)!} paired={paired} savingId={savingId} openPdf={openPdf} label="Open invoice PDF" />}
           <div><small>Remaining</small><strong>{money(candidate.Case.PotentialRemaining, candidate.Case.Currency)}</strong></div>
-          {manualMatchUnavailableReason(current.item, candidate.Case) && <small>{manualMatchUnavailableReason(current.item, candidate.Case)}</small>}
-          <button type="button" className="mini-button primary" disabled={actionDisabled || !!manualMatchUnavailableReason(current.item, candidate.Case)}
-            onClick={() => void onMatch(candidate.Case, current.item.Id).then(saved => { if (saved) setSheet(null); })}>
-            {savingId === `manual-match:${current.item.Id}` ? "Matching…" : manualActionsAvailable ? "Match to this expense" : "Update PC worker"}
-          </button>
+          <ReconcileMatchAction statement={current.item} expense={candidate.Case} disabled={actionDisabled}
+            available={manualActionsAvailable} saving={savingId === `manual-match:${current.item.Id}`}
+            onMatch={() => void onMatch(candidate.Case, current.item.Id).then(saved => { if (saved) setSheet(null); })} />
         </div>
       </article>)}
     </section>
