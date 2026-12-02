@@ -4,7 +4,7 @@ import { CardSkeleton } from "./CardSkeleton";
 
 export type ProjectKind = "property" | "vehicle";
 export type ProjectFilter = "all" | "followed" | "unfollowed";
-export const projectArtwork = (kind: ProjectKind) => import.meta.env.BASE_URL + "project-art/" + kind + ".webp";
+export const projectArtwork = (kind: ProjectKind | "groceries" | "mortgage") => import.meta.env.BASE_URL + "project-art/" + kind + (kind === "groceries" || kind === "mortgage" ? ".svg" : ".webp");
 
 const filters = [["all", "All"], ["followed", "Following"], ["unfollowed", "Not following"]] as const;
 export function ProjectFilters({ label, value, onChange }: { label: string; value: ProjectFilter; onChange: (next: ProjectFilter) => void }) {

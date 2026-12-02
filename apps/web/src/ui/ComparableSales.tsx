@@ -1,20 +1,27 @@
 import { useState } from 'react';
+import { emptyPropertyWorksheet, type PropertyWorksheet } from '../project-rating';
 import type { PropertyCard } from '../property-api';
 import { evaluateSales, newSale, type Sale } from '../opportunity-analysis';
 
 const cad = (n: number) => new Intl.NumberFormat('en-CA', {style:'currency',currency:'CAD',maximumFractionDigits:0}).format(n);
 
-export function ComparableSales({card, at}: {card: PropertyCard; at:number}) {
-  const [rows,setRows] = useState<Sale[]>([]);
-  const [area,setArea] = useState('');
-  const [source,setSource] = useState('');
+export function ComparableSales({card, at, worksheet, onWorksheet}: {card: PropertyCard; at:number; worksheet?:PropertyWorksheet; onWorksheet?:(value:PropertyWorksheet)=>void}) {
+  const [local,setLocal] = useState<PropertyWorksheet>(emptyPropertyWorksheet);
+  const active = worksheet ?? local;
+  const rows = active.rows;
+  const area = active.area || (card.livingAreaSqFt?.value != null ? String(card.livingAreaSqFt.value) : '');
+  const source = active.source || card.livingAreaSqFt?.sourceUrl || '';
+  const save = onWorksheet ?? setLocal;
+  const setRows = (change:(previous:Sale[])=>Sale[]) => save({...active,rows:change(rows)});
+  const setArea = (value:string) => save({...active,area:value});
+  const setSource = (value:string) => save({...active,source:value});
   const result = evaluateSales(card,rows,at,area,source);
   function edit(index:number, patch: Partial<Sale>) {
     setRows(previous => previous.map((row,i) => i === index ? {...row,...patch} : row));
   }
   return <details className="decision-sales">
     <summary>Review documented comparable sales</summary>
-    <p>Use closed sales in Canadian dollars. This worksheet stays on this screen and is cleared when you close the record.</p>
+    <p>Use closed sales in Canadian dollars. This worksheet is temporary and is cleared when you leave Property search.</p>
     <label>Property living area (sq. ft.)<input type="number" min="1" value={area} onChange={e=>setArea(e.target.value)}/></label>
     <label>Public source for the property’s living area<input type="url" value={source} onChange={e=>setSource(e.target.value)}/></label>
     {rows.map((row,i)=><fieldset key={i}><legend>Reference {i+1}</legend>
