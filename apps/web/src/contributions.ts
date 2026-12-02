@@ -11,7 +11,7 @@ export type SourcePersonalGoal = {
   warnings: string[];
 };
 export type ContributionCard = {
-  kind: "rrsp" | "resp"; currency: string; goalCents: number;
+  kind: "rrsp" | "resp" | "tfsa"; currency: string; goalCents: number;
   from?: string; deadline: string; beneficiary: string | null;
   sourcePersonalGoal: SourcePersonalGoal;
   weeklyForecast: { amountCents: number; count: number; totalCents: number; assumption: string } | null;
@@ -21,6 +21,7 @@ export type ContributionsSnapshot = {
   transactionGaps?: FinanceImportGap[];
   plans: ContributionCard[];
   tfsaTransfers?: TransferSummary;
+  tfsaGoal?: ContributionCard;
   unallocatedTransfers?: (TransferSummary & { kind: ContributionCard["kind"] })[];
 };
 export type TransferSummary = { from: string; through: string; currency: "CAD"; sourcePersonalGoal: SourcePersonalGoal };
@@ -94,7 +95,16 @@ export function validateContributions(raw: unknown): ContributionsSnapshot {
     return { from: yearStart, through: evaluatedOn, currency: "CAD",
       sourcePersonalGoal: readSourceGoal(value.sourcePersonalGoal, yearStart, evaluatedOn, null, assigned) };
   }
-  if (ownerRules && raw.tfsaTransfers != null) result.tfsaTransfers = readSummary(raw.tfsaTransfers);
+  if (ownerRules && raw.tfsaTransfers != null) {
+    const tfsa = readSummary(raw.tfsaTransfers);
+    result.tfsaTransfers = tfsa;
+    const target = raw.tfsaPersonalGoalCents;
+    if (cents(target) && target > 0) {
+      const goal = tfsa.sourcePersonalGoal;
+      result.tfsaGoal = { kind:"tfsa", currency:tfsa.currency, goalCents:target, from:tfsa.from, deadline:evaluatedOn.slice(0,4)+"-12-31", beneficiary:null, weeklyForecast:null,
+        sourcePersonalGoal:{...goal,remainingCents:goal.status === "complete" && goal.sentCents !== null ? Math.max(0,target-goal.sentCents) : null} };
+    }
+  }
   if (ownerRules && raw.unallocatedTransfers != null) {
     if (!Array.isArray(raw.unallocatedTransfers) || raw.unallocatedTransfers.length > 2) return invalid();
     const summaryKinds = new Set<string>();

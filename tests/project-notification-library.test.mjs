@@ -66,3 +66,38 @@ test('return to a previously notified price preserves its original read evidence
  assert.deepEqual(view.events.find(e=>e.id===id),{...original,active:false});
  assert.equal(view.events.some(e=>e.active),false);assert.deepEqual(s.calls,[]);
 });
+
+test('explicit price push opt-in sends current evidence once after quiet hours without replaying old changes',async()=>{
+ const s=await setup();let lib=s.library(),view=await lib.read();
+ assert.equal(view.projectPricePushEnabled,false);
+ view=await lib.mutate({action:'enroll',expectedRevision:view.revision,permission:'granted',label:'Synthetic phone',subscription:s.push.subscription,publicKey:s.push.config.publicKey});
+ await lib.scan({projects:{vehicle:projectEvidence()}},[],new Date('2026-11-23T14:00:00Z'));
+ view=await lib.scan({projects:{vehicle:changedEvidence()}},[],new Date('2026-11-23T14:10:00Z'));
+ const historical=view.events[0].id;assert.equal(s.calls.length,0);
+ view=await lib.mutate({action:'project-price-push',enabled:true,expectedRevision:view.revision},new Date('2026-11-23T14:15:00Z'));
+ assert.equal(view.projectPricePushEnabled,true);assert.equal(notificationClientSnapshot(view,false).projectPricePushEnabled,undefined);
+ const next=changedEvidence();next.observations.push(projectEvidence('vehicle',25000,'2026-11-23T14:20:00Z').observations[0]);
+ view=await lib.scan({projects:{vehicle:next}},[],new Date('2026-11-23T14:25:00Z'));
+ const pending=view.events.find(e=>e.id!==historical);assert.equal(pending.pushState,'pending');assert.equal(pending.target.recordId,'synthetic-vehicle');assert.equal(s.calls.length,0);
+ const raw=JSON.parse(await readFile(s.file,'utf8'));
+ assert.ok(raw.projectPriceAlerts.events.every(e=>e.pushState==='handled'&&!e.pendingDeviceIds));
+ assert.ok(raw.projectPricePush.pending[pending.id]);
+ lib=s.library();assert.equal((await lib.read()).events.find(e=>e.id===pending.id).pushState,'pending');
+ await lib.scan({projects:{vehicle:next}},[],new Date('2026-11-23T17:00:00Z'));
+ assert.equal(s.calls.length,1);assert.equal(s.calls[0][1],pending.id);
+ assert.equal((await s.library().scan({projects:{vehicle:next}},[],new Date('2026-11-24T17:00:00Z'))).events.find(e=>e.id===pending.id).pushState,'handled');
+ assert.equal(s.calls.length,1);
+});
+test('disabling price push cancels queued delivery without removing the in-app price notice',async()=>{
+ const s=await setup(),lib=s.library();let view=await lib.read();
+ view=await lib.mutate({action:'enroll',expectedRevision:view.revision,permission:'granted',label:'Synthetic phone',subscription:s.push.subscription,publicKey:s.push.config.publicKey});
+ view=await lib.mutate({action:'project-price-push',enabled:true,expectedRevision:view.revision});
+ await lib.scan({projects:{property:projectEvidence('property',1500000)}},[],new Date('2026-11-23T14:00:00Z'));
+ view=await lib.scan({projects:{property:changedEvidence('property',1480000)}},[],new Date('2026-11-23T14:30:00Z'));
+ assert.equal(view.events[0].pushState,'pending');
+ view=await lib.mutate({action:'project-price-push',enabled:false,expectedRevision:view.revision});
+ assert.equal(view.events[0].pushState,'handled');
+ view=await lib.mutate({action:'project-price-push',enabled:true,expectedRevision:view.revision});
+ view=await lib.scan({projects:{property:changedEvidence('property',1480000)}},[],new Date('2026-11-23T18:00:00Z'));
+ assert.equal(view.events[0].active,true);assert.equal(s.calls.length,0);
+});

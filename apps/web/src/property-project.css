@@ -116,3 +116,14 @@
   .project-image-skeleton { animation: none; }
   .project-showcase-card:is(:hover, :focus-visible) img { transform: none; transition: none; }
 }
+.property-badges .project-rating-button { min-height:44px; display:inline-flex; align-items:center; gap:.32rem; color:#1b6350; background:#e0f2e9; }
+.project-rating-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.6rem; }
+.project-rating-header > div { display:grid; }
+.project-rating-header > div strong { font-size:clamp(1.55rem,6vw,2.2rem); line-height:1.1; }
+.project-rating-header > span { font-size:.8rem; font-weight:650; }
+.project-rating-panel { padding:1rem; border-radius:16px; border:1px solid var(--line, #cbded7); background:var(--surface, #fff); }
+.project-rating-panel p,.project-rating-panel li { font-size:.875rem; line-height:1.55; }
+.project-rating-panel h4 { margin:.7rem 0 .2rem; }
+.project-rating-panel ul { padding-left:1.2rem; margin:.2rem 0; }
+.project-rating-source { display:inline-block; margin-left:.35rem; }
+:root[data-theme="dark"] .property-badges .project-rating-button { color:var(--success); background:var(--success-soft); }

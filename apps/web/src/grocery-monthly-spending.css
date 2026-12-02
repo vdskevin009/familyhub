@@ -30,3 +30,18 @@
 
 :root[data-theme="dark"] .grocery-spending .paid { background: var(--chart-positive); }
 :root[data-theme="dark"] .grocery-spending .estimated { background: repeating-linear-gradient(135deg,var(--warning) 0 3px,var(--warning-soft) 3px 6px); border-color: var(--warning); }
+
+.grocery-spending-bars .grocery-spending-column { appearance: none; border: 1px solid transparent; border-radius: 10px; padding: 4px; min-width: 44px; min-height: 44px; background: none; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.grocery-spending-bars .grocery-spending-column[aria-pressed="true"] { border-color: var(--line); background: var(--surface-raised, var(--surface)); font-weight: 700; }
+.grocery-spending-column .paid { animation: grocery-paid-rise .6s cubic-bezier(.2,.7,.3,1) both; transform-origin: bottom; }
+@keyframes grocery-paid-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) { .grocery-spending-column .paid { animation: none; } }
+.grocery-month-receipts { border-top: 1px solid var(--line); padding-top: 12px; }
+.grocery-month-selected, .grocery-month-receipts button { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; }
+.grocery-month-selected strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.grocery-month-receipts ul { list-style: none; padding: 0; margin: 6px 0 0; }
+.grocery-month-receipts button { width: 100%; min-height: 44px; background: none; color: var(--text); text-align: start; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.grocery-compare-link { justify-self: start; }
+.grocery-purchases { scroll-margin-top: 5rem; }
+.grocery-workflow .grocery-compare-link { min-height: 44px; align-content: center; padding: 0 14px; color: var(--text); text-decoration: none; border-radius: 10px; font-weight: 650; }
+.grocery-workflow .grocery-compare-link:hover { background: var(--surface-raised, var(--surface)); text-decoration: underline; }

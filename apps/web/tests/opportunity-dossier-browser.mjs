@@ -53,6 +53,12 @@ try {
       unexpected.push(req.method()+' '+url.origin);return route.abort();
     });
     await page.goto(base+'?view=projects');
+    for (const name of ['Groceries','Mortgage']) {
+      const cover=page.getByRole('button',{name,exact:true}).locator('img');
+      await cover.waitFor();
+      await cover.evaluate(el=>el.decode());
+      assert.ok(await cover.evaluate(el=>el.naturalWidth>0));
+    }
     await page.getByRole('button',{name:kind==='property'?'Property search':'Vehicles',exact:true}).click();
     const cards=page.locator('article.property-card');
     const rowCard = index => cards.filter({has: page.getByRole('button', {name:(kind==='property'?'Bien fictif ':'Auto fictive ')+index,exact:true})});
@@ -61,6 +67,18 @@ try {
     assert.ok(await cards.first().locator('img').evaluate(el=>el.complete&&el.naturalWidth>0&&el.referrerPolicy==='no-referrer'));
     await cards.nth(1).scrollIntoViewIfNeeded();await cards.nth(1).getByText('Illustration · Listing photo unavailable').waitFor();
     assert.ok(await cards.nth(2).getByText('Illustration · No listing photo').isVisible());
+
+    const ratingOpener=cards.first().getByRole('button',{name:/^Rating for /});
+    await ratingOpener.click();
+    const ratingDialog=page.getByRole('dialog',{name:/^Rating:/});
+    const breakdown=ratingDialog.getByRole('region',{name:'Rating breakdown'});
+    await breakdown.getByText(/^\d+% evidence coverage$/).waitFor();
+    assert.ok(await breakdown.getByRole('heading',{name:'Strengths'}).isVisible());
+    assert.ok(await breakdown.getByRole('heading',{name:'Needs verification'}).isVisible());
+    await page.keyboard.press('Escape');
+    await ratingDialog.waitFor({state:"detached"});
+    assert.ok(await ratingOpener.evaluate(el=>el===document.activeElement));
+
     const opener=cards.first().locator('h2 button');
     if (checkRender) {
       const card = cards.first();
@@ -136,7 +154,7 @@ try {
     }
     await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
     assert.ok(await opener.evaluate(el=>el===document.activeElement),'Escape restores focus to the original listing');
-    await opener.click();await analysis.waitFor();assert.equal(await analysis.locator('fieldset').count(),0);
+    await opener.click();await analysis.waitFor();assert.equal(await analysis.locator('fieldset').count(),kind==='property'?3:0);
     await page.keyboard.press('Escape');
     for (const [index,label] of [[1,'Illustration · Listing photo unavailable'],[2,'Illustration · No listing photo']]) {
       await cards.nth(index).locator('h2 button').click();

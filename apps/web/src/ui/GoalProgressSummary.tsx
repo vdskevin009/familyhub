@@ -42,7 +42,7 @@ function ConfirmedFigures({ plan, sentCents, evaluatedOn, scope, variant, animat
   const tone = goalVisualState(plan, evaluatedOn, animate);
   const label = Math.round(percent) + "%";
   // Exceptionally large percentages need room outside the circle at either density.
-  const completed = variant === "cockpit" && plan.sourcePersonalGoal.status === "complete" && tone === "reached" && percent >= 100;
+  const completed = tone === "reached" && percent >= 100;
   const outside = !completed && label.length > (variant === "compact" ? 6 : 8);
   return <>
     <span className="goal-summary-dial" aria-hidden="true">
@@ -98,7 +98,7 @@ export function GoalProgressSummary({ plan, evaluatedOn, scopeKey, hasImportGap,
       <dl className="goal-sheet-facts">
         <div><dt>Transfers sent</dt><dd>{observed}</dd></div>
         <div><dt>Personal goal</dt><dd>{target} {plan.currency}</dd></div>
-        {evidence === "confirmed" && sentCents !== null && <div><dt>Progress</dt><dd>{new Intl.NumberFormat("en-CA", { style: "percent", maximumFractionDigits: 2 }).format(sentCents / plan.goalCents)}</dd></div>}
+        {sentCents !== null && <div><dt>{evidence === "confirmed" ? "Progress" : "Recorded progress"}</dt><dd>{new Intl.NumberFormat("en-CA", { style: "percent", maximumFractionDigits: 2 }).format(sentCents / plan.goalCents)}</dd></div>}
         <div><dt>Goal deadline</dt><dd><time dateTime={plan.deadline}>{deadline}</time></dd></div>
         {plan.from && <div><dt>Period starts</dt><dd><time dateTime={plan.from}>{formatDay(plan.from)}</time></dd></div>}
         <div><dt>Evaluated on</dt><dd><time dateTime={evaluatedOn}>{formatDay(evaluatedOn)}</time></dd></div>

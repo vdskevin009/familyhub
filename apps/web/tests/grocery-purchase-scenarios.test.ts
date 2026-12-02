@@ -5,7 +5,7 @@ import { emptyPlan, type GroceryPlan, type GroceryPrice } from "../../worker/src
 import { emptyPurchaseResolution, type PurchaseResolution } from "../../worker/src/grocery-purchase-resolution";
 import { purchaseLineKey, purchasePriceKey } from "../../worker/src/grocery-purchase-evidence";
 import { derivePurchaseScenarios } from "../../worker/src/grocery-purchase-scenarios";
-import { purchaseScenarioStores } from "../src/grocery-purchase-scenarios";
+import { strictReceiptBasketDelta, purchaseScenarioStores } from "../src/grocery-purchase-scenarios";
 import { purchaseStoreComparisons } from "../src/grocery-purchases";
 import { purchaseRetailerName } from "../../worker/src/grocery-purchase-retailers";
 import { validateReferenceLeads } from "../../worker/src/grocery-purchase-scenario-model";
@@ -90,4 +90,22 @@ test("repeated fractional rows share a whole package and bound reference-pack hi
  const r=record("Fictional Free Range Eggs",{quantity:1,size:6,unit:"each",uncertain:true}),p=planFor(r.receipt.items[0].product,15,"each",6);r.receipt.items.push({...r.receipt.items[0]});const s=purchaseScenarioStores(p,r,today)[0];assert.equal(s.estimated,2);assert.equal(s.normalized,4.8);assert.equal(s.outlay,6);
  const chicken=record("Boneless Skinless Chicken Breasts",{size:.7,unit:"kg"}),c=planFor(chicken.receipt.items[0].product,1,"kg",10),state=emptyPurchaseResolution();c.prices[0].weighed=true;state.scenarioHints=[{id:"pack",purpose:"reference-pack",product:c.prices[0].product,productId:"",priceId:"price",priceKey:purchasePriceKey(c.prices[0]),size:.8,unit:"kg",packagePrice:8,sourceUrl:"https://example.com/price",observedAt:"2026-10-28T00:00:00.000Z",note:"Fictional average pack"}];
  assert.equal(purchaseScenarioStores(c,chicken,today,state)[0].outlay,8);c.prices[0].price=12;assert.equal(purchaseScenarioStores(c,chicken,today,state)[0].outlay,null);
+});
+
+test("compares a complete like-for-like estimate above or below a paid receipt only", () => {
+ const r = record("Fictional Apples", { size: 400, unit: "g", amount: 3, uncertain: false });
+ r.reviewedAt = today;
+ r.receipt.sourceType = "final-receipt";
+ r.receipt.store = "Real Canadian Superstore";
+ r.receipt.total = 3;
+ const plan = planFor("Fictional Apples", 400, "g", 4.5);
+ const walmart = () => purchaseScenarioStores(plan, r, today).find(s => s.name === "Walmart")!;
+ assert.equal(strictReceiptBasketDelta(r, walmart()), 1.5);
+ plan.prices[0].price = 2;
+ assert.equal(strictReceiptBasketDelta(r, walmart()), -1);
+ assert.equal(strictReceiptBasketDelta(r, { ...walmart(), complete: false }), null);
+ r.receipt.tax = 0.5; r.receipt.total = 3.5;
+ assert.equal(strictReceiptBasketDelta(r, walmart()), null);
+ r.receipt.tax = null; r.receipt.total = 3; r.receipt.sourceType = "confirmation";
+ assert.equal(strictReceiptBasketDelta(r, walmart()), null);
 });

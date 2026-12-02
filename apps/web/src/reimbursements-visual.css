@@ -48,3 +48,5 @@
   .reimbursement-app-view .expense-card,.reimbursement-app-view .reconcile-current-card { animation:claims-card-enter 300ms ease-out both; }
   @keyframes claims-card-enter { from { opacity:.6; transform:translateY(7px); } to { opacity:1; transform:none; } }
 }
+
+.claim-amount-skeleton { display:inline-block; width:4.2rem; height:.82em; border-radius:6px; vertical-align:baseline; background:var(--line,#dce5e2); }

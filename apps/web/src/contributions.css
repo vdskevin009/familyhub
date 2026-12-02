@@ -95,3 +95,18 @@
   .contribution-ring-identified .contribution-ring-fill { stroke: CanvasText; }
   .contributions-view :is(button, summary):focus-visible { outline-color: Highlight; }
 }
+
+.contribution-goal-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(90px,33%); grid-template-rows:auto 1fr auto; column-gap:12px; row-gap:5px; }
+.contribution-goal-layout > header { grid-area:1 / 1; }
+.contribution-goal-layout .contribution-card-title { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; }
+.contribution-goal-layout .contribution-card-title p { margin:0; }
+.contribution-goal-layout > .contribution-figure { display:contents; }
+.contribution-goal-layout .contribution-figure.has-ring .contribution-summary { grid-area:2 / 1; min-width:0; margin:2px 0 0; }
+.contribution-goal-layout .contribution-personal-target { display:grid; justify-items:start; gap:2px; }
+.contribution-goal-layout .contribution-figure.has-ring > .contribution-ring { grid-area:1 / 2 / 3; width:100%; max-width:140px; align-self:start; justify-self:end; }
+.contribution-goal-layout .contribution-open { grid-area:3 / 1 / 4 / 3; }
+.contribution-goal-layout .contribution-ring-number { font-size:clamp(1.01rem,4.6vw,1.45rem); }
+.contribution-goal-layout .contribution-ring-centre .goal-reached-check { width:46%; height:auto; aspect-ratio:1; animation: contribution-check-in .24s ease-out both; }
+.contribution-goal-layout .contribution-ring-centre .goal-reached-check svg { width:57%; height:57%; }
+@keyframes contribution-check-in { from { transform:scale(.65); opacity:0; } to { transform:scale(1); opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .contribution-goal-layout .goal-reached-check { animation:none; } }

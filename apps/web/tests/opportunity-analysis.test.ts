@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { projectRating, ratedProjectCards } from '../src/project-rating';
 import assert from 'node:assert/strict';
 import { evaluateSales, projectDecision, vehicleAsks, localDay, newSale, priceQualification, listingStatus, criteriaLabel, rankProjectCards } from '../src/opportunity-analysis';
 import type { PropertyCard } from '../src/property-api';
@@ -75,4 +76,46 @@ test('vehicle asking references require distinct current used local examples wit
     assert.equal(vehicleAsks(car,[{...peer,...patch} as VehicleCard],at).length,0);
   }
   assert.equal(vehicleAsks(car,[peer,{...peer,listingId:'copy'}],at).length,0);
+});
+
+
+test('value-and-fit score separates unknown coverage from hard mismatches and ranks current offers first',()=>{
+  const check=(id:string,pass:boolean|null)=>({id,pass,evidence:fact(pass)});
+  const good={...property,criteria:[check('budget',true),check('bedrooms',true),check('entrances',true),check('neighbourhood',null)]} as PropertyCard;
+  const bad={...good,listingId:'nonmatch',criteria:[check('budget',true),check('bedrooms',false),check('entrances',true),check('neighbourhood',true)]} as PropertyCard;
+  const stale={...good,listingId:'stale',priceCad:fact(530000,at-49*3_600_000)};
+  const score=projectRating(good,[good,bad,stale],at);
+  assert.ok(score.score!==null && score.score>50);
+  assert.ok(score.coverage<100);
+  assert.equal(score.components.find(c=>c.label==='Location')?.state,'unknown');
+  assert.ok(projectRating(bad,[],at).score!<=49);
+  assert.equal(projectRating(stale,[],at).score,null);
+  assert.deepEqual(ratedProjectCards([bad,stale,good],[bad,stale,good],at).map(x=>x.card.listingId),[good.listingId,'stale','nonmatch']);
+});
+
+test('property rating only compares current ask against accepted sold comparables',()=>{
+  const subject={...property,priceCad:fact(470000),criteria:property.criteria.map(c=>({...c,evidence:fact(470000)}))};
+  const worksheet={rows,area:'1000',source:'https://subject.invalid/area'};
+  const evaluated=projectRating(subject,[],at,worksheet);
+  assert.equal(evaluated.components.find(c=>c.label==='Comparable sales')?.state,'strength');
+  assert.ok(evaluated.score!>projectRating(subject,[],at).score!);
+  const incomplete=projectRating(subject,[],at,{...worksheet,rows:rows.slice(0,2)});
+  assert.equal(incomplete.components.find(c=>c.label==='Comparable sales')?.state,'unknown');
+  assert.ok(evaluated.coverage>incomplete.coverage);
+});
+
+test('vehicle rating never treats missing mandatory fees as zero; documented zero is valid',()=>{
+  const subject={...property,make:fact('Make'),model:fact('Model'),year:fact(2022),trim:fact('EX'),awd:fact(false),greaterVancouver:fact(true),used:fact(true),mileageKm:fact(60000),accidentHistory:fact('Damage-free per advert'),priceCad:fact(27000),mandatoryFeesCad:fact(0),preferences:{budgetTargetCad:[23000,30000]}} as unknown as VehicleCard;
+  const withEvidence={...subject,criteria:[{id:'budget',pass:true,evidence:fact(27000)}]} as VehicleCard;
+  const pool=[0,1,2].map(i=>({...withEvidence,url:'https://listing.invalid/peer'+i,listingId:'peer'+i,priceCad:fact(29000),mandatoryFeesCad:fact(500+i*100),mileageKm:fact(64000+i*1000)}));
+  const scored=projectRating(withEvidence,pool,at);
+  assert.equal(scored.components.find(c=>c.label==='Comparable asking prices')?.state,'strength');
+  assert.equal(scored.components.find(c=>c.label==='Accident history')?.state,'unknown');
+  const missing=projectRating({...withEvidence,mandatoryFeesCad:undefined},pool,at);
+  assert.equal(missing.components.find(c=>c.label==='All-in price vs. budget')?.state,'unknown');
+  assert.equal(missing.components.find(c=>c.label==='Comparable asking prices')?.state,'unknown');
+  assert.ok(scored.coverage>missing.coverage);
+  const aboveBudget=projectRating({...withEvidence,mandatoryFeesCad:fact(4000)},pool,at);
+  assert.equal(aboveBudget.components.find(c=>c.label==='All-in price vs. budget')?.state,'drawback');
+  assert.ok(aboveBudget.score!<=49);
 });

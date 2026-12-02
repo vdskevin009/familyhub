@@ -112,3 +112,16 @@ test("amount-only transfers respect the observed period, data completeness and u
   assert.throws(()=>validateContributions({...payload,tfsaTransfers:{...tfsa,sourcePersonalGoal:{...empty,sentCents:0}}}));
   assert.throws(()=>validateContributions({...payload,unallocatedTransfers:[{...other,sourcePersonalGoal:empty}]}));
 });
+
+test("TFSA calendar target uses recorded outgoing totals without promoting partial coverage", () => {
+  const transfer = { from:"2030-01-01", through:"2030-02-01", currency:"CAD",
+    sourcePersonalGoal:{ ...complete, status:"partial", remainingCents:null, warnings:["coverage-incomplete"] } };
+  const base = { ...response([]), tfsaTransfers:transfer };
+  const snapshot = validateContributions({ ...base, tfsaPersonalGoalCents:700 });
+  assert.equal(snapshot.tfsaGoal?.goalCents,700);
+  assert.equal(snapshot.tfsaGoal?.sourcePersonalGoal.sentCents,725);
+  assert.equal(snapshot.tfsaGoal?.sourcePersonalGoal.status,"partial");
+  assert.equal(snapshot.tfsaGoal?.deadline,"2030-12-31");
+  assert.equal(validateContributions(base).tfsaGoal,undefined);
+  assert.equal(validateContributions({ ...base, tfsaPersonalGoalCents:-1 }).tfsaGoal,undefined);
+});

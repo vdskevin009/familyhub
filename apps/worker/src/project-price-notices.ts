@@ -173,7 +173,7 @@ export function projectPriceNotices(
       const label = domain === 'vehicle' ? (current as VehicleObservation).title : (current as PropertyObservation).address;
       candidates.push({
         key: noticeKey, groupKey: `project-price:${domain}:${listingId}`, evidenceKey: noticeKey,
-        source, kind: 'project-price', actionable: true, pushEligible: false, priority: 1,
+        source, kind: 'project-price', actionable: true, pushEligible: true, priority: 1,
         expiresAt: new Date(Date.parse(notice.after.checkedAt) + horizon).toISOString(),
         title: `${domain === 'vehicle' ? 'Vehicle' : 'Property'} : ${label} — ${money(notice.before.value)} → ${money(notice.after.value)}`,
         detail: `The asking price ${notice.after.value < notice.before.value ? 'fell' : 'rose'} from ${money(notice.before.value)} (checked ${dateLabel(notice.before.checkedAt)}) to ${money(notice.after.value)} (checked ${dateLabel(notice.after.checkedAt)}). ${domain === 'vehicle' ? 'Before taxes and fees.' : 'Both amounts are asking prices.'}`,

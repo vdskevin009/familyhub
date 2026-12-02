@@ -18,13 +18,14 @@ const priceKind = "project-price";
 const isStandardEvent = (event: StoredEvent) => event.kind !== priceKind && !isActionCategory(event.kind);
 const isPriceSource = (source: Candidate["source"]) => source === "vehicles" || source === "properties";
 const historyLimit = 500;
-type Stored = { priceCursors?: ProjectPriceState; monitoring?: Monitoring[]; insuranceDatesInitialized?: boolean; decisions?: Record<string, NotificationDecision>; lastAutomaticPushAt?: string; schema: 1; revision: string; initialized: Candidate["source"][]; seen: string[]; events: StoredEvent[]; preferences: NotificationPreferences; devices: Device[]; scannedAt?: string; sourceErrors: string[] };
-export type NotificationSnapshot = Omit<Stored, "schema" | "seen" | "initialized" | "devices" | "events" | "priceCursors"> & { events: NotificationEvent[]; devices: Omit<Device, "subscription" | "publicKey">[]; pushConfigured: boolean; publicKey: string | null; pushSetupError?: string; lifecycleSupported: true; projectPricesSupported?: true; deliveryPolicy: typeof notificationDeliveryPolicy };
+type PricePushDisk = { schema: 1; enabled: boolean; pending: Record<string, string[]> };
+type Stored = { pricePushEnabled?: boolean; priceCursors?: ProjectPriceState; monitoring?: Monitoring[]; insuranceDatesInitialized?: boolean; decisions?: Record<string, NotificationDecision>; lastAutomaticPushAt?: string; schema: 1; revision: string; initialized: Candidate["source"][]; seen: string[]; events: StoredEvent[]; preferences: NotificationPreferences; devices: Device[]; scannedAt?: string; sourceErrors: string[] };
+export type NotificationSnapshot = Omit<Stored, "schema" | "seen" | "initialized" | "devices" | "events" | "priceCursors" | "pricePushEnabled"> & { events: NotificationEvent[]; devices: Omit<Device, "subscription" | "publicKey">[]; pushConfigured: boolean; publicKey: string | null; pushSetupError?: string; lifecycleSupported: true; projectPricesSupported?: true; projectPricePushEnabled?: boolean; deliveryPolicy: typeof notificationDeliveryPolicy };
 /** Old PWA versions cannot render the additive actionable kinds. */
 export function notificationClientSnapshot(snapshot: NotificationSnapshot, actionAlerts: boolean, projectPrices = false): NotificationSnapshot {
   const events = snapshot.events.filter(event => (actionAlerts || !isActionCategory(event.kind)) && (projectPrices || event.kind !== priceKind));
   if (actionAlerts || projectPrices) events.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-  return { ...snapshot, events: events.slice(-historyLimit), ...(projectPrices ? {projectPricesSupported: true} : {}) };
+  return { ...snapshot, events: events.slice(-historyLimit), projectPricePushEnabled: projectPrices ? snapshot.projectPricePushEnabled : undefined, ...(projectPrices ? {projectPricesSupported: true} : {}) };
 }
 export class NotificationConflict extends Error {}
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -43,7 +44,7 @@ export class NotificationLibrary {
   }
   private async load(): Promise<Stored> {
     try {
-      const { actionableAlerts, projectPriceAlerts, ...legacy } = JSON.parse(await readFile(this.path, "utf8")) as Stored & { actionableAlerts?: unknown; projectPriceAlerts?: unknown };
+      const { actionableAlerts, projectPriceAlerts, projectPricePush, ...legacy } = JSON.parse(await readFile(this.path, "utf8")) as Stored & { actionableAlerts?: unknown; projectPriceAlerts?: unknown; projectPricePush?: unknown };
       // 2.30.2 validates nested field names strictly but preserves unknown top-level metadata.
       // Keep the original collections readable and writable by that worker during rollback.
       if (!legacy || !Array.isArray(legacy.events) || legacy.events.length > historyLimit
@@ -61,6 +62,20 @@ export class NotificationLibrary {
         data.priceCursors = validateProjectPriceState(extension.cursors);
         data.events = [...data.events, ...extension.events];
       }
+        if (projectPricePush !== undefined) {
+          const push = projectPricePush as Partial<PricePushDisk> | null;
+          if (!push || push.schema !== 1 || typeof push.enabled !== "boolean" || !push.pending
+            || typeof push.pending !== "object" || Array.isArray(push.pending) || Object.keys(push.pending).length > historyLimit
+            || Object.entries(push.pending).some(([id, ids]) => !idPattern.test(id) || !Array.isArray(ids) || !ids.length || ids.length > 20
+              || ids.some(device => typeof device !== "string" || !idPattern.test(device)))) throw new Error();
+          data.pricePushEnabled = push.enabled;
+          for (const event of data.events) {
+            const ids = push.pending[event.id];
+            if (push.enabled && event.kind === priceKind && event.active && !event.readAt && ids?.length) {
+              event.pushState = "pending"; event.pendingDeviceIds = ids;
+            }
+          }
+        }
       if (actionableAlerts !== undefined) {
         const a = actionableAlerts as Partial<ActionableDiskExtension> | null;
         if (!a || a.schema !== 1 || !Array.isArray(a.initialized) || a.initialized.some(k => !isActionCategory(k))
@@ -114,11 +129,17 @@ export class NotificationLibrary {
     const initialized = state.initialized.filter((k): k is ActionableKind => isActionCategory(k));
     const preferences = Object.fromEntries(actionCategories.map(k => [k, state.preferences[k]])) as ActionableDiskExtension["preferences"];
     const events = state.events.filter(e => isActionCategory(e.kind)).slice(-historyLimit);
-    const { priceCursors, ...shared } = state;
+    const { priceCursors, pricePushEnabled, ...shared } = state;
     const priceEvents = state.events.filter(e => e.kind === priceKind).slice(-historyLimit);
+    // Retain strict in-app-only price history on disk for older workers.
+    const safePriceHistory = priceEvents.map(({pendingDeviceIds: _pending, ...e}) => ({...e, pushState: "handled" as const}));
+    const pending = Object.fromEntries(priceEvents.filter(e => e.pushState === "pending" && e.pendingDeviceIds?.length)
+      .map(e => [e.id, e.pendingDeviceIds!]));
+    const projectPricePush: PricePushDisk = {schema: 1, enabled: pricePushEnabled === true, pending};
     await atomicJson(this.path, {
       ...shared,
-      ...(priceCursors || priceEvents.length ? { projectPriceAlerts: { schema: 1, cursors: priceCursors ?? {}, events: priceEvents } satisfies PriceDiskExtension } : {}),
+      ...(priceCursors || priceEvents.length ? { projectPriceAlerts: { schema: 1, cursors: priceCursors ?? {}, events: safePriceHistory } satisfies PriceDiskExtension } : {}),
+        projectPricePush,
       initialized: state.initialized.filter(k => !isActionCategory(k)),
       preferences: Object.fromEntries(Object.entries(state.preferences).filter(([k]) => !isActionCategory(k))),
       events: state.events.filter(isStandardEvent).slice(-historyLimit),
@@ -127,7 +148,7 @@ export class NotificationLibrary {
   }
   private async expose(state: Stored): Promise<NotificationSnapshot> {
     const { config, error } = await this.pushConfiguration();
-    return { lifecycleSupported: true, deliveryPolicy: notificationDeliveryPolicy, revision: state.revision, events: state.events.map(({ pendingDeviceIds: _recipients, ...e }) => ({ ...e, decision: this.decision(state, e) })), preferences: state.preferences, scannedAt: state.scannedAt, sourceErrors: state.sourceErrors, monitoring: state.monitoring, devices: state.devices.map(({ id, label, enabled, createdAt, lastDelivery }) => ({ id, label, enabled, createdAt, lastDelivery })), pushConfigured: Boolean(config), publicKey: config?.publicKey ?? null, ...(error ? { pushSetupError: error } : {}) };
+    return { lifecycleSupported: true, deliveryPolicy: notificationDeliveryPolicy, projectPricePushEnabled: state.pricePushEnabled === true, revision: state.revision, events: state.events.map(({ pendingDeviceIds: _recipients, ...e }) => ({ ...e, decision: this.decision(state, e) })), preferences: state.preferences, scannedAt: state.scannedAt, sourceErrors: state.sourceErrors, monitoring: state.monitoring, devices: state.devices.map(({ id, label, enabled, createdAt, lastDelivery }) => ({ id, label, enabled, createdAt, lastDelivery })), pushConfigured: Boolean(config), publicKey: config?.publicKey ?? null, ...(error ? { pushSetupError: error } : {}) };
   }
   private async pushConfiguration() {
     try { return { config: await this.configuration(), error: "" }; }
@@ -163,8 +184,9 @@ export class NotificationLibrary {
       state.decisions ??= {};
       const seen = new Set(state.seen), initial = new Set(state.initialized), current = new Map(candidates.map(c => [hash(c.key), c]));
       const pendingDeviceIds = state.devices.filter(d => d.enabled).map(d => d.id), hasDevice = pendingDeviceIds.length > 0;
+      const enabled = (kind: NotificationEvent["kind"]) => kind === priceKind ? state.pricePushEnabled === true : state.preferences[kind];
       const pendingState = (c: Candidate, baseline: boolean): NotificationEvent["pushState"] =>
-        !baseline && hasDevice && state.preferences[c.kind] && c.actionable === true && c.pushEligible === true ? "pending" : "handled";
+        !baseline && hasDevice && enabled(c.kind) && c.actionable === true && c.pushEligible === true ? "pending" : "handled";
       for (const event of state.events) {
         const candidate = current.get(event.id);
         if (candidate) {
@@ -226,7 +248,7 @@ export class NotificationLibrary {
         const candidate = current.get(event.id);
         // A failed source read cannot resolve a card or allow an alert based on stale evidence.
         if (!candidate) return false;
-        if (!event.active || event.readAt || !state.preferences[event.kind] || !candidate.pushEligible
+        if (!event.active || event.readAt || !enabled(event.kind) || !candidate.pushEligible
           || !event.expiresAt || Date.parse(event.expiresAt) <= now.getTime()) { event.pushState = "expired"; return false; }
         if (insuranceRenewal(candidate)) {
           // Read the single durable Today decision, never mirror it into another write.
@@ -283,7 +305,14 @@ export class NotificationLibrary {
         for (const kind of ["policy", "grocery", "claim-deadline", ...actionCategories] as const) if (value && value[kind] === undefined) value[kind] = state.preferences[kind];
         if (!value || notificationKinds.some(k => typeof value[k] !== "boolean") || Object.keys(value).some(k => !notificationKinds.includes(k as typeof notificationKinds[number]))) throw new Error("Invalid preferences.");
         state.preferences = { ...value };
-        for (const event of state.events) if (event.pushState === "pending" && !value[event.kind]) event.pushState = "handled";
+        for (const event of state.events) if (event.kind !== priceKind && event.pushState === "pending" && !value[event.kind]) event.pushState = "handled";
+      } else if (body.action === "project-price-push") {
+        if (Object.keys(body).some(k => !["expectedRevision", "action", "enabled"].includes(k)) || typeof body.enabled !== "boolean")
+          throw new Error("Invalid followed-listing push preference.");
+        state.pricePushEnabled = body.enabled;
+        if (!body.enabled) for (const event of state.events) if (event.kind === priceKind && event.pushState === "pending") {
+          event.pushState = "handled"; delete event.pendingDeviceIds;
+        }
       } else if (["read", "snooze", "resolve", "dismiss", "restore"].includes(String(body.action))) {
         if (Object.keys(body).some(k => !["expectedRevision", "action", "id", "snoozedUntil"].includes(k)) || body.action !== "snooze" && body.snoozedUntil !== undefined || typeof body.id !== "string" || !idPattern.test(body.id)) throw new Error("Invalid notification.");
         const event = state.events.find(e => e.id === body.id);

@@ -6,21 +6,22 @@ import { criteriaLabel, currentFact, localDay, projectDecision, vehicleAsks } fr
 import { ComparableSales } from './ComparableSales';
 import { ListingPhoto } from './ListingPhoto';
 import './opportunity-dossier.css';
+import type { PropertyWorksheet } from '../project-rating';
 
 const money = (n:number) => new Intl.NumberFormat('en-CA',{style:'currency',currency:'CAD',maximumFractionDigits:2}).format(n);
 const names:Record<string,string> = {budget:'Budget', bedrooms:'Bedrooms', neighbourhood:'Neighbourhood', entrances:'Separate entrances', suv:'Family SUV', used:'Used', area:'Metro Vancouver'};
-type Props = {kind:'property';card:PropertyCard} | {kind:'vehicle';card:VehicleCard;pool:VehicleCard[]};
+type Props = {kind:'property';card:PropertyCard;worksheet?:PropertyWorksheet;onWorksheet?:(value:PropertyWorksheet)=>void} | {kind:'vehicle';card:VehicleCard;pool:VehicleCard[]};
 
 function Citation({fact,label}:{fact:Evidence<unknown>;label:string}) {
   if (!fact.checkedAt || !fact.sourceUrl) return <small>Source needed</small>;
   return <a href={fact.sourceUrl} target="_blank" rel="noreferrer">{label} · <time dateTime={fact.checkedAt}>{localDay(Date.parse(fact.checkedAt))}</time></a>;
 }
-function PropertyAnalysis({card,at}:{card:PropertyCard;at:number}) {
+function PropertyAnalysis({card,at,worksheet,onWorksheet}:{card:PropertyCard;at:number;worksheet?:PropertyWorksheet;onWorksheet?:(value:PropertyWorksheet)=>void}) {
   const fee = card.monthlyStrataFeeCad;
   return <>
     <h4>Asking price vs. closed sales</h4>
     <p>Saved listings show asking prices. Use completed sales to assess the asking price.</p>
-    <ComparableSales card={card} at={at}/>
+    <ComparableSales card={card} at={at} worksheet={worksheet} onWorksheet={onWorksheet}/>
     <details><summary>Ownership costs and conditions</summary>
       {fee?.value!=null?<p>Documented strata fees: {money(fee.value)}/month. Over twelve months at that rate, {money(fee.value*12)} for this item alone. <Citation fact={fee} label="Fee source"/></p>:<p>Strata fees unknown. Confirm the tenure and fees for this lot.</p>}
       <p>Before making an offer, check Form B if applicable, special levies, the contingency reserve, the depreciation report and insurance. Include taxes, financing and repairs in ownership costs.</p>
@@ -52,16 +53,17 @@ export function OpportunityDossier(props:Props) {
   const {card}=props;
   const at = useOfferTime();
   return <section className="opportunity-dossier" aria-label="Opportunity analysis">
+
     <p className="decision-date">Analysis date: <time dateTime={new Date(at).toISOString()}>{localDay(at)}</time></p>
     <h3>{projectDecision(card,at)}</h3>
     <p>Asking price{card.priceCad.value==null?' unknown':' of '+money(card.priceCad.value)}{props.kind==='vehicle'?' before tax':''}. <Citation fact={card.priceCad} label="Observed price"/></p>
     <ListingPhoto key={card.primaryPhoto?.url} photo={card.primaryPhoto}
       label={props.kind === 'property' ? props.card.address : props.card.title} kind={props.kind}/>
     <details><summary>Reasons and confidence</summary>
-      <p><strong>{criteriaLabel(card,at).text}.</strong> Current offers rank first, then listings without a known criteria mismatch and with the most criteria confirmed. Missing evidence earns no match.{props.kind==='vehicle'?' A verified AWD preference breaks ties.':''} This is not a market price rating.</p>
+      <p><strong>{criteriaLabel(card,at).text}.</strong> Current dated offers are prioritized by the Value and fit score. Criteria fit and evidence coverage are not a market appraisal.</p>
       <ul>{card.criteria.map(c=><li key={c.id}><strong>{names[c.id]}</strong>{c.id==='bedrooms' && c.evidence.value!=null?' · '+String(c.evidence.value):''} · {c.id==='budget'&&!currentFact(card.priceCad,at)?'to reconfirm':c.pass===null?'needs evidence':c.pass?'strength':'does not match the project'}. <Citation fact={c.evidence} label="Evidence"/></li>)}</ul>
       <p>The assessment covers only the criteria documented in the listing. Confidence in market pricing remains limited. <Citation fact={card.statusEvidence} label="Observed status"/></p>
     </details>
-    {props.kind==='property'?<PropertyAnalysis card={props.card} at={at}/>:<VehicleAnalysis card={props.card} pool={props.pool} at={at}/>}
+    {props.kind==='property'?<PropertyAnalysis card={props.card} at={at} worksheet={props.worksheet} onWorksheet={props.onWorksheet}/>:<VehicleAnalysis card={props.card} pool={props.pool} at={at}/>}
   </section>;
 }

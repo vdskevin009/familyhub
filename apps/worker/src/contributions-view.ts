@@ -17,7 +17,7 @@ export type ContributionDisplayPlan = ContributionPlan & {
  weeklyTransactionIds?: string[];
  weeklySchedule?: { amountCents: number; weekday: number; assumption: string };
 };
-export type ContributionsConfig = {schema:1;timezone:string;daysPerMonth:number;plans:ContributionDisplayPlan[];sourcePersonalGoals?:SentGoalPolicy[]; ownerConfirmedPlaidGoals?: Partial<Record<"rrsp"|"resp", string>>};
+export type ContributionsConfig = {schema:1;timezone:string;daysPerMonth:number;plans:ContributionDisplayPlan[];sourcePersonalGoals?:SentGoalPolicy[]; tfsaPersonalGoalByYear?: Partial<Record<string, number>>;ownerConfirmedPlaidGoals?: Partial<Record<"rrsp"|"resp", string>>};
 function dateOnly(d:Date){return d.toISOString().slice(0,10)}
 function weeklyProjection(plan:ContributionDisplayPlan,today:string,included:{id:string;amountCents:number}[]) {
  if(!plan.weeklySchedule)return null;
@@ -80,7 +80,9 @@ export async function readContributionsView(directory:string,state:FinanceState,
      const facts=ownerRules ? await readPlaidContributionRows(directory,state,ownerRules,now).catch(()=>null) : null;
      const result=plaidContributionGoals(state,config,today,ownerRules,facts);
      const base=contributionsView(state,{...config,sourcePersonalGoals:[]},today,true,undefined,new Map(),true);
-     return {...base,tfsaTransfers:result.tfsaTransfers,unallocatedTransfers:result.unallocatedTransfers,
+     const tfsaTarget = config.tfsaPersonalGoalByYear?.[today.slice(0,4)];
+     const tfsaPersonalGoalCents = typeof tfsaTarget === "number" && Number.isSafeInteger(tfsaTarget) && tfsaTarget > 0 ? tfsaTarget : null;
+     return {...base,tfsaTransfers:result.tfsaTransfers,...(tfsaPersonalGoalCents === null ? {} : {tfsaPersonalGoalCents}),unallocatedTransfers:result.unallocatedTransfers,
        plans:base.plans.map((plan,i)=>{
          const sent=result.plans.get(plan.id)!;
          const display=config.plans[i];

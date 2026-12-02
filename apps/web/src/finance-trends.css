@@ -181,3 +181,8 @@
 .trend-day-picker { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; color:var(--muted); font-size:.8rem; }
 .trend-day-picker input { flex:1; min-width:0; max-width:220px; accent-color:var(--accent); }
 .trend-headline h2 { margin:0; font-size:.92rem; font-weight:650; color:var(--muted); }
+
+.trend-overview .trend-headline { grid-template-columns:minmax(0,1fr) auto; }
+.trend-overview .trend-total { grid-column:1; }
+.trend-overview .trend-difference { grid-area:1 / 2; justify-self:end; align-self:start; }
+.trend-overview .trend-reference-status,.trend-overview .trend-no-reference { grid-column:1 / -1; }

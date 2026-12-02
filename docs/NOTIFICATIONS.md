@@ -47,3 +47,7 @@ The new on-disk `projectPriceAlerts` extension holds cursors and up to 500 price
 The rollback regression compiles the pinned 2.30.3 release and exercises alternating readers and writers on a synthetic private history. The HTTP regression writes fictitious observations and following decisions into an isolated worker and exercises its ordinary startup scan. The Playwright suite opens the bell and each listing dossier and checks keyboard return, source dates, missing evidence and previous-worker behaviour on four screen widths. These are browser captures of the implementation with fictitious listings.
 
 [Mobile notification](visuals/project-price-notices/after-mobile-390.png) · [Dated price evidence](visuals/project-price-notices/evidence-property-390.png) · [Earlier worker](visuals/project-price-notices/old-worker-390.png)
+
+### Followed-listing price changes
+
+On a current paired PC, the Notifications preferences include “Price changes on followed listings”. It is off until explicitly enabled. Enabling does not send prior changes. New evidence-backed changes use the existing shared quiet hours, daily budget, privacy-safe wording and exact item links. In-app price history still works while delivery is disabled. The existing FamilyHub identity and per-device enrollment are required; no keys, permissions, subscriptions or deliveries are created by upgrading.
