@@ -13,6 +13,7 @@ await mkdir(output, { recursive: true });
 const tempRoot = await realpath(tmpdir());
 const browser = await chromium.launch({ headless: true,
     channel: process.env.FAMILYHUB_TEST_BROWSER_CHANNEL || (process.platform === "win32" ? "chrome" : undefined) });
+const cardMoney = cents => cents % 100 === 0 ? money(cents).replace(/\.00$/, '') : money(cents);
 const modes = ["clean", "mixed", "partial-at-goal", "empty", "wrong-bank", "no-policy"];
 const money = cents => new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD" }).format(cents / 100);
 
@@ -47,17 +48,17 @@ try {
                     await page.getByRole("button", {name: "Contributions", exact: true}).click();
                     for (const kind of ["rrsp", "resp"]) {
                         const card = page.getByRole("article", {name: kind.toUpperCase(), exact: true});
-                        const button = card.getByRole("button", {name: "View transfers sent"});
+                        const button = card.getByRole("button", {name: "History: view transfers sent"});
                         await button.waitFor();
                         const total = kind === "rrsp" ? 4375 : 2650;
                         const sent = mode === "empty" ? 0 : ["wrong-bank", "no-policy"].includes(mode) ? null : total;
                         const complete = mode === "empty" || mode === "clean";
                         const plan = fixture.config.plans.find(p => p.kind === kind);
-                        await card.locator(".contribution-identified dd").filter({hasText:sent === null ? "Not established" : money(sent)}).waitFor(); assert.equal(await card.locator(".contribution-identified dd").innerText(), sent === null ? "Not established" : money(sent));
+                        await card.locator(".contribution-identified dd").filter({hasText:sent === null ? "Not established" : cardMoney(sent)}).waitFor(); assert.equal(await card.locator(".contribution-identified dd").innerText(), sent === null ? "Not established" : cardMoney(sent));
                         assert.equal(await card.getByRole("progressbar").count(), complete ? 1 : 0);
                         const toggle = card.locator(".contribution-amount-toggle");
                         await toggle.click();
-                        assert.equal(await toggle.locator("strong").innerText(), complete ? money(Math.max(0, plan.personalGoalCents - sent)) : "Not established");
+                        assert.equal(await toggle.locator("strong").innerText(), complete ? cardMoney(Math.max(0, plan.personalGoalCents - sent)) : "Not established");
                         await toggle.click();
                         if (mode === "mixed" || mode === "partial-at-goal") {
                             assert.doesNotMatch(await card.innerText(), /Partial transfer history/);

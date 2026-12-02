@@ -1119,3 +1119,7 @@ Testing. Courses opens on saved Superstore / PC Express spending, showing verifi
 ## FH-UX-009 - Compact Today and Finance controls (Issue #363)
 
 Testing: Today shows each active action in its own card without a top-three gate. Finance Contributions keeps history and read-only refresh as compact icon actions, and tapping a goal toggles to the available remaining amount with reduced-motion support. Unknown remainder stays unknown. Spending places its info beside the total. Trends keeps reference detail behind the existing information control and places the day picker below the chart, with no change to reference calculations.
+
+## FH-UX-010 - Contribution goal card layout (Issue #365)
+
+Testing. Finances shows the observed or sent amount on the left and the progress ring on the right. The card footer holds both the Personal goal/Remaining toggle and labeled History action. Each uses a 44px minimum touch target and preserves keyboard focus and reduced motion. The reached state keeps the green ring and a single central check at 100% actual progress, without a completeness gate. Whole amounts omit trailing zeros; fractional and history amounts retain exact cents. Source limits, plan periods, coverage, arithmetic, and worker behavior are unchanged. Implementation: ContributionsView, contributions.css, and the Contributions browser fixtures.

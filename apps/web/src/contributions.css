@@ -13,9 +13,6 @@
   border-radius: 14px;
   padding: clamp(16px, 4vw, 22px);
 }
-.contribution-card .card-skeleton-details { grid-template-columns: 1fr; justify-items: center; }
-.contribution-card .card-skeleton-details .card-skeleton-circle { order: 0; width: clamp(90px,30vw,124px); }
-.contribution-card .card-skeleton-details .card-skeleton-lines { order: 1; justify-self: center; }
 .contribution-card header { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 6px 12px; }
 .contribution-card h2 { margin: 0; font-size: 1.35rem; letter-spacing: -.025em; }
 .contribution-card header p { margin: 3px 0 0; font-size: .82rem; }
@@ -102,20 +99,46 @@
   .contributions-view :is(button, summary):focus-visible { outline-color: Highlight; }
 }
 
-.contribution-goal-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(90px,33%); grid-template-rows:auto 1fr; column-gap:12px; row-gap:5px; }
-.contribution-goal-layout > header { grid-area:1 / 1; }
-.contribution-goal-layout .contribution-card-title { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; }
-.contribution-goal-layout .contribution-card-title p { margin:0; }
-.contribution-goal-layout > .contribution-figure { display:contents; }
-.contribution-goal-layout .contribution-figure.has-ring .contribution-summary { grid-area:2 / 1; min-width:0; margin:2px 0 0; }
-.contribution-goal-layout .contribution-personal-target { display:grid; justify-items:start; gap:2px; }
-.contribution-goal-layout .contribution-figure.has-ring > .contribution-ring { grid-area:1 / 2 / 3; width:100%; max-width:140px; align-self:start; justify-self:end; }
-.contribution-goal-layout > header { display: grid; grid-template-columns: minmax(0,1fr) 44px; align-items: center; gap: 0 4px; }
-.contribution-goal-layout .contribution-achieved { grid-area:2 / 1 / 3 / 3; }
-.contribution-goal-layout header .contribution-open { grid-area:1 / 2; }
+.contribution-goal-layout {
+  --contribution-ring-size: clamp(70px, 21vw, 92px);
+  display: grid;
+  grid-template-columns: minmax(0,1fr) var(--contribution-ring-size);
+  grid-template-rows: auto 1fr auto;
+  column-gap: clamp(8px, 3vw, 14px);
+  padding: clamp(12px, 3.8vw, 18px) clamp(12px, 4vw, 18px) 4px;
+  border-radius: 19px;
+}
+.contribution-goal-layout.reached {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--goal-state-ink) 10%, var(--surface)), var(--surface) 85%);
+  border-color: color-mix(in srgb, var(--goal-state-ink) 35%, var(--line));
+}
+.contribution-goal-layout > .contribution-card-title { grid-area: 1 / 1; display: flex; justify-content: flex-start; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.contribution-goal-layout .contribution-card-title h2 { font-size: 1.06rem; }
+.contribution-goal-layout .contribution-card-title p { margin: 0; color: var(--muted); }
+.contribution-goal-layout > .contribution-summary { grid-area: 2 / 1; min-width: 0; align-self: center; margin: 4px 0 0; }
+.contribution-goal-layout .contribution-identified { padding-block-end: 0; gap: 3px; }
+.contribution-goal-layout .contribution-identified dd { grid-row: 1; font-size: clamp(1.23rem, 6.1vw, 1.82rem); font-weight: 780; }
+.contribution-goal-layout > .contribution-ring { grid-area: 1 / 2 / 3; width: 100%; align-self: center; }
+.contribution-goal-layout .contribution-ring-outline { stroke-width: 10; }
+.contribution-goal-layout .contribution-ring-fill { stroke-linecap: round; }
+.contribution-goal-layout .contribution-ring-number { font-size: clamp(.94rem, 4.2vw, 1.17rem); }
+.contribution-goal-layout .contribution-ring-centre .goal-reached-check { width: 43%; height: auto; aspect-ratio: 1; background: none; color: var(--goal-state-ink); }
+.contribution-goal-layout .contribution-ring-centre .goal-reached-check svg { width: 82%; height: 82%; }
+.contribution-card-footer { grid-area: 3 / 1 / 4 / 3; display: flex; align-items: center; justify-content: space-between; gap: 4px; border-top: 1px solid var(--line); margin-top: 9px; padding-top: 1px; }
+.contribution-card-footer .contribution-amount-toggle { background: transparent; border: 0; padding-inline: 0 4px; gap: 5px; min-width: 0; justify-content: start; }
+.contribution-card-footer .contribution-amount-value { display: flex; align-items: baseline; flex-wrap: wrap; gap: 1px 6px; }
+.contribution-card-footer .contribution-amount-value > strong { font-size: .82rem; }
+.contribution-card-footer [data-mode="remaining"] strong { color: var(--finance-chart, var(--ink)); }
+.contribution-open { display: inline-flex; gap: 5px; align-items: center; justify-content: center; padding-inline: 5px; border: 0; background: transparent; cursor: pointer; font-size: .74rem; font-weight: 700; }
+.contribution-open svg { flex: none; }
 .contribution-refresh[aria-disabled="true"] { opacity: .65; cursor: default; }
-.contribution-goal-layout .contribution-ring-number { font-size:clamp(1.01rem,4.6vw,1.45rem); }
-.contribution-goal-layout .contribution-ring-centre .goal-reached-check { width:46%; height:auto; aspect-ratio:1; animation: contribution-check-in .24s ease-out both; }
-.contribution-goal-layout .contribution-ring-centre .goal-reached-check svg { width:57%; height:57%; }
+.contribution-card[aria-busy] .card-skeleton-details { grid-template-columns: minmax(0,1fr) clamp(64px, 19vw, 80px); align-items: center; justify-items: stretch; min-height: 72px; margin-block: 2px 7px; }
+.contribution-card[aria-busy] .card-skeleton-details .card-skeleton-circle { width:100%; order:2; }
+.contribution-card[aria-busy] .card-skeleton-details .card-skeleton-lines { order:1; justify-self:start; }
+@media (prefers-reduced-motion: no-preference) {
+  .contribution-goal-layout .goal-reached-check { animation: contribution-check-in .24s ease-out both; }
+}
 @keyframes contribution-check-in { from { transform:scale(.65); opacity:0; } to { transform:scale(1); opacity:1; } }
-@media (prefers-reduced-motion:reduce) { .contribution-goal-layout .goal-reached-check { animation:none; } }
+@media (forced-colors: active) {
+  .contribution-goal-layout .contribution-ring-centre .goal-reached-check { color: Highlight; }
+}

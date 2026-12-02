@@ -99,7 +99,7 @@ try {
       } else await page.goto(entry + "?view=contributions");
       const chart = page.getByRole("progressbar"), rrsp = page.locator(".contribution-card").first();
       const unavailable = page.getByRole("article", { name: "RESP", exact: true }).getByText("Not established", {exact:true});
-      const show = rrsp.getByRole("button", { name: "View transfers sent", exact: true });
+      const show = rrsp.getByRole("button", { name: "History: view transfers sent", exact: true });
       await show.waitFor();
       assert.equal(await chart.count(), 1);
       assert.equal(await chart.getAttribute("value"), "50");

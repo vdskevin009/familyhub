@@ -75,7 +75,7 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
     await page.screenshot({ path: join(output, "mobile-contributions.png") });
     await details.click();
-    await rrsp.getByRole("button", { name: "View transfers sent" }).click();
+    await rrsp.getByRole("button", { name: "History: view transfers sent" }).click();
     const remaining = page.getByRole("dialog").locator("dl div").filter({ has: page.getByText("Remaining to send", { exact: true }) });
     assert.equal(await remaining.locator("dd").innerText(), "Not established");
     await page.keyboard.press("Escape");
@@ -114,7 +114,7 @@ try {
     await page.getByRole("button", { name: "Refresh contributions", exact: true }).click();
     await rrsp.getByRole("progressbar").waitFor();
     assert.equal(await notice.count(), 0);
-    assert.match(await rrsp.locator(".contribution-identified dd").innerText(), /0\.00/);
+    assert.match(await rrsp.locator(".contribution-identified dd").innerText(), /\$0\b/);
     assert.deepEqual(errors, []);
     assert.deepEqual(unexpected, []);
     console.log("PASS 390x844: first-load partial details, scoped contribution goals, missing amount unknown, spending, trends, unaffected accounts, refreshed coverage.");

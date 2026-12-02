@@ -15,6 +15,7 @@ import "../contributions.css";
 
 const title = (kind: ContributionCard["kind"]) => kind.toUpperCase();
 const money = (cents: number, currency: string) => new Intl.NumberFormat("en-CA", { style: "currency", currency, maximumFractionDigits: 2 }).format(cents / 100);
+const cardMoney = (cents: number, currency: string) => new Intl.NumberFormat("en-CA", { style: "currency", currency, minimumFractionDigits: cents % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 }).format(cents / 100);
 const date = (day: string) => new Intl.DateTimeFormat("en-CA", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(day + "T12:00:00Z"));
 type RingValue = Pick<ContributionCard, "goalCents" | "beneficiary" | "deadline" | "from" | "currency"> & { cents: number; evaluatedOn: string };
 function GoalRing({ plan, sentCents, cents, evaluatedOn, identifiedOnly = false }: { plan: ContributionCard; sentCents: number; cents: number; evaluatedOn: string; identifiedOnly?: boolean }) {
@@ -31,7 +32,7 @@ function GoalRing({ plan, sentCents, cents, evaluatedOn, identifiedOnly = false 
         <circle className="contribution-ring-outline" cx="60" cy="60" r="52" />
         <circle className="contribution-ring-track" cx="60" cy="60" r="52" />
         <circle data-ring-fill={identifiedOnly ? undefined : true} data-identified-fill={identifiedOnly ? true : undefined} className="contribution-ring-fill" cx="60" cy="60" r="52" pathLength="100"
-          strokeDashoffset={100 - Math.min(100, percent)} />
+          strokeDashoffset={100 - Math.min(100, percent)} opacity={percent === 0 ? 0 : undefined} />
       </svg>
       <div className="contribution-ring-centre">
         {completed ? <span className="goal-reached-check" role="img" aria-label="Personal goal reached"><Check strokeWidth={3} /></span> : <span className={compact ? "contribution-ring-number compact" : "contribution-ring-number"}>{label}{identifiedOnly && <span className="sr-only"> of personal goal recorded.</span>}</span>}
@@ -68,24 +69,23 @@ function TransferGoalCard({ plan, previous, evaluatedOn, onOpen }: { plan: Contr
   const tone = goalVisualState(plan, evaluatedOn);
   const reached = tone === "reached";
   return <article className={`contribution-card contribution-goal-layout${reached ? " reached" : ""}`} aria-labelledby={`contribution-${plan.kind}`} data-goal-tone={tone}>
-    <header>
-      <div className="contribution-card-title"><h2 id={`contribution-${plan.kind}`}>{title(plan.kind)}</h2>{plan.beneficiary && <p>{plan.beneficiary}</p>}</div>
-      {status === "complete" && tone !== "neutral" && <span className="goal-tone-caption contribution-achieved">{goalStateLabel[tone]}</span>}
+    <header className="contribution-card-title"><h2 id={`contribution-${plan.kind}`}>{title(plan.kind)}</h2>{plan.beneficiary && <p>{plan.beneficiary}</p>}</header>
+    {status === "complete" && tone !== "neutral" && <span className="sr-only">{goalStateLabel[tone]}</span>}
+    <dl className="contribution-summary">
+      <div className="contribution-identified">
+        <dt>{status === "partial" && sentCents !== null ? "Transfers observed" : "Transfers sent"}</dt>
+        <dd>{sentCents === null ? "Not established" : <span data-goal-amount="" aria-label={money(sentCents, plan.currency)}>{cardMoney(cents, plan.currency)}</span>}</dd>
+      </div>
+    </dl>
+    {sentCents === null ? <UnconfirmedGoalRing /> : <GoalRing plan={plan} evaluatedOn={evaluatedOn} sentCents={sentCents} cents={cents} identifiedOnly={status !== "complete"} />}
+    <footer className="contribution-card-footer">
+      <button type="button" className="contribution-amount-toggle" data-mode={showRemaining ? "remaining" : "goal"} onClick={() => setShowRemaining(value => !value)}
+        aria-label={`${amountLabel}: ${amount}. Show ${showRemaining ? "personal goal" : "remaining amount"}`}>
+        <span key={amountLabel} className="contribution-amount-value"><span>{amountLabel}</span><strong>{displayCents === null ? amount : cardMoney(displayCents, plan.currency)}</strong></span>
+        <ArrowLeftRight size={15} aria-hidden="true" />
+      </button>
       <TransferHistoryButton onOpen={onOpen} />
-    </header>
-    <div className="contribution-figure has-ring">
-      <dl className="contribution-summary">
-        <div className="contribution-identified"><dt>{status === "partial" && sentCents !== null ? "Transfers observed" : "Transfers sent"}</dt><dd>{sentCents === null ? "Not established" : <><span data-goal-amount="" aria-label={money(sentCents, plan.currency)}>{money(cents, plan.currency)}</span></>}</dd></div>
-        <div className="contribution-personal-target"><dt className="sr-only">Goal amount</dt><dd>
-          <button type="button" className="contribution-amount-toggle" onClick={() => setShowRemaining(value => !value)}
-            aria-label={`${amountLabel}: ${amount}. Show ${showRemaining ? "personal goal" : "remaining amount"}`}>
-            <span key={amountLabel} className="contribution-amount-value"><span>{amountLabel}</span><strong>{amount}</strong></span>
-            <ArrowLeftRight size={15} aria-hidden="true" />
-          </button>
-        </dd></div>
-      </dl>
-      {sentCents === null ? <UnconfirmedGoalRing /> : <GoalRing plan={plan} evaluatedOn={evaluatedOn} sentCents={sentCents} cents={cents} identifiedOnly={status !== "complete"} />}
-    </div>
+    </footer>
   </article>;
 }
 
@@ -120,8 +120,8 @@ function RecordedTransfers({ goal, currency }: { goal: SourcePersonalGoal; curre
 
 type SummarySelection = { heading: string; summary: TransferSummary };
 function TransferHistoryButton({ onOpen }: { onOpen: () => void }) {
-  return <button type="button" className="contribution-open icon-button" onClick={onOpen} aria-haspopup="dialog"
-    aria-label="View transfers sent" title="View transfers sent"><History size={18} aria-hidden="true" /></button>;
+  return <button type="button" className="contribution-open" onClick={onOpen} aria-haspopup="dialog"
+    aria-label="History: view transfers sent" title="View transfers sent"><History size={16} aria-hidden="true" /> History</button>;
 }
 
 function TransferAmount({ summary }: { summary: TransferSummary }) {
@@ -176,7 +176,7 @@ export default function ContributionsView({ worker, embedded = false, refreshSlo
         <p>{error ? "Data unavailable" : "Private goal not configured"}</p><span>No amount assumed</span></article>;
       return <TransferGoalCard key={kind} plan={plan} previous={previous[kind]} evaluatedOn={snapshot.evaluatedOn} onOpen={() => setSelected(plan)} />;
     })}
-      {loading && !snapshot && <article className="contribution-card" aria-busy="true" aria-label="TFSA"><h2>TFSA</h2><CardSkeleton layout="lines" /></article>}
+      {loading && !snapshot && <article className="contribution-card" aria-busy="true" aria-label="TFSA"><h2>TFSA</h2><CardSkeleton layout="details" /></article>}
       {snapshot?.tfsaGoal && <TransferGoalCard plan={snapshot.tfsaGoal} previous={previous.tfsa} evaluatedOn={snapshot.evaluatedOn} onOpen={() => setSelected(snapshot.tfsaGoal!)} />}
       {snapshot && !snapshot.tfsaGoal && <article className="contribution-card" aria-label="TFSA"><header><h2>TFSA</h2>{snapshot.tfsaTransfers && <TransferHistoryButton onOpen={() => snapshot.tfsaTransfers && setSelected({ heading: "TFSA transfers", summary: snapshot.tfsaTransfers })} />}</header>
         {snapshot.tfsaTransfers ? <TransferAmount summary={snapshot.tfsaTransfers} /> :

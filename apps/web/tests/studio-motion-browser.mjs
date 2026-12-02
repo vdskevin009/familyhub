@@ -144,11 +144,11 @@ try {
     await page.getByRole("button", { name: "Contributions", exact: true }).click();
     const rrsp = page.getByRole("article", { name: "RRSP", exact: true });
     const progress = rrsp.getByRole("progressbar");
-    const show = rrsp.getByRole("button", { name: baseline ? "View RRSP contributions" : "View transfers sent", exact: true });
+    const show = rrsp.getByRole("button", { name: baseline ? "View RRSP contributions" : "History: view transfers sent", exact: true });
     await show.waitFor();
     assert.equal(await progress.getAttribute("value"), "37.5");
     if (!baseline) await rrsp.locator(".contribution-amount-toggle").click();
-    assert.match(await rrsp.innerText(), /\$2,500\.00/);
+    assert.match(await rrsp.innerText(), baseline ? /\$2,500\.00/ : /\$2,500\b/);
     if (!baseline) assert.equal(await page.getByRole("button", { name: "Refresh", exact: true }).count(), 0, "Contributions does not offer a competing ledger refresh");
     assert.equal(await page.getByRole("button", { name: "Refresh contributions", exact: true }).count(), 1);
     await fit(page);
@@ -195,7 +195,7 @@ try {
       await observed.locator(".contribution-ring-number").filter({hasText:/38%/}).waitFor(); assert.equal(await observed.locator(".contribution-ring-number").evaluate(e => e.firstChild.textContent), "38%");
       assert.equal(await observed.locator(".contribution-ring-centre > :not(.contribution-ring-number)").count(), 0);
       assert.doesNotMatch(await rrsp.innerText(), /Partial transfer history/);
-      assert.match(await rrsp.innerText(), /\$1,500\.00/);
+      assert.match(await rrsp.innerText(), /\$1,500\b/);
       assert.equal(await rrsp.locator("[data-ring-fill], progress, meter, [aria-valuenow], [aria-valuetext]").count(), 0);
       const tone = await observed.evaluate(el => {
         const fill = getComputedStyle(el.querySelector("[data-identified-fill]")).stroke;

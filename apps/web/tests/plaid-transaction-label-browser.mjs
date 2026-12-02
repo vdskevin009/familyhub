@@ -124,8 +124,8 @@ try {
     await section.getByRole("button").getByText(updatedLabels.groceries, { exact: true }).waitFor();
     await tabs.getByRole("button", { name: "Contributions", exact: true }).click();
     const goal = page.getByRole("article", { name: "RRSP" });
-    assert.equal(await goal.locator(".contribution-identified dd").innerText(), "$18.00");
-    await goal.getByRole("button", { name: "View transfers sent" }).click();
+    assert.equal(await goal.locator(".contribution-identified dd").innerText(), "$18");
+    await goal.getByRole("button", { name: "History: view transfers sent" }).click();
     const sheet = page.getByRole("dialog", { name: "Transfers sent" });
     const recorded = sheet.getByRole("heading", { name: "Recorded transfers" }).locator("..");
     assert.equal(await recorded.getByRole("listitem").count(), 1);
