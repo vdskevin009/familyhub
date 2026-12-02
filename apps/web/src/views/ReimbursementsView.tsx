@@ -622,10 +622,10 @@ export default function ReimbursementsView({ hub }: Props) {
         <div className="reimbursement-filter-group">
           <small>Workflow</small>
           <div className="reimbursement-filter-chips">
-            <button type="button" className={`filter-chip ${workflowFilter === "open" ? "active" : ""}`} onClick={() => setWorkflowFilter("open")}>Open <span>{workflowCounts.open}</span></button>
-            <button type="button" className={`filter-chip ${workflowFilter === "closed" ? "active" : ""}`} onClick={() => setWorkflowFilter("closed")}>Closed <span>{workflowCounts.closed}</span></button>
-            <button type="button" className={`filter-chip ${workflowFilter === "ignore" ? "active" : ""}`} onClick={() => setWorkflowFilter("ignore")}>Ignore <span>{workflowCounts.ignore}</span></button>
-            <button type="button" className={`filter-chip ${workflowFilter === "all" ? "active" : ""}`} onClick={() => setWorkflowFilter("all")}>All <span>{scopedCases.length}</span></button>
+            <button type="button" className={`filter-chip ${workflowFilter === "open" ? "active" : ""}`} aria-pressed={workflowFilter === "open"} onClick={() => setWorkflowFilter("open")}>Open <span>{workflowCounts.open}</span></button>
+            <button type="button" className={`filter-chip ${workflowFilter === "closed" ? "active" : ""}`} aria-pressed={workflowFilter === "closed"} onClick={() => setWorkflowFilter("closed")}>Closed <span>{workflowCounts.closed}</span></button>
+            <button type="button" className={`filter-chip ${workflowFilter === "ignore" ? "active" : ""}`} aria-pressed={workflowFilter === "ignore"} onClick={() => setWorkflowFilter("ignore")}>Ignore <span>{workflowCounts.ignore}</span></button>
+            <button type="button" className={`filter-chip ${workflowFilter === "all" ? "active" : ""}`} aria-pressed={workflowFilter === "all"} onClick={() => setWorkflowFilter("all")}>All <span>{scopedCases.length}</span></button>
           </div>
         </div>
         <div className="reimbursement-filter-group">
@@ -669,7 +669,7 @@ export default function ReimbursementsView({ hub }: Props) {
     {linkedRecord && paired && <details className="claim-dossier-coverage"><summary>{coverageWarnings.length ? `${coverageWarnings.length} collection${coverageWarnings.length === 1 ? "" : "s"} to review` : "Collection status and freshness"}</summary>{coveragePanel}<p>Check Sources for recent collection dates and coverage.</p></details>}
     <section className="reimbursement-history" aria-labelledby="reimbursement-history-title" aria-busy={busy && !linkedRecord}>
       <div className="reimbursement-history-heading">
-        <h2 id="reimbursement-history-title">{busy && !linkedRecord ? "Claims" : workflowFilter === "open" && !linkedRecord ? "Open claims" : workflowFilter === "closed" && !linkedRecord ? "Closed claims" : `${filteredCases.length} claims`}{!busy && workflowFilter !== "open" && <span> · Newest first</span>}</h2>
+        <h2 id="reimbursement-history-title">{busy && !linkedRecord ? "Loading claims" : workflowFilter === "open" && !linkedRecord ? "Open claims" : workflowFilter === "closed" && !linkedRecord ? "Closed claims" : `${filteredCases.length} claims`}{!busy && workflowFilter !== "open" && <span> · Newest first</span>}</h2>
         {selectableVisibleCases.length > 0 && <button type="button" className="text-action" disabled={!paired || bulkIgnoring || pending.length > 0} onClick={() => { setSelecting(value => !value); setSelectedClaimIds(new Set()); }}>{selecting ? "Done" : "Select"}</button>}
       </div>
       {selecting && selectableVisibleCases.length > 0 && <div className="claims-bulk-actions" role="toolbar" aria-label="Bulk claim actions">
