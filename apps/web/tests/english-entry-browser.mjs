@@ -37,7 +37,7 @@ try {
        const sourceNav=p.getByRole("navigation",{name:"Document sources",exact:true});
        for(const name of ["Invoices","Desjardins","Blue Cross"]) assert.equal(await sourceNav.getByRole("button",{name,exact:true}).count(),1);
      }
-     if(view==="contributions") await p.getByRole("heading",{name:"Contributions",exact:true}).waitFor();
+     if(view==="contributions") await p.getByRole("navigation", {name: "Finances", exact: true}).getByRole("button", {name: "Contributions", exact: true}).and(p.locator('[aria-current="page"]')).waitFor();
      if(view==="groceries") assert.equal(await p.getByRole("button",{name:"Purchases",exact:true}).isVisible(),true);
 
      const text=await p.locator("main").evaluate(el=>[el.innerText,...[...el.querySelectorAll("[aria-label],[title],[alt],[placeholder]")].flatMap(n=>["aria-label","title","alt","placeholder"].map(k=>n.getAttribute(k)||""))].join("\n"));

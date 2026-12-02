@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronRight } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowLeftRight, Check, History, RefreshCw } from "lucide-react";
 import type { WorkerConfig } from "../types";
 import { useAnimatedGoalCents } from "../ui/useAnimatedGoalCents";
 import { CardSkeleton } from "../ui/CardSkeleton";
@@ -56,6 +57,10 @@ function UnconfirmedGoalRing() {
 function TransferGoalCard({ plan, previous, evaluatedOn, onOpen }: { plan: ContributionCard; previous?: RingValue; evaluatedOn: string; onOpen: () => void }) {
   const goal = plan.sourcePersonalGoal;
   const { sentCents, remainingCents, status } = goal;
+  const [showRemaining, setShowRemaining] = useState(false);
+  const amountLabel = showRemaining ? "Remaining" : "Personal goal";
+  const displayCents = showRemaining ? remainingCents : plan.goalCents;
+  const amount = displayCents === null ? "Not established" : money(displayCents, plan.currency);
   const scope = useMemo(() => ({}), [plan.kind, plan.goalCents, plan.deadline, plan.from, plan.beneficiary, plan.currency]);
   const sameGoal = previous?.goalCents === plan.goalCents && previous.deadline === plan.deadline && previous.from === plan.from && previous.beneficiary === plan.beneficiary && previous.currency === plan.currency;
   const initial = previous ? (sameGoal && evaluatedOn >= previous.evaluatedOn ? previous.cents : sentCents ?? 0) : 0;
@@ -66,16 +71,21 @@ function TransferGoalCard({ plan, previous, evaluatedOn, onOpen }: { plan: Contr
     <header>
       <div className="contribution-card-title"><h2 id={`contribution-${plan.kind}`}>{title(plan.kind)}</h2>{plan.beneficiary && <p>{plan.beneficiary}</p>}</div>
       {status === "complete" && tone !== "neutral" && <span className="goal-tone-caption contribution-achieved">{goalStateLabel[tone]}</span>}
+      <TransferHistoryButton onOpen={onOpen} />
     </header>
     <div className="contribution-figure has-ring">
       <dl className="contribution-summary">
         <div className="contribution-identified"><dt>{status === "partial" && sentCents !== null ? "Transfers observed" : "Transfers sent"}</dt><dd>{sentCents === null ? "Not established" : <><span data-goal-amount="" aria-label={money(sentCents, plan.currency)}>{money(cents, plan.currency)}</span></>}</dd></div>
-        <div className="contribution-personal-target"><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
-        {remainingCents !== null && <div><dt>Remaining to send</dt><dd>{money(remainingCents, plan.currency)}</dd></div>}
+        <div className="contribution-personal-target"><dt className="sr-only">Goal amount</dt><dd>
+          <button type="button" className="contribution-amount-toggle" onClick={() => setShowRemaining(value => !value)}
+            aria-label={`${amountLabel}: ${amount}. Show ${showRemaining ? "personal goal" : "remaining amount"}`}>
+            <span key={amountLabel} className="contribution-amount-value"><span>{amountLabel}</span><strong>{amount}</strong></span>
+            <ArrowLeftRight size={15} aria-hidden="true" />
+          </button>
+        </dd></div>
       </dl>
       {sentCents === null ? <UnconfirmedGoalRing /> : <GoalRing plan={plan} evaluatedOn={evaluatedOn} sentCents={sentCents} cents={cents} identifiedOnly={status !== "complete"} />}
     </div>
-    <button type="button" className="contribution-open" onClick={onOpen}>View transfers sent<ChevronRight size={18} aria-hidden="true" /></button>
   </article>;
 }
 
@@ -109,9 +119,12 @@ function RecordedTransfers({ goal, currency }: { goal: SourcePersonalGoal; curre
 }
 
 type SummarySelection = { heading: string; summary: TransferSummary };
-function TransferAmount({ heading, summary, onOpen }: {
-  heading: string; summary: TransferSummary; onOpen: (selection: SummarySelection) => void;
-}) {
+function TransferHistoryButton({ onOpen }: { onOpen: () => void }) {
+  return <button type="button" className="contribution-open icon-button" onClick={onOpen} aria-haspopup="dialog"
+    aria-label="View transfers sent" title="View transfers sent"><History size={18} aria-hidden="true" /></button>;
+}
+
+function TransferAmount({ summary }: { summary: TransferSummary }) {
   const goal = summary.sourcePersonalGoal;
   const observed = goal.status === "partial";
   return <div>
@@ -119,13 +132,10 @@ function TransferAmount({ heading, summary, onOpen }: {
         <dt>{observed ? "Posted transfers observed" : "Transfers sent"}</dt>
         <dd>{goal.sentCents === null ? "Not established" : money(goal.sentCents, summary.currency)}</dd>
       </div></dl></div>
-      <button type="button" className="contribution-open" onClick={() => onOpen({ heading: heading + " transfers", summary })}>
-        View transfers sent<ChevronRight size={18} aria-hidden="true" />
-      </button>
   </div>;
 }
 
-export default function ContributionsView({ worker, embedded = false }: { worker: WorkerConfig; embedded?: boolean }) {
+export default function ContributionsView({ worker, embedded = false, refreshSlot }: { worker: WorkerConfig; embedded?: boolean; refreshSlot?: HTMLElement | null }) {
   const [snapshot, setSnapshot] = useState<ContributionsSnapshot | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -156,7 +166,7 @@ export default function ContributionsView({ worker, embedded = false }: { worker
     return () => controller.abort();
   }, [worker.Endpoint, worker.ApiKey, attempt]);
   return <section className="view-stack contributions-view">
-    {embedded ? <div className="compact-heading"><h2>Contributions</h2><button type="button" className="button secondary" aria-disabled={loading} onClick={() => { if (!loading) setAttempt(n => n + 1); }}>Refresh contributions</button></div> : <PageHeader title="Contributions"><button type="button" className="button secondary" aria-disabled={loading} onClick={() => { if (!loading) setAttempt(n => n + 1); }}>Refresh</button></PageHeader>}
+    {embedded ? refreshSlot && createPortal(<button type="button" className="icon-button contribution-refresh" aria-label="Refresh contributions" title="Refresh contributions" aria-disabled={loading} onClick={() => { if (!loading) setAttempt(n => n + 1); }}><RefreshCw size={18} aria-hidden="true" /></button>, refreshSlot) : <PageHeader title="Contributions"><button type="button" className="button secondary" aria-disabled={loading} onClick={() => { if (!loading) setAttempt(n => n + 1); }}>Refresh</button></PageHeader>}
     <div role="status" className={error ? "notice" : "sr-only"}>{loading ? "Loading contributions." : error || "Contributions loaded."}</div>
     {snapshot && <FinanceImportNotice gaps={[...new Set(snapshot.plans.flatMap(plan => contributionGaps(plan, snapshot)))]} />}
     <div className="contribution-cards">{(["rrsp", "resp"] as const).map(kind => {
@@ -168,8 +178,8 @@ export default function ContributionsView({ worker, embedded = false }: { worker
     })}
       {loading && !snapshot && <article className="contribution-card" aria-busy="true" aria-label="TFSA"><h2>TFSA</h2><CardSkeleton layout="lines" /></article>}
       {snapshot?.tfsaGoal && <TransferGoalCard plan={snapshot.tfsaGoal} previous={previous.tfsa} evaluatedOn={snapshot.evaluatedOn} onOpen={() => setSelected(snapshot.tfsaGoal!)} />}
-      {snapshot && !snapshot.tfsaGoal && <article className="contribution-card" aria-label="TFSA"><header><h2>TFSA</h2></header>
-        {snapshot.tfsaTransfers ? <TransferAmount heading="TFSA" summary={snapshot.tfsaTransfers} onOpen={setSelected} /> :
+      {snapshot && !snapshot.tfsaGoal && <article className="contribution-card" aria-label="TFSA"><header><h2>TFSA</h2>{snapshot.tfsaTransfers && <TransferHistoryButton onOpen={() => snapshot.tfsaTransfers && setSelected({ heading: "TFSA transfers", summary: snapshot.tfsaTransfers })} />}</header>
+        {snapshot.tfsaTransfers ? <TransferAmount summary={snapshot.tfsaTransfers} /> :
           <p className="contribution-state">This PC has not supplied TFSA transfer history.</p>}</article>}
     </div>
     <Sheet open={selected !== null} onClose={() => setSelected(null)} title={selected && "summary" in selected ? selected.heading : "Transfers sent"} className="contribution-sheet" resetScrollOnOpen>

@@ -1115,3 +1115,7 @@ Testing: mobile Overview, Offers, Compare, Market and Activity place dated curre
 ## Courses spending-first entry and receipt comparison — FH-GROCERY-016 (#361)
 
 Testing. Courses opens on saved Superstore / PC Express spending, showing verified final receipts by month with drill-in to the exact deduplicated source records. Confirmation estimates remain available but outside the paid bars; missing months never become zero. Compare stays a separate action, preserving item quantities, date and provenance, showing the amount actually paid and a signed difference only for complete, like-for-like item-only baskets with no differing adjustments. Sources, review, matching and private import behavior are unchanged. Refines FH-GROCERY-015 without restoring the old Catalogue or Cheaper elsewhere navigation.
+
+## FH-UX-009 - Compact Today and Finance controls (Issue #363)
+
+Testing: Today shows each active action in its own card without a top-three gate. Finance Contributions keeps history and read-only refresh as compact icon actions, and tapping a goal toggles to the available remaining amount with reduced-motion support. Unknown remainder stays unknown. Spending places its info beside the total. Trends keeps reference detail behind the existing information control and places the day picker below the chart, with no change to reference calculations.

@@ -165,6 +165,7 @@ export default function FinancesView({
             return query.has("from") ? "expenses" : "investments";
         });
     const [weeklyRefresh, setWeeklyRefresh] = useState(0);
+    const [contributionRefreshSlot, setContributionRefreshSlot] = useState<HTMLSpanElement | null>(null);
     const [chosenWeeklyMonth, setChosenWeeklyMonth] = useState("");
     const [registerReadFailed, setRegisterReadFailed] = useState(false);
     const goals = useDashboardContributions(hub.worker, weeklyRefresh, tab === "weekly");
@@ -574,7 +575,7 @@ export default function FinancesView({
             <PageHeader
                 title="Finances"
             >
-                {tab !== "contributions" && <button
+                {tab === "contributions" ? <span ref={setContributionRefreshSlot} /> : <button
                     className="button secondary"
                     disabled={!paired || busy || loading}
                     onClick={() => void refresh()}
@@ -602,7 +603,7 @@ export default function FinancesView({
                 <button type="button" className={tab === "expenses" ? "active" : ""} aria-pressed={tab === "expenses"} onClick={() => switchSpending("expenses")}>Monthly</button>
                 <button type="button" className={tab === "weekly" ? "active" : ""} aria-pressed={tab === "weekly"} onClick={() => switchSpending("weekly")}>Weekly</button>
             </div>}
-            {tab === "contributions" && <ContributionsView worker={hub.worker} embedded />}
+            {tab === "contributions" && <ContributionsView worker={hub.worker} embedded refreshSlot={contributionRefreshSlot} />}
             {paired && tab === "expenses" && <FinanceImportNotice gaps={expenseGaps} />}
             {paired && tab === "trends" && !trend && <FinanceImportNotice gaps={state?.transactionGaps ?? []} />}
 

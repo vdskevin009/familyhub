@@ -113,6 +113,9 @@ try {
         await click(filters); await filterDialog.getByLabel("View", { exact: true }).selectOption("month"); await filterDialog.getByLabel("Month", { exact: true }).selectOption("9"); await filterDialog.getByRole("button", { name: "View results" }).click();
         assert.equal(await page.locator(".finance-totals").first().innerText(), total);
         const info = page.getByRole("button", { name: "Information: How spending is calculated", exact: true });
+        const headingAmount = await page.locator(".finance-category-total strong").boundingBox();
+        const helpIcon = await info.boundingBox();
+        assert.ok(Math.abs(headingAmount.y + headingAmount.height / 2 - helpIcon.y - helpIcon.height / 2) < 2, "Spending help shares the total row");
         await click(info); const infoDialog = page.getByRole("dialog", { name: "How spending is calculated", exact: true }); await bounded(infoDialog);
         assert.match(await infoDialog.innerText(), /Principal and interest/); await page.keyboard.press("Escape"); assert(await info.evaluate(el => el === document.activeElement));
         await page.screenshot({ path: join(output, `finances-${width}.png`) });

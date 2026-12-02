@@ -120,7 +120,7 @@ try {
     assert.equal(await page.locator(".bottom-nav button").count(), 5);
     const nav = page.locator(".bottom-nav:visible, .app-rail nav:visible");
     assert.equal(await nav.locator('button[aria-current="page"]' ).getAttribute("aria-label") ?? await nav.locator('button[aria-current="page"]' ).innerText(), "Today");
-    assert.equal(await page.locator(activeCards).count(), 3);
+    assert.ok(await page.locator(activeCards).count() > 3, "All actions are shown without expansion");
     assert.equal(await page.getByText("LOCAL_ONLY_STALE_CARD", { exact: false }).count(), 0);
     assert.equal(await page.locator(".source-indicators .source-dot.ready").count(), 7, "Source bars show availability only, beside the explicit source label");
     const leadingAction = page.locator(activeCards).first();
@@ -148,7 +148,8 @@ try {
     await amounts.getByText(/Reading, hiding or resolving a card does not prove savings/).waitFor();
     await noOverflow(page, "Amounts " + width); await page.keyboard.press("Escape");
 
-    await page.getByRole("button", { name: /^View all \d+ actions$/ }).click();
+    assert.equal(await page.locator(activeCards).count(), Number(await page.locator(".today-action-count").innerText()), "Every active action has its own visible card");
+    assert.ok(await page.locator(".today-action-list .opportunity-card").first().evaluate(card => getComputedStyle(card).borderRadius !== "0px"), "Additional actions retain card surfaces");
     const claimCard = page.locator(activeCards).filter({ has: page.locator('a[href*="view=reimbursements"]') }).first();
     const claimHref = await claimCard.getByRole("link").getAttribute("href");
     const claimId = new URL(claimHref, base).searchParams.get("record");
@@ -244,7 +245,6 @@ try {
       state.failed = true;
       await page.getByRole("button", { name: "Refresh priorities", exact: true }).click();
       await page.locator(".today-source-status").filter({ hasText: "1 source to review" }).waitFor();
-      await page.getByRole("button", { name: /^View all \d+ actions$/ }).click();
       await page.getByRole("heading", { name: "Sources need refreshing", exact: true }).waitFor();
       await page.locator(".today-source-status").click();
       await page.locator("dialog[open]").getByRole("heading", { name: "Mortgage", exact: true }).waitFor();
@@ -254,8 +254,6 @@ try {
       await page.locator(".today-source-status").click();
       await page.locator(".recovery-tile").getByText("Needs review", { exact: true }).waitFor();
       await page.keyboard.press("Escape");
-      const showStaleActions = page.getByRole("button", { name: /^View all \d+ actions$/ });
-      if (await showStaleActions.isVisible()) await showStaleActions.click();
       await page.locator('.opportunity-card[data-domain="claims"] .opportunity-evidence-state').getByText("Older data", { exact: true }).first().waitFor();
       await context.setOffline(true);
       await page.getByText("Connection interrupted", { exact: true }).waitFor();

@@ -147,6 +147,7 @@ try {
     const show = rrsp.getByRole("button", { name: baseline ? "View RRSP contributions" : "View transfers sent", exact: true });
     await show.waitFor();
     assert.equal(await progress.getAttribute("value"), "37.5");
+    if (!baseline) await rrsp.locator(".contribution-amount-toggle").click();
     assert.match(await rrsp.innerText(), /\$2,500\.00/);
     if (!baseline) assert.equal(await page.getByRole("button", { name: "Refresh", exact: true }).count(), 0, "Contributions does not offer a competing ledger refresh");
     assert.equal(await page.getByRole("button", { name: "Refresh contributions", exact: true }).count(), 1);

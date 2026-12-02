@@ -576,7 +576,7 @@ try {
         await plan.click();
         await page.getByRole("dialog", {name: "RRSP personal goal"}).getByRole("button", {name: "Open all contributions"}).click();
         await page.waitForURL(url => url.searchParams.get("view") === "contributions" || (url.searchParams.get("view") === "finances" && url.searchParams.get("tab") === "contributions"));
-        await page.getByRole("heading", {name: "Contributions", exact: true}).waitFor();
+        await page.getByRole("navigation", {name: "Finances", exact: true}).getByRole("button", {name: "Contributions", exact: true}).and(page.locator('[aria-current="page"]')).waitFor();
         await pairThroughSettings(page, otherWorker, secondKey, "scope-b");
         await page.getByRole("button", { name: /Goals unavailable/ }).waitFor();
         assert.equal(await page.locator("[data-goal-amount]").count(), 0, "Switching the paired source clears the previous amounts");
