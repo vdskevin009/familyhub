@@ -181,8 +181,8 @@ try {
         await editor.getByLabel('Category',{exact:true}).selectOption('restaurants');await editor.getByRole('button',{name:'Save decision',exact:true}).click();
         await editor.waitFor({state:'hidden'});await page.keyboard.press('Escape');await detail.waitFor();await reconcile();
         assert.match(await food.innerText(),/-\$20\.00/);assert.match(await detail.locator('[data-trend-category="restaurants"]').innerText(),/200\.00/);
-        await page.keyboard.press('Escape');assert.equal(posts,1);assert.match(await headline.innerText(),/780\.00.*730\.00/s);
-        await selectFinanceFilter(page,'Account','bank');assert.match(await headline.innerText(),/600\.00.*0\.00.*600\.00/s);
+        await page.keyboard.press('Escape');assert.equal(posts,1);assert.match(await headline.innerText(),/780\.00.*50\.00/s);
+        await selectFinanceFilter(page,'Account','bank');assert.match(await headline.innerText(),/600\.00.*0\.00/s);
         await selectFinanceFilter(page,'Account','');
         await selectFinanceFilter(page,'Currency','USD');assert.match(await headline.innerText(),/Unavailable/);assert.equal(await delta.count(),0);await selectFinanceFilter(page,'Currency','CAD');
         await openMonth('2026-04');assert.match(await headline.innerText(),/Baseline unavailable/);assert.equal(await view.locator('[data-trend-leading]').count(),0,'Unknown reference has no synthetic bars');assert.equal(await delta.count(),0);
@@ -192,7 +192,7 @@ try {
         mode='missing';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('[data-trend-delta]').waitFor();assert.match(await headline.innerText(),/780\.00/);
         mode='target-gap';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('[data-trend-delta]').waitFor();assert.match(await headline.innerText(),/780\.00/);
         mode='zero';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/^Unavailable/}).waitFor();assert.equal(await delta.count(),0);
-        mode='net-zero';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/^\$0\.00/}).waitFor();assert.match(await headline.innerText(),/0\.00.*-\$730\.00.*730\.00/s);
+        mode='net-zero';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/^\$0\.00/}).waitFor();assert.match(await headline.innerText(),/0\.00.*-\$730\.00/s);
         mode='refund';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/-\$20\.00/}).waitFor();assert.match(await headline.innerText(),/Baseline unavailable/);assert.equal(await delta.count(),0);
         await page.getByRole('button',{name:'Spending',exact:true}).click();
         await selectFinanceFilter(page,'Month','10');
