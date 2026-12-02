@@ -40,3 +40,17 @@ test("conflicting explicit order identities cannot inflate monthly totals",()=>{
  const a=make("a");a.receipt.reference="123456789012345";a.automaticImport={kind:"pc-express-gmail",orderId:"999456789012345",importedAt:"2026-11-14T00:00:00Z",sourceMessageIds:[]};
  const result=pcExpressMonthlySpending([a]);assert.equal(result.months.length,0);assert.equal(result.conflicts,1);
 });
+
+test("Superstore history returns only the deduplicated receipts that contribute to paid totals", () => {
+ const reviewed = make("real-receipt", 28.45, "final-receipt", "2026-11-02");
+ reviewed.receipt.store = "Real Canadian Superstore";
+ reviewed.receipt.reference = "123456789012345";
+ const estimate = make("estimate", 29.11, "confirmation", "2026-11-01");
+ estimate.receipt.reference = reviewed.receipt.reference;
+ const other = make("other", 11.12, "final-receipt", "2026-11-03");
+ other.receipt.store = "Co-op";
+ const result = pcExpressMonthlySpending([estimate, reviewed, other], true);
+ assert.equal(result.months[0].paid, 28.45);
+ assert.deepEqual(result.paidReceipts.get("2026-11CAD")?.map(r => r.id), ["real-receipt"]);
+ assert.equal(result.duplicates, 1);
+});

@@ -1108,3 +1108,7 @@ Testing. In Today and Contributions, recorded eligible outgoing transfers that r
 ## Mortgage refreshed mobile workflow - FH-MORTGAGE-008 (#361)
 
 Testing: mobile Overview, Offers, Compare, Market and Activity place dated current loan terms, private quotes, comparable fee-aware costs, public observations and documented expiry/appointment dates in separate views. Existing report archive and thresholds remain accessible. Market chart has pointer scrubbing and keyboard date access; comparison bars, view transitions and offer detail respect reduced motion. No mortgage evidence, model or external action changes. Source: MortgageAssistant, MortgageCompactView and synthetic browser acceptance.
+
+## Courses spending-first entry and receipt comparison — FH-GROCERY-016 (#361)
+
+Testing. Courses opens on saved Superstore / PC Express spending, showing verified final receipts by month with drill-in to the exact deduplicated source records. Confirmation estimates remain available but outside the paid bars; missing months never become zero. Compare stays a separate action, preserving item quantities, date and provenance, showing the amount actually paid and a signed difference only for complete, like-for-like item-only baskets with no differing adjustments. Sources, review, matching and private import behavior are unchanged. Refines FH-GROCERY-015 without restoring the old Catalogue or Cheaper elsewhere navigation.

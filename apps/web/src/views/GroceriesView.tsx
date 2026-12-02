@@ -101,15 +101,17 @@ export default function GroceriesView({ config, initialRecordId }: { config: Wor
     if (!edit) return;
     setSources(await Promise.all(edit.record.sources.map(s => groceryRequest<SourceBytes>(config, `/groceries/${edit.record.id}/sources/${s.hash}`))));
   }
+  const [launch, setLaunch] = useState<{ id: string; trigger: HTMLButtonElement }>();
   const summary = monthlySummary(records, month), duplicates = edit ? possibleDuplicates({ ...edit.record, receipt: edit.receipt }, records) : [];
 
   return <section className="view-stack grocery-view" aria-busy={!ready}>
+    {ready ? <GroceryMonthlySpending records={records} offline={offline} onReceipt={(record, trigger) => setLaunch({ id: record.id, trigger })} /> : <p role="status">Loading grocery history…</p>}
     <div className="grocery-section-heading"><h2>Recent purchases</h2><button className="button secondary" disabled={busy || !paired} onClick={() => void action(refresh)}><RefreshCw size={16} />Refresh</button></div>
     {error && <Notice error onDismiss={() => setError("")}>{error}</Notice>}{notice && <Notice onDismiss={() => setNotice("")}>{notice}</Notice>}
     {busy && <p role="status">Working… Imported sources are kept.</p>}
     {offline && <p className="grocery-warning">This device shows cached history. Connect to the PC and refresh to see the latest purchases.</p>}
-    <GroceryMonthlySpending records={records} offline={offline} />
-    <GroceryPurchases config={config} records={records} onReview={r => void action(() => open(r))} /><details className="grocery-purchase-tools" open={toolsOpen} onToggle={event => setToolsOpen(event.currentTarget.open)}><summary>Sources and tools</summary><section id="grocery-ticket-import" className="grocery-import" aria-label="Add a receipt">
+
+    <GroceryPurchases config={config} records={records} receiptLaunch={launch} onReview={r => void action(() => open(r))} /><details className="grocery-purchase-tools" open={toolsOpen} onToggle={event => setToolsOpen(event.currentTarget.open)}><summary>Sources and tools</summary><section id="grocery-ticket-import" className="grocery-import" aria-label="Add a receipt">
       <div><ShoppingBasket size={25} /><h2>One receipt, multiple photos if needed</h2><p>Take photos from top to bottom with a little overlap. Keep all photos for the same receipt together.</p></div>
       <input ref={cameraInput} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" aria-label="Take a photo of the receipt" onChange={e => void addFiles(e.target.files)} disabled={busy} />
       <input ref={fileInput} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,text/plain" multiple aria-label="Choose photos or a digital receipt" onChange={e => void addFiles(e.target.files)} disabled={busy} />

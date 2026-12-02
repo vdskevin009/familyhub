@@ -72,3 +72,21 @@ export function purchaseScenarioStores(plan: GroceryPlan, record: GroceryRecord,
       historical:covered.some(l=>l.scenario&&(l.scenario.ageDays>7||l.price?.kind==="receipt"||!!l.price?.evidence.until&&l.price.evidence.until<today)),limited:covered.some(l=>(l.scenario?.limits.length??0)>0)};
   });
 }
+
+// A signed whole-receipt difference is only meaningful on the same products, quantities and monetary basis.
+export function strictReceiptBasketDelta(record: GroceryRecord, store: ReturnType<typeof purchaseScenarioStores>[number]): number | null {
+  const receipt = record.receipt;
+  if (record.status !== "saved" || record.duplicateOf || !record.reviewedAt || receipt.sourceType !== "final-receipt"
+    || !/\b(?:superstore|pc\s*(?:express|x))\b/i.test(receipt.store)
+    || store.name === "Superstore" || !store.complete || store.normalized === null || !Number.isFinite(store.normalized)
+    || store.nonlocal || store.historical || store.multiContext || store.lines.length !== receipt.items.length
+    || typeof receipt.total !== "number" || !Number.isFinite(receipt.total) || receipt.total < 0) return null;
+  const cents = (n: number) => Math.round(n * 100);
+  if (!store.lines.every(({line, price, confidence, scenario, comparisonEvidence, formatEvidence}) =>
+    price && !price.substitution && !comparisonEvidence && !formatEvidence && confidence === "verified" && !scenario
+    && !line.uncertain && typeof line.amount === "number" && Number.isFinite(line.amount) && line.amount >= 0
+    && line.quantity !== null && line.quantity > 0 && line.size !== null && line.size > 0 && !!line.unit)) return null;
+  if ([receipt.delivery, receipt.service, receipt.tip, receipt.tax, receipt.discount].some(v => v !== null && v !== undefined && v !== 0)
+    || receipt.items.reduce((sum, line) => sum + cents(line.amount!), 0) !== cents(receipt.total)) return null;
+  return (cents(store.normalized) - cents(receipt.total)) / 100;
+}

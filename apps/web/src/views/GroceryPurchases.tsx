@@ -6,7 +6,7 @@ import type { WorkerConfig } from "../types";
 import { groceryRequest } from "../grocery-api";
 import { groceryCache } from "../grocery-cache";
 import { purchaseAmountLabel, purchaseDate, purchaseStatus, purchaseLineBlockers, purchaseSourceSummary, recentPcExpressPurchases } from "../grocery-purchases";
-import { purchaseScenarioStores } from "../grocery-purchase-scenarios";
+import { strictReceiptBasketDelta, purchaseScenarioStores } from "../grocery-purchase-scenarios";
 import { validatePurchaseResolution, type PurchaseResolution } from "../../../worker/src/grocery-purchase-resolution";
 import { estimatedSourceLine } from "../../../worker/src/grocery-purchase-evidence";
 import { packagePrice } from "../grocery-price-display";
@@ -19,7 +19,8 @@ import GroceryReferenceLeads from "./GroceryReferenceLeads";
 const money = (n: number | null, currency: string | null) => n === null || !currency ? "Amount unknown" : packagePrice(n, currency);
 const dateLabel = (date: string | null) => date ? new Intl.DateTimeFormat("en-CA", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(date + "T12:00:00Z")) : "Date unknown";
 const sourceFormat = (line: GroceryItem) => `${line.quantity ?? "?"} × ${line.size ?? "?"} ${line.unit === "each" ? "units" : line.unit || "unknown pack size"}`;
-export default function GroceryPurchases({ config, records, onReview }: { config: WorkerConfig; records: GroceryRecord[]; onReview: (r: GroceryRecord) => void }) {
+export default function GroceryPurchases({ config, records, receiptLaunch, onReview }: { config: WorkerConfig; records: GroceryRecord[]; receiptLaunch?: { id: string; trigger: HTMLButtonElement }; onReview: (r: GroceryRecord) => void }) {
+  const handledLaunch = useRef<typeof receiptLaunch>(undefined);
   const [plan, setPlan] = useState<GroceryPlan>(emptyPlan), [selected, setSelected] = useState<string | null>(null), [status, setStatus] = useState("Lecture des prix.");
   const opener = useRef<HTMLButtonElement | null>(null);
   const dialogEntry = useRef<string | null>(null), dialogUrl = useRef<string | null>(null), closing = useRef(false), afterClose = useRef<(() => void) | null>(null);
@@ -86,10 +87,12 @@ export default function GroceryPurchases({ config, records, onReview }: { config
   function requestClose(next?: () => void) { if (closing.current) return; afterClose.current = next ?? null; closing.current = true; if (dialogEntry.current && history.state?.familyhubPurchaseDialog === dialogEntry.current) history.back(); else finishClose(); }
   function close() { requestClose(); }
   function openDetails(id: string, trigger: HTMLButtonElement) { if (closing.current) return; opener.current = trigger; dialogUrl.current = location.href; dialogEntry.current = crypto.randomUUID(); history.pushState({ ...history.state, familyhubPurchaseDialog: dialogEntry.current }, "", location.href); setSelected(id); }
+  useEffect(() => { if (receiptLaunch && handledLaunch.current !== receiptLaunch && active.some(r => r.id === receiptLaunch.id)) { handledLaunch.current = receiptLaunch; openDetails(receiptLaunch.id, receiptLaunch.trigger); } }, [receiptLaunch, active]);
   function totals(r: GroceryRecord, compact = false) {
-    return purchaseScenarioStores(plan, r, undefined, resolution, records).map(store => <div className="grocery-purchase-store" key={store.name}>
+    return purchaseScenarioStores(plan, r, undefined, resolution, records).map(store => { const delta = strictReceiptBasketDelta(r, store); return <div className="grocery-purchase-store" key={store.name}>
       <div className="grocery-purchase-store-heading"><span>{store.name}</span><strong>{store.normalized === null ? "Unavailable" : !store.complete ? "Incomplete basket" : money(store.normalized, r.receipt.currency)}</strong></div>
       {store.normalized !== null && !store.complete && <small><strong>Subtotal for only {store.covered} item{store.covered > 1 ? "s" : ""}: {money(store.normalized, r.receipt.currency)}</strong> · {store.missing} without prices</small>}
+      {delta !== null && <small className="grocery-basket-delta"><strong>{delta > 0 ? "+" : delta < 0 ? "−" : ""}{money(Math.abs(delta), r.receipt.currency)}</strong> vs paid receipt · estimate</small>}
       {compact ? <small>{!store.complete ? "Partial " : ""}{store.covered}/{store.count} · including {store.estimated} estimated{store.nonlocal ? " · Non-local" : store.historical ? "  · Historical" : ""}</small> : <>
       <small><strong>{store.estimated ? "Estimated prorated scenario" : store.complete ? "Verified comparison" : "Incomplete comparison"}</strong></small>
       <small>{store.covered}/{store.count} compared, including {store.estimated} estimated · {store.verified} verified{!store.complete ? " · partial subtotal" : ""}</small>
@@ -97,10 +100,9 @@ export default function GroceryPurchases({ config, records, onReview }: { config
       {store.observationDates.length > 0 && <small>Observed prices: {store.observationDates.join(", ")}.</small>}
       {!store.complete && store.missingProducts.length > 0 && <p className="grocery-purchase-detail-note">No prices for: {store.missingProducts.join(", ")}. No amount is included for these items.</p>}
       {store.comparisonOnly && !store.estimated && <small>Prices observed on {store.observationDates.join(", ")} · comparable pack sizes; SKU and brand may differ.</small>}
-      {store.sourceEstimate !== null && store.normalized !== null && <small>For the same items: source {r.receipt.sourceType === "final-receipt" ? "recorded" : "estimated"} {money(store.sourceEstimate, r.receipt.currency)} · observed difference {money(Math.round((store.sourceEstimate - store.normalized) * 100) / 100, r.receipt.currency)}. Excludes fees and taxes. This is not an order saving.</small>}
       {store.multiContext && <p className="grocery-purchase-detail-note">Prices are from different stores or channels. No single local basket was confirmed.</p>}
       </>}
-    </div>);
+    </div>; });
   }
   function cards(rows: GroceryRecord[], archive = false) {
     return <div className="grocery-purchase-cards">{rows.map(r => <article className="grocery-purchase-card" key={r.id}>
@@ -112,7 +114,7 @@ export default function GroceryPurchases({ config, records, onReview }: { config
       <button className="grocery-purchase-more" onClick={event => { openDetails(r.id, event.currentTarget); }} aria-label={`More details for purchase on ${purchaseDate(r) || "unknown date"}`}>More details<ChevronRight size={15} aria-hidden="true" /></button>
     </article>)}</div>;
   }
-  return <section className="view-stack grocery-purchases" aria-label="Purchases and comparisons" data-purchase-dialog-url={record ? dialogUrl.current ?? undefined : undefined}>
+  return <section id="grocery-compare" className="view-stack grocery-purchases" aria-label="Purchases and comparisons" data-purchase-dialog-url={record ? dialogUrl.current ?? undefined : undefined}>
     <p className="grocery-purchase-intro">PC Express · purchases in the last 30 days</p>
     {status && <p role="status">{status}</p>}
     {resolutionStatus && <p role="status">{resolutionStatus}</p>}
