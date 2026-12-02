@@ -10,7 +10,7 @@ import { fetchInvoices, fetchBlueCrossStatus, syncBlueCross, fetchDesjardinsStat
 import type { BlueCrossSyncStatus, BlueCrossSyncResult, DesjardinsSyncStatus, DesjardinsSyncResult } from "../worker";
 import ReconciliationQueue from "./ReconciliationQueue";
 import { manualMatchExpenseId, manualMatchUnavailableReason } from "../reconciliation-triage";
-import ClaimCard from "./ClaimCard";
+import ClaimCard, { claimNeedsAttention } from "./ClaimCard";
 import { CardSkeleton } from "../ui/CardSkeleton";
 import ClaimDossier from "./ClaimDossier";
 import { FilterButton, FilterChips, Notice, PageHeader, SearchField, Sheet, SkeletonList, useSessionValue, type ActiveFilter } from "../ui/primitives";
@@ -82,6 +82,7 @@ export default function ReimbursementsView({ hub }: Props) {
   const [reviewingExpense, setReviewingExpense] = useState("");
   const [busy, setBusy] = useState(() => Boolean(hub.worker.Endpoint.trim() && hub.worker.ApiKey.trim()));
   const [error, setError] = useState("");
+  const [refreshError, setRefreshError] = useState("");
   const [invoiceNotice, setInvoiceNotice] = useState<string | null>(null);
   const [lastSuccess, setLastSuccess] = useState("");
   const [savingId, setSavingId] = useState("");
@@ -130,7 +131,7 @@ export default function ReimbursementsView({ hub }: Props) {
     const epoch = ++refreshEpoch.current;
     const invoiceRequest = fetchInvoices(hub.worker);
     if (!quiet) {
-      setBusy(true); setError("");
+      setBusy(true); setRefreshError("");
       const isCurrent = () => epoch === refreshEpoch.current && connection === activeConnection.current;
       void fetchBlueCrossStatus(hub.worker).then(status => { if (isCurrent()) setBlueCrossStatus(status); }).catch(() => {});
       void fetchDesjardinsStatus(hub.worker).then(status => { if (isCurrent()) setDesjardinsStatus(status); }).catch(() => {});
@@ -160,7 +161,7 @@ export default function ReimbursementsView({ hub }: Props) {
     } catch (err) {
       if (epoch !== refreshEpoch.current || connection !== activeConnection.current) return;
       if (quiet) throw err;
-      setError(err instanceof Error ? err.message : "The PC results could not be refreshed.");
+      setRefreshError(err instanceof Error ? err.message : "The PC results could not be refreshed.");
     } finally { if (epoch === refreshEpoch.current && connection === activeConnection.current) setBusy(false); }
   }
 
@@ -183,7 +184,7 @@ export default function ReimbursementsView({ hub }: Props) {
     activeConnection.current = paired ? { worker: hub.worker } : null;
     setWorkerVersion(""); setBlueCrossStatus(null); setDesjardinsStatus(null); setLastSuccess("");
     setBlueCrossBusy(false); setDesjardinsBusy(false);
-    if (!paired) { setBusy(false); setInvoiceNotice(null); return; }
+    if (!paired) { setBusy(false); setRefreshError(""); setInvoiceNotice(null); return; }
     void refresh();
     void testWorker(hub.worker).then(health => { if (!stopped) setWorkerVersion(health.version || ""); }).catch(() => { if (!stopped) setWorkerVersion(""); });
     return () => { stopped = true; activeConnection.current = null; ++refreshEpoch.current; };
@@ -438,6 +439,12 @@ export default function ReimbursementsView({ hub }: Props) {
     });
   }, [endDate, filters, invoiceById, query, sourceFilter, startDate, workflowScopedCases, linkedRecord, linkedQueue, model.cases]);
 
+  const priorityGroups = useMemo(() => {
+    if (linkedRecord || workflowFilter !== "open") return [{ label: "", items: filteredCases }];
+    const needsAttention = filteredCases.filter(claimNeedsAttention);
+    return [{ label: "Needs attention", items: needsAttention }, { label: "In progress", items: filteredCases.filter(item => !claimNeedsAttention(item)) }]
+      .filter(group => group.items.length > 0);
+  }, [filteredCases, linkedRecord, workflowFilter]);
   const selectableVisibleCases = useMemo(() => filteredCases.filter(item =>
     reimbursementWorkflowStatus(item) !== "ignore" && Boolean(workflowExpenseId(item))),
     [filteredCases]);
@@ -506,19 +513,22 @@ export default function ReimbursementsView({ hub }: Props) {
     {preparingExpense && <Suspense fallback={<SkeletonList label="Loading claim preparation" />}><PrepareClaim key={preparingExpense} expenseId={preparingExpense}
       initialInsurer={preparingInsurer || (preparingNextInsurer === "Desjardins" ? "desjardins" : preparingNextInsurer === "Blue Cross" ? "blue-cross" : undefined)}
       config={hub.worker} onClose={() => setPreparingExpense("")} /></Suspense>}
-    <Sheet open={Boolean(reviewingExpense)} onClose={() => setReviewingExpense("")} title="Reimbursement details" description={reviewingCase ? `${reviewingCase.Member} · ${healthcareTitle(reviewingCase)}` : "Evidence and preparation"}>
+    <Sheet open={Boolean(reviewingExpense)} onClose={() => setReviewingExpense("")} title="Reimbursement details" className="claims-review-sheet" description={reviewingCase ? `${reviewingCase.Member} · ${healthcareTitle(reviewingCase)}` : "Evidence and preparation"}>
       {reviewingExpense && <ClaimDossier key={reviewingExpense + ":" + reviewingCase?.NextInsurer} expenseId={reviewingExpense} initialInsurer={insurerFor(reviewingCase)} config={hub.worker} remaining={reviewingCase?.PotentialRemaining} sourceRevision={dossierRevision(reviewingCase)} preparationAllowed={Boolean(reviewingCase && reimbursementWorkflowStatus(reviewingCase) === "open" && !reviewingCase.InferredFromInsurer)} onPrepare={insurer => beginPreparation(reviewingExpense, insurer)} />}
     </Sheet>
     <PageHeader title={linkedRecord ? "Reimbursement" : "Claims"} subtitle={linkedCase ? `${healthcareTitle(linkedCase)} · ${linkedCase.Member === "unknown" ? "Member to confirm" : linkedCase.Member} · ${dossierDate(linkedCase.ServiceDate)}` : paired ? lastSuccess ? `Updated ${new Date(lastSuccess).toLocaleTimeString("en-CA", { hour: "2-digit", minute: "2-digit" })}` : "Saved results" : "Saved on this device"}>
       <button type="button" className={paired && busy ? "today-source-status claims-source-checking" : "button secondary"} onClick={() => setSourcesOpen(true)} aria-haspopup="dialog">{paired && busy ? <><span className="source-indicators" aria-hidden="true"><span className="source-dot loading" /></span><span role="status">Checking sources…</span></> : <>Sources{paired && coverageWarnings.length ? " · !" : ""}</>}</button>
       <button type="button" className="icon-button" aria-label="Refresh reimbursements" disabled={!paired || busy || pending.length > 0 || bulkIgnoring} onClick={() => void refresh()}><RefreshCw size={18} className={busy ? "spin" : ""} /></button>
     </PageHeader>
+
     {paired && !linkedRecord && coveragePanel}
-    <Sheet open={sourcesOpen} onClose={() => setSourcesOpen(false)} title="Sources & sync" description="Update collects a preview and uses automatic sign-in when configured. Reconnect opens the PC browser for verification. Review before applying changes.">
+    <Sheet open={sourcesOpen} onClose={() => setSourcesOpen(false)} title="Sources & sync" className="claims-review-sheet" description="Update collects a preview and uses automatic sign-in when configured. Reconnect opens the PC browser for verification. Review before applying changes.">
       <div className="source-tools">
+      {refreshError && <Notice error>{refreshError}</Notice>}
       {error && <Notice error onDismiss={() => setError("")}>{error}</Notice>}
+
       <p>Saved records appear in DJ/BC. Claims may move to Closed; only unmatched records enter To reconcile.</p>
-      <button type="button" className="button secondary" disabled={!paired || busy} onClick={() => void refresh()}>Refresh saved claims</button>
+      <button type="button" className="button secondary" disabled={!paired || busy} onClick={() => { setSourcesOpen(false); void refresh(); }}>Refresh saved claims</button>
     <section className="bluecross-sync" aria-label="Blue Cross portal sync">
       <button type="button" className="button secondary compact-button" disabled={!paired || !workerVersionAtLeast(workerVersion, "2.14.0") || pending.length > 0 || blueCrossBusy || desjardinsBusy || portalBusy} onClick={() => void reconnect("bluecross")}>Reconnect Blue Cross on PC</button>
       {reconnects.bluecross?.state === "running" && <small role="status">Complete sign-in and any verification in the Blue Cross window on your PC. The preview continues automatically; you can reopen this panel to check progress.</small>}
@@ -558,6 +568,7 @@ export default function ReimbursementsView({ hub }: Props) {
       </div>
     </Sheet>
 
+    {refreshError && <div className="claims-refresh-error" role="status"><span>{model.cases.length || model.unmatched.length ? "Showing saved claims" : "Could not refresh claims"}</span><button type="button" className="text-action" onClick={() => void refresh()}>Try again</button></div>}
     {invoiceNotice && <Notice error>{invoiceNotice}</Notice>}
     {error && <Notice error onDismiss={() => setError("")}>{error}</Notice>}
     {workerVersion && !manualActionsAvailable && <div className="banner error" role="status"><AlertTriangle size={17} />PC worker {workerVersion} is outdated for manual reimbursement matching. Update/restart the FamilyHub worker to {manualReconciliationWorkerVersion} or later, then refresh this page.</div>}
@@ -570,28 +581,25 @@ export default function ReimbursementsView({ hub }: Props) {
         Claims
       </button>
       <button type="button" className={(linkedRecord ? linkedQueue && !filteredCases.length : screen === "reconcile") ? "active" : ""} aria-pressed={linkedRecord ? linkedQueue && !filteredCases.length : screen === "reconcile"} onClick={() => { setLinkedRecord(null); setScreen("reconcile"); }}>
-        To reconcile <span>{model.unmatched.length}</span>
+        To reconcile {!busy && <span>{model.unmatched.length}</span>}
       </button>
     </section>}
 
     {(linkedRecord ? !linkedQueue || filteredCases.length > 0 : screen === "claims") ? <>
+    {!linkedRecord && <section className="claims-compact-controls" aria-label="Filter reimbursement history">
+      <label className="claims-member"><span className="sr-only">Family member</span>
+        <select value={personScope} onChange={event => selectScope(event.target.value as ReimbursementPersonScope)}>
+          {(["all", "Kevin", "Jasmine", "Nathan"] as const).map(scope => <option key={scope} value={scope}>{scope === "all" ? "All family" : scope}</option>)}
+        </select>
+      </label>
+      <FilterButton count={activeFilterCount + (query.trim() ? 1 : 0)} onClick={() => setFiltersOpen(true)} />
+      <FilterChips filters={activeChips} onReset={resetFilters} />
+    </section>}
     {!linkedRecord && <div className="claim-scope-summary">
-    <section className="reimbursement-family-scopes" aria-label="Reimbursements by family member">
-      {(["all", "Kevin", "Jasmine", "Nathan"] as ReimbursementPersonScope[]).map(scope => {
-        const summary = scopeSummaries.get(scope)!;
-        const label = scope === "all" ? "All family" : scope;
-        return <button type="button" key={scope} className={`family-scope-card ${personScope === scope ? "active" : ""}`}
-          aria-pressed={personScope === scope} onClick={() => selectScope(scope)}>
-          <span className="scope-person">{label} <b>{summary.open}<span className="sr-only"> open cases</span></b></span>
-          <span className="scope-recovery">{summary.knownAmounts ? money(summary.potentiallyRecoverable) : summary.open ? "—" : money(0)}{summary.unknownAmounts > 0 ? " + ?" : ""}</span>
-          <span className="sr-only">potentially recoverable{summary.unknownAmounts > 0 ? `; ${summary.unknownAmounts} amounts to confirm` : ""}</span>
-        </button>;
-      })}
-    </section>
-
     <details className="reimbursement-totals">
       <summary>
-        <span><small>Potential to recover</small><strong>{scopeSummaries.get(personScope)!.knownAmounts || !scopeSummaries.get(personScope)!.open ? money(scopeSummaries.get(personScope)!.potentiallyRecoverable) : "—"}{scopeSummaries.get(personScope)!.unknownAmounts > 0 ? " + ?" : ""}</strong><small>{scopeLabel} · estimate, not guaranteed{scopeSummaries.get(personScope)!.unknownAmounts > 0 ? " · partial" : ""}</small></span>
+        <span><small>Potential to recover</small><strong><ClaimEstimate busy={busy} scope={personScope}
+          value={scopeSummaries.get(personScope)!.knownAmounts || !scopeSummaries.get(personScope)!.open ? scopeSummaries.get(personScope)!.potentiallyRecoverable : null} />{!busy && scopeSummaries.get(personScope)!.unknownAmounts > 0 ? " + ?" : ""}</strong><small>{scopeLabel} · estimate, not guaranteed{!busy && scopeSummaries.get(personScope)!.unknownAmounts > 0 ? " · partial" : ""}</small></span>
         <span className="totals-disclosure">Totals <span aria-hidden="true">⌄</span></span>
       </summary>
       <section className="reimbursement-summary" aria-label={`${scopeLabel} reimbursement summary`}>
@@ -607,15 +615,10 @@ export default function ReimbursementsView({ hub }: Props) {
     </details>
     </div>}
 
-    {!linkedRecord && <section className="workspace-controls" aria-label="Filter reimbursement history">
-      <div className="search-filter-row"><SearchField value={query} onChange={setQuery} label="Search claims" placeholder="Search claims…" /><FilterButton count={activeFilterCount} onClick={() => setFiltersOpen(true)} /></div>
-      <div className="workflow-tabs" aria-label="Claim status">{(["open", "closed", "ignore", "all"] as WorkflowStatusFilter[]).map(status =>
-        <button type="button" key={status} className={workflowFilter === status ? "active" : ""} aria-pressed={workflowFilter === status} onClick={() => setWorkflowFilter(status)}>{status === "ignore" ? "Ignored" : status[0].toUpperCase() + status.slice(1)}<span>{status === "all" ? scopedCases.length : workflowCounts[status]}</span></button>)}</div>
-      <FilterChips filters={activeChips} onReset={resetFilters} />
-    </section>}
-    <Sheet open={filtersOpen} onClose={() => setFiltersOpen(false)} title="Filter claims"
+    <Sheet open={filtersOpen} onClose={() => setFiltersOpen(false)} title="Filter claims" className="claims-review-sheet"
       footer={<><button type="button" className="button secondary" onClick={resetFilters}>Reset</button><button type="button" className="button" onClick={() => setFiltersOpen(false)}>Show {filteredCases.length} claims</button></>}>
       <div className="filter-groups">
+        <SearchField value={query} onChange={setQuery} label="Search claims" placeholder="Search claims…" />
         <div className="reimbursement-filter-group">
           <small>Workflow</small>
           <div className="reimbursement-filter-chips">
@@ -664,9 +667,9 @@ export default function ReimbursementsView({ hub }: Props) {
 
     {linkedCase && linkedExpenseId && !linkedCase.InferredFromInsurer && reimbursementWorkflowStatus(linkedCase) === "open" && <ClaimDossier key={linkedCase.Id + ":" + linkedCase.NextInsurer} expenseId={linkedExpenseId} initialInsurer={insurerFor(linkedCase)} config={hub.worker} remaining={linkedCase.PotentialRemaining} sourceRevision={dossierRevision(linkedCase)} preparationAllowed onPrepare={insurer => beginPreparation(linkedExpenseId, insurer)} />}
     {linkedRecord && paired && <details className="claim-dossier-coverage"><summary>{coverageWarnings.length ? `${coverageWarnings.length} collection${coverageWarnings.length === 1 ? "" : "s"} to review` : "Collection status and freshness"}</summary>{coveragePanel}<p>Check Sources for recent collection dates and coverage.</p></details>}
-    <section className="reimbursement-history" aria-labelledby="reimbursement-history-title">
+    <section className="reimbursement-history" aria-labelledby="reimbursement-history-title" aria-busy={busy && !linkedRecord}>
       <div className="reimbursement-history-heading">
-        <h2 id="reimbursement-history-title">{filteredCases.length} claims <span>· Newest first</span></h2>
+        <h2 id="reimbursement-history-title">{busy && !linkedRecord ? "Claims" : workflowFilter === "open" && !linkedRecord ? "Open claims" : workflowFilter === "closed" && !linkedRecord ? "Closed claims" : `${filteredCases.length} claims`}{!busy && workflowFilter !== "open" && <span> · Newest first</span>}</h2>
         {selectableVisibleCases.length > 0 && <button type="button" className="text-action" disabled={!paired || bulkIgnoring || pending.length > 0} onClick={() => { setSelecting(value => !value); setSelectedClaimIds(new Set()); }}>{selecting ? "Done" : "Select"}</button>}
       </div>
       {selecting && selectableVisibleCases.length > 0 && <div className="claims-bulk-actions" role="toolbar" aria-label="Bulk claim actions">
@@ -684,12 +687,20 @@ export default function ReimbursementsView({ hub }: Props) {
         </>}
       </div>}
 
-      {busy && !model.cases.length && <div className="claims-loading-cards" aria-busy="true" aria-label="Loading claim cards">{[1, 2, 3].map(key => <div key={key} className="surface claims-loading-card"><CardSkeleton layout="lines" /></div>)}</div>}
+      {busy && !linkedRecord && <div className="claims-loading-cards" aria-label="Loading claim cards" role="status">
+        {(filteredCases.length ? priorityGroups : [{ label: "", items: [null, null, null] }]).map(({ label, items }, group) =>
+          <div key={group} className="claims-list-group" aria-hidden="true">
+            {label && <div className="claims-group-heading"><span className="claim-amount-skeleton" /></div>}
+            {items.map((_, index) => <div key={index} className="surface claims-loading-card"><CardSkeleton layout="details" /></div>)}
+          </div>)}
+      </div>}
       {!busy && !model.cases.length && <div className="empty-state reimbursement-empty"><CircleDollarSign size={30} /><strong>No healthcare expenses yet</strong><span>Run the PC collection after importing invoices and insurer statements.</span></div>}
-      {!!model.cases.length && !filteredCases.length && <div className="empty-state reimbursement-empty"><strong>No invoices match these filters</strong><span>Change the workflow, person or source filters to continue the review.</span></div>}
+      {!busy && !!model.cases.length && !filteredCases.length && <div className="empty-state reimbursement-empty"><strong>No invoices match these filters</strong><span>Change the workflow, person or source filters to continue the review.</span></div>}
 
-      <div className="expense-list">
-        {filteredCases.map(item => <ClaimCard key={item.Id} item={item} invoiceById={invoiceById} unmatched={model.unmatched}
+      <div className="expense-list" hidden={busy && !linkedRecord}>
+        {priorityGroups.map(({ label, items }) => <div className="claims-list-group" key={label}>
+          {label && <div className="claims-group-heading"><h3>{label}</h3><span>{items.length} {items.length === 1 ? "claim" : "claims"}</span></div>}
+          {items.map(item => <ClaimCard key={item.Id} compact={!linkedRecord} item={item} invoiceById={invoiceById} unmatched={model.unmatched}
           paired={paired} manualActionsAvailable={manualActionsAvailable} busy={bulkIgnoring}
           savingId={pending[0]?.key || savingId} selecting={selecting} selected={selectedClaimIds.has(item.Id)}
           pending={pendingFor(`workflow:${workflowExpenseId(item)}`)}
@@ -700,10 +711,13 @@ export default function ReimbursementsView({ hub }: Props) {
           reviewExplanation={reviews.get(`case:${item.DocumentIds[0]}`)?.explanation}
           changeWorkflow={changeWorkflow} decideMatch={decideMatch} matchUnmatched={matchUnmatched}
           changeUnmatchedIgnored={changeUnmatchedIgnored} openInvoicePdf={openInvoicePdf} reviewDossier={!linkedRecord ? setReviewingExpense : undefined} prepareClaim={workerVersionAtLeast(workerVersion, "2.12.0") ? beginPreparation : undefined} />)}
+        </div>)}
       </div>
+      {!linkedRecord && !busy && workflowFilter === "open" && workflowCounts.closed > 0 && <button type="button" className="text-action claims-history-link" onClick={() => setWorkflowFilter("closed")}>View closed claims</button>}
+      {!linkedRecord && !busy && workflowFilter === "closed" && <button type="button" className="text-action claims-history-link" onClick={() => setWorkflowFilter("open")}>Back to open claims</button>}
     </section>
 
-    </> : <ReconciliationQueue
+    </> : busy && !linkedRecord ? <div className="claims-loading-cards" role="status" aria-label="Loading reconciliation queue"><div className="surface claims-loading-card"><CardSkeleton layout="details" /></div></div> : <ReconciliationQueue
       items={hub.reimbursements.Items}
       cases={model.cases}
       unmatched={linkedRecord ? model.unmatched.filter(entry => entry.item.Id === linkedRecord) : scopedUnmatched}

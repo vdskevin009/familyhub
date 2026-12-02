@@ -101,8 +101,8 @@ try {
     assert.equal(await page.locator('html').getAttribute('lang'), 'en-CA');
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     assert.equal(await page.locator('html').evaluate(el => getComputedStyle(el).colorScheme), 'dark');
-    await contrast(page.locator('.workflow-tabs button.active'), 4.5);
-    await contrast(page.locator('.workflow-tabs button.active span').last(), 4.5);
+    await contrast(page.locator('.reimbursement-mode-tabs button.active'), 4.5);
+    await contrast(page.locator('.claim-compact-title strong').first(), 4.5);
     await contrast(page.locator('.coverage-overview summary'), 4.5);
     const nav = page.locator('.bottom-nav:visible, .app-rail nav:visible');
     await contrast(nav.locator('button[aria-current="page"]'), 4.5);

@@ -88,6 +88,63 @@ try {
     results.push({ width, freshness: true, detailKeyboard: true, navigation: true, overflow: false });
     await context.close();
   }
+
+  // The cold and explicit-refresh paths both use the same card footprint. Failure
+  // restores the cached rows without applying a partial or failed response.
+  const flow = await contextFor(390);
+  const flowPage = await flow.context.newPage(); diagnostic = flowPage;
+  flowPage.on('pageerror', err => errors.push(err.message));
+  let nextRefresh;
+  await flowPage.route(api + '/invoices', async route => {
+    const staged = nextRefresh;
+    if (!staged) return route.fallback();
+    nextRefresh = undefined;
+    const result = await staged;
+    if (result === 'fail') return route.fulfill({ status: 503, json: { error: 'Synthetic refresh unavailable' } });
+    return route.fulfill({ json: fixture.snapshot });
+  });
+  await flowPage.goto(base + '?view=reimbursements');
+  const cards = flowPage.locator('.expense-list .claim-compact-card:visible');
+  await cards.first().waitFor();
+  const first = cards.first().getByRole('button', {name:/^Details:/});
+  const firstName = await first.getAttribute('aria-label');
+  assert.ok(firstName);
+  await first.click();
+  const details = flowPage.getByRole('dialog', {name: firstName.slice('Details: '.length), exact:true});
+  await details.waitFor();
+  await details.getByText('Remaining',{exact:true}).first().waitFor();
+  await flowPage.keyboard.press('Escape');
+  assert.equal(await first.evaluate(element => element === document.activeElement), true);
+  const beforeCard = await cards.first().boundingBox();
+  let finish;
+  nextRefresh = new Promise(resolve => { finish = resolve; });
+  await flowPage.getByRole('button',{name:'Refresh reimbursements',exact:true}).click();
+  const loader = flowPage.getByRole('status',{name:'Loading claim cards',exact:true});
+  await loader.waitFor();
+  await flowPage.getByRole('status',{name:'Loading amount',exact:true}).waitFor();
+  assert.equal(await cards.count(),0,'A refresh masks previous amounts, not only the cold path');
+  const loadingCard = await loader.locator('.claims-loading-card').first().boundingBox();
+  assert.ok(Math.abs(beforeCard.height - loadingCard.height) <= 2,'Skeleton keeps the compact card height');
+  finish('fail');
+  await flowPage.getByText('Showing saved claims',{exact:true}).waitFor();
+  await flowPage.getByRole('button',{name:firstName,exact:true}).waitFor();
+  await flowPage.getByRole('button',{name:'Try again',exact:true}).click();
+  await flowPage.getByText('Showing saved claims',{exact:true}).waitFor({state:'hidden'});
+  await flowPage.getByRole('button',{name:firstName,exact:true}).waitFor();
+  await flowPage.getByRole('button',{name:/^To reconcile/}).click();
+  await flowPage.getByRole('button',{name:'Review',exact:true}).click();
+  const match = flowPage.getByRole('dialog',{name:'Review match',exact:true});
+  await match.getByRole('region',{name:'Suggested expense matches'}).waitFor();
+  assert.equal(await match.getByText(/FamilyHub ranks existing evidence/).isVisible(),true);
+
+  await match.getByRole('button',{name:'Search another invoice',exact:true}).click();
+  await flowPage.getByRole('dialog',{name:'Search another invoice',exact:true}).getByRole('button',{name:'Back to review',exact:true}).click();
+  await match.waitFor();
+  await flowPage.keyboard.press('Escape');
+  await match.waitFor({state:'hidden'});
+  assert.deepEqual(mutations, [], 'Navigation, evidence and failed refresh do not write private data');
+  await flow.context.close();
+
   const { context, release } = await contextFor(390, true);
   const page = await context.newPage(); diagnostic = page; page.on('pageerror', error => errors.push(error.message));
   const started = page.waitForRequest(request => request.url() === api + '/invoices');

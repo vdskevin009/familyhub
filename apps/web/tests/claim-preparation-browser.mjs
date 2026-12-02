@@ -96,7 +96,9 @@ try {
    }
    return reply({state:'idle',accounts:[]});
   });
-  await page.goto(base);await page.getByRole('button',{name:scenario==='unknown-insurer'?'Prepare claim':scenario==='desjardins-review'?'Prepare claim':'Prepare Blue Cross claim',exact:true}).click();
+  await page.goto(base);
+  await page.getByRole('button',{name:/^Details:/}).first().click();
+  await page.getByRole('dialog').getByRole('button',{name:scenario==='unknown-insurer'?'Prepare claim':scenario==='desjardins-review'?'Prepare claim':'Prepare Blue Cross claim',exact:true}).click();
   if(scenario==='unknown-insurer') {
     const choice=page.getByRole('dialog',{name:'Prepare claim',exact:true});await choice.getByText(/The next insurer is unknown/).waitFor();
     assert.equal(posts.length,0,'Unknown insurer must not silently prepare/upload to Blue Cross');
