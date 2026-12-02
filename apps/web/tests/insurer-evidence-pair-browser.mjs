@@ -24,6 +24,12 @@ const rows=['Scaling, Two units','Root Planing, Two units'].flatMap((label,i)=>[
  {...common,Id:`dj-${i}`,Fingerprint:`dj-${i}`,Provider:'Desjardins',ClaimedService:i?'APLAN. DE RACINES':'DÉTARTRAGE DEUX UNITÉS',Insurer:'desjardins',StructuredSource:'desjardins-portal',ReimbursedAmount:112,DetectedAmount:112},
  {...common,Id:`bc-${i}`,Fingerprint:`bc-${i}`,Provider:'Blue Cross',ClaimedService:label,Insurer:'blue-cross',StructuredSource:'blue-cross-portal',ReimbursedAmount:28,DetectedAmount:28}
 ]);
+async function setWorkflowFilter(page, name) {
+  await page.getByRole('button', {name:/^Filters/}).first().click();
+  const dialog = page.getByRole('dialog', {name:'Filter claims'});
+  await dialog.getByRole('button',{name}).click();
+  await dialog.getByRole('button',{name:/^Show \d+ claims$/}).click();
+}
 async function openCoverageDetails(page, expectedSummary = /Blue Cross: matches to review/) {
  const coverage=page.getByRole('region',{name:'Insurer collection coverage'});
  const details=coverage.locator(':scope > details'),summary=details.locator(':scope > summary');
@@ -81,30 +87,44 @@ try {
   await page.getByText(/Potential to recover is the outstanding balance, not payment history/).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   await page.screenshot({path:join(output,`claims-coverage-${width}.png`),fullPage:true});
-  await page.getByRole('button',{name:/^Closed 2$/}).first().click();
-  await page.getByRole('heading',{name:'Scaling, Two units',exact:true}).waitFor();
-  await page.getByRole('heading',{name:'Root Planing, Two units',exact:true}).waitFor();
+  await setWorkflowFilter(page,/^Closed 2$/);
+  await page.getByRole('button',{name:'Details: Scaling, Two units',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Details: Root Planing, Two units',exact:true}).waitFor();
   assert.equal(await page.locator('.expense-card').count(),2);
-  const scaling=page.locator('.expense-card').filter({has:page.getByRole('heading',{name:'Scaling, Two units',exact:true})});
-  assert.match(await scaling.innerText(),/112\.00/);assert.match(await scaling.innerText(),/28\.00/);
-  assert.equal(await scaling.getByText('Invoice missing',{exact:true}).count(),1);
-  assert.equal(await scaling.getByRole('button',{name:/Prepare/}).count(),0);
-  await scaling.getByRole('combobox').selectOption('open');
-  await page.getByRole('button',{name:/^Open 1$/}).first().click();
+  const scaling=page.locator('.expense-card').filter({has:page.getByRole('button',{name:'Details: Scaling, Two units',exact:true})});
+  const openScaling = async () => {
+    await scaling.getByRole('button', {name:'Details: Scaling, Two units',exact:true}).click();
+    const dialog = page.getByRole('dialog', {name:'Scaling, Two units',exact:true});
+    await dialog.waitFor();
+    return dialog;
+  };
+  let dossier = await openScaling();
+  assert.match(await dossier.innerText(),/112\.00/);assert.match(await dossier.innerText(),/28\.00/);
+  await dossier.getByText(/The original invoice has not been found/).waitFor();
+  assert.equal(await dossier.getByRole('button',{name:/Prepare/}).count(),0);
+  await dossier.getByRole('combobox').selectOption('open');
+  await dossier.waitFor({state:'hidden'});
+  await setWorkflowFilter(page,/^Open 1$/);
   await scaling.waitFor();
-  await scaling.getByRole('combobox').selectOption('ignore');
-  await page.getByRole('button',{name:/^Ignore[d]? 1$/}).first().click();
+  dossier = await openScaling();
+  await dossier.getByRole('combobox').selectOption('ignore');
+  await dossier.waitFor({state:'hidden'});
+  await setWorkflowFilter(page,/^Ignore[d]? 1$/);
   await scaling.waitFor();
-  await scaling.getByRole('combobox').selectOption('automatic');
-  await page.getByRole('button',{name:/^Closed 2$/}).first().click();
+  dossier = await openScaling();
+  await dossier.getByRole('combobox').selectOption('automatic');
+  await dossier.waitFor({state:'hidden'});
+  await setWorkflowFilter(page,/^Closed 2$/);
   await scaling.waitFor();
   await page.reload();
-  await page.getByRole('heading',{name:'Root Planing, Two units',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Details: Root Planing, Two units',exact:true}).waitFor();
   assert.equal(await page.locator('.expense-card').count(),2);
   assert.ok(posts.every(post=>post.body.expenseId.startsWith('insurer-pair:')));
   assert.equal(posts.length,3);assert.deepEqual(errors,[]);
-  await scaling.getByRole('button',{name:'Review nearby Desjardins records'}).click();
-  await scaling.getByText('Linked to this claim',{exact:true}).waitFor();
+  dossier = await openScaling();
+  await dossier.getByRole('button',{name:'Review nearby Desjardins records'}).click();
+  await dossier.getByText('Linked to this claim',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');
   await page.screenshot({path:join(output,`insurer-pair-${width}.png`),fullPage:true});
   for (const scenario of [
     {name:'unsupported-attachment',status:{failure:{code:'unsupported_attachment'},error:'PRIVATE_ATTACHMENT_NAME.pdf raw checkpoint',progress:{}},expected:/Collection interrupted: the connected source cannot read a Gmail attachment/},

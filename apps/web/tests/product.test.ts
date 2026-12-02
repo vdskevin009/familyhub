@@ -13,7 +13,8 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import ClaimCard from "../src/views/ClaimCard";
-import ReconciliationQueue from "../src/views/ReconciliationQueue";
+import ReconciliationQueue, { ReconcileMatchAction } from "../src/views/ReconciliationQueue";
+import { reconciliationTriageAssessment } from "../src/reconciliation-triage";
 import NearbySources from "../src/views/NearbySources";
 import { MutationQueue, requireSaved, type MutationProgress } from "../src/ui/mutation-queue";
 import type { ReconciliationCase, ReimbursementItem } from "../src/types";
@@ -165,10 +166,22 @@ test("PWA matching offers only worker expenses and disables nearby-date assignme
     ignoredUnmatched: [], personScope: "all", paired: true, manualActionsAvailable: true, busy: false, savingId: "",
     onPersonScopeChange() {}, onMatch: async () => true, onIgnore: async () => true
   }));
-  const exact = render(expense.ServiceDate);
+  const index = new Map([...fixture.state.Items, statement].map(item => [item.Id, item]));
+  const eligible = reconciliationTriageAssessment(statement, [
+    expense,
+    { ...expense, Id: "display-only", Provider: "Display-only insurer summary", InferredFromInsurer: true },
+    { ...expense, Id: "retained", Provider: "Retained stale case", PreviouslyFound: true }
+  ], index, 5);
+  assert.deepEqual(eligible.Candidates.map(({Case}) => Case.Id), [expense.Id]);
+  assert.match(render(expense.ServiceDate), /aria-haspopup="dialog">Review/);
+  assert.doesNotMatch(render(expense.ServiceDate), />Match to this expense/, "Review must be opened before displaying a mutation");
+  const action = (date: string | null | undefined) => renderToString(createElement(ReconcileMatchAction, {
+    statement, expense: { ...expense, ServiceDate: date }, disabled: false, saving: false, available: true, onMatch() {}
+  }));
+  const exact = action(expense.ServiceDate);
   assert.match(exact, /<button[^>]*class="mini-button primary"[^>]*>Match to this expense/);
-  assert.doesNotMatch(exact, /Display-only insurer summary|Retained stale case/);
-  const nearby = render("2026-09-02");
+  assert.doesNotMatch(exact, /disabled/);
+  const nearby = action("2026-09-02");
   assert.match(nearby, /Matching requires the same service date/);
   assert.match(nearby, /class="mini-button primary" disabled=""/);
 });

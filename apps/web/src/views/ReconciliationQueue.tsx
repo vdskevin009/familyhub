@@ -1,6 +1,6 @@
 import { Sheet as AppSheet, SearchField, Notice } from "../ui/primitives";
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ExternalLink, Search, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, ExternalLink, Search, X } from "lucide-react";
 import { dateLabel } from "../domain";
 import { googleBridge } from "../google";
 import { healthcareTitle } from "../invoice-state";
@@ -35,7 +35,20 @@ type Props = {
   openPdf: (option: ReimbursementInvoicePdfOption) => Promise<void>;
 };
 
-type Sheet = "search" | "context" | null;
+export function ReconcileMatchAction({ statement, expense, disabled, saving, available, onMatch }: {
+  statement: ReimbursementItem; expense: ReconciliationCase; disabled: boolean;
+  saving: boolean; available: boolean; onMatch: () => void;
+}) {
+  const reason = manualMatchUnavailableReason(statement, expense);
+  return <>
+    {reason && <small>{reason}</small>}
+    <button type="button" className="mini-button primary" disabled={disabled || Boolean(reason)} onClick={onMatch}>
+      {saving ? "Matching…" : available ? "Match to this expense" : "Update PC worker"}
+    </button>
+  </>;
+}
+
+type Sheet = "review" | "search" | "context" | null;
 
 function money(value: number | null | undefined, code = "CAD"): string {
   if (value == null || !Number.isFinite(value)) return "—";
@@ -235,12 +248,12 @@ export default function ReconciliationQueue({
         </button>)}
     </div>
 
-    <div className="reconcile-queue-summary">
+    <details className="claims-queue-details"><summary>Queue breakdown</summary><div className="reconcile-queue-summary">
       <div><small>Remaining</small><strong>{remaining}</strong><span>{sessionTotal ? `${processed} processed this session` : "Queue clear"}</span></div>
       <div><small>Strong</small><strong>{summary.strong}</strong><span>clear lead</span></div>
       <div><small>Ambiguous</small><strong>{summary.ambiguous}</strong><span>needs choice</span></div>
       <div><small>No candidate</small><strong>{summary.none}</strong><span>search manually</span></div>
-    </div>
+    </div></details>
 
     <div className="reconcile-progress">
       <button type="button" className="icon-button" aria-label="Previous unmatched reimbursement"
@@ -270,7 +283,34 @@ export default function ReconciliationQueue({
         </div>
       </div>
 
-      <div className="reconcile-facts">
+      <div className="reconcile-compact-action">
+        <p className="reconcile-reason">{unmatchedReason(current.result)}</p>
+        <button type="button" className="button" aria-haspopup="dialog" onClick={() => openSheet("review")}>Review <ChevronRight size={16} aria-hidden="true" /></button>
+      </div>
+    </article>
+
+    {ignoredUnmatched.length > 0 && <details className="reconcile-ignored">
+      <summary>Ignored unmatched <span>{ignoredUnmatched.length}</span></summary>
+      <div>
+        {ignoredUnmatched.map(({ result, item }) => <article key={item.Id}>
+          <div><strong>{insurerName(item)} · {money(reimbursementAmount(item), item.Currency)}</strong>
+            <small>{item.Member || "Unknown member"} · {dateLabel(item.ServiceDate || item.ReceivedAt)}</small>
+            <span>{unmatchedReason(result)}</span></div>
+          <button type="button" className="mini-button" disabled={actionDisabled}
+            onClick={() => void onIgnore(item.Id, false)}>
+            {savingId === `unmatched-ignore:${item.Id}` ? "Restoring…" : manualActionsAvailable ? "Restore" : "Update PC worker"}
+          </button>
+        </article>)}
+      </div>
+    </details>}
+
+    <AppSheet open={sheet !== null} onClose={() => setSheet(null)} title={sheet === "review" ? "Review match" : sheet === "search" ? "Search another invoice" : "Around this reimbursement"} className="claims-review-sheet" resetScrollOnOpen
+      description={`${current.item.Member || "Unknown member"} · ${current.item.ServiceDate ? dateLabel(current.item.ServiceDate) : "Date unknown"}`} wide>
+        {operationError && <Notice error>{operationError}</Notice>}
+        {operationMessage && <Notice>{operationMessage}</Notice>}
+        {sheet !== "review" && <button type="button" className="text-action" onClick={() => openSheet("review")}>Back to review</button>}
+        {sheet === "review" && <div className="claims-reconcile-review">
+          <div className="reconcile-facts">
         <div><small>Service date</small><strong>{current.item.ServiceDate ? dateLabel(current.item.ServiceDate) : "Unknown"}</strong></div>
         <div><small>Statement</small><strong>{current.item.StatementDate ? dateLabel(current.item.StatementDate) : "—"}</strong></div>
         <div><small>Service</small><strong>{serviceName(current.item)}</strong></div>
@@ -290,15 +330,14 @@ export default function ReconciliationQueue({
           <ExternalLink size={14} /> Source email
         </button>}
         <button type="button" className="mini-button subtle" onClick={() => openSheet("context")}>View in context</button>
-        <button type="button" className="mini-button subtle" onClick={() => openSheet("search")}><Search size={14} /> Search another invoice</button>
+
         <button type="button" className="mini-button subtle danger-text" disabled={actionDisabled}
-          onClick={() => void onIgnore(current.item.Id, true)}>
+          onClick={() => void onIgnore(current.item.Id, true).then(saved => { if (saved) setSheet(null); })}>
           {savingId === `unmatched-ignore:${current.item.Id}` ? "Saving…" : manualActionsAvailable ? "Ignore" : "Update PC worker"}
         </button>
         </div>
       </details>
-    </article>
-
+        <button type="button" className="mini-button subtle" onClick={() => openSheet("search")}><Search size={14} /> Search another invoice</button>
     <section className="reconcile-candidates" aria-label="Suggested expense matches">
       <div className="reconcile-section-heading">
         <div><strong>Best expense candidates</strong><span>FamilyHub ranks existing evidence only. You make the match.</span></div>
@@ -326,34 +365,13 @@ export default function ReconciliationQueue({
         <div className="reconcile-candidate-footer">
           {itemsById.has(candidate.ExpenseDocumentId) && <SourcePdfActions item={itemsById.get(candidate.ExpenseDocumentId)!} paired={paired} savingId={savingId} openPdf={openPdf} label="Open invoice PDF" />}
           <div><small>Remaining</small><strong>{money(candidate.Case.PotentialRemaining, candidate.Case.Currency)}</strong></div>
-          {manualMatchUnavailableReason(current.item, candidate.Case) && <small>{manualMatchUnavailableReason(current.item, candidate.Case)}</small>}
-          <button type="button" className="mini-button primary" disabled={actionDisabled || !!manualMatchUnavailableReason(current.item, candidate.Case)}
-            onClick={() => void onMatch(candidate.Case, current.item.Id)}>
-            {savingId === `manual-match:${current.item.Id}` ? "Matching…" : manualActionsAvailable ? "Match to this expense" : "Update PC worker"}
-          </button>
+          <ReconcileMatchAction statement={current.item} expense={candidate.Case} disabled={actionDisabled}
+            available={manualActionsAvailable} saving={savingId === `manual-match:${current.item.Id}`}
+            onMatch={() => void onMatch(candidate.Case, current.item.Id).then(saved => { if (saved) setSheet(null); })} />
         </div>
       </article>)}
     </section>
-
-    {ignoredUnmatched.length > 0 && <details className="reconcile-ignored">
-      <summary>Ignored unmatched <span>{ignoredUnmatched.length}</span></summary>
-      <div>
-        {ignoredUnmatched.map(({ result, item }) => <article key={item.Id}>
-          <div><strong>{insurerName(item)} · {money(reimbursementAmount(item), item.Currency)}</strong>
-            <small>{item.Member || "Unknown member"} · {dateLabel(item.ServiceDate || item.ReceivedAt)}</small>
-            <span>{unmatchedReason(result)}</span></div>
-          <button type="button" className="mini-button" disabled={actionDisabled}
-            onClick={() => void onIgnore(item.Id, false)}>
-            {savingId === `unmatched-ignore:${item.Id}` ? "Restoring…" : manualActionsAvailable ? "Restore" : "Update PC worker"}
-          </button>
-        </article>)}
-      </div>
-    </details>}
-
-    <AppSheet open={sheet !== null} onClose={() => setSheet(null)} title={sheet === "search" ? "Search another invoice" : "Around this reimbursement"}
-      description={`${current.item.Member || "Unknown member"} · ${current.item.ServiceDate ? dateLabel(current.item.ServiceDate) : "Date unknown"}`} wide>
-        {operationError && <Notice error>{operationError}</Notice>}
-        {operationMessage && <Notice>{operationMessage}</Notice>}
+        </div>}
         {sheet === "search" && <>
           <div className="reconcile-prefill">
             <span>Member: {current.item.Member || "unknown"}</span>
