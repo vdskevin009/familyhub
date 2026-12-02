@@ -46,6 +46,7 @@ try {
     page.on('pageerror', e => pageErrors.push(e.message));
     await context.addInitScript(endpoint => localStorage.setItem('familyhub.worker.v1', JSON.stringify({ Endpoint: endpoint, ApiKey: 'synthetic-only' })), api);
     let legacy = false, empty = false, unavailable = false, mutations = 0;
+    let vehicleSnapshot = projectSnapshot('vehicle', changed.vehicle);
     await context.route('**/*', async route => {
       const request = route.request(), url = new URL(request.url());
       if (url.origin === new URL(base).origin) return route.continue();
@@ -71,7 +72,7 @@ try {
         return reply(response);
       }
       assert.equal(request.method(), 'GET');
-      if (url.pathname === '/vehicle-project') return reply(projectSnapshot('vehicle', changed.vehicle));
+      if (url.pathname === '/vehicle-project') return reply(vehicleSnapshot);
       if (url.pathname === '/property-project') return reply(projectSnapshot('property', changed.property));
       if (url.pathname === '/health') return reply({ status: 'ok', version: legacy ? '2.30.3' : '2.30.6', capabilities: [] });
       return reply({}, 404);
@@ -174,6 +175,70 @@ try {
     await cards.nth(1).waitFor();
     assert.equal(mutations, 1);
     assert.equal(JSON.stringify(changed), source);
+    // Exercise the same scanner that writes the bell's history, without enrolling any device.
+    const feeSubjects = ['documented-zero', 'over-budget', 'unknown-fees'];
+    const vehicles = feeSubjects.flatMap((model, group) => [27000, 30500, 31000, 31500].map((price, index) => {
+      const row = projectEvidence('vehicle', price).observations[0];
+      row.listingId = model + '-' + index;
+      row.id = 'observation-' + row.listingId;
+      row.url = 'https://example.invalid/' + row.listingId;
+      row.title = 'Example SUV · ' + model.replaceAll('-', ' ') + ' ' + index;
+      for (const fact of Object.values(row)) {
+        if (fact && typeof fact === 'object' && fact.sourceUrl) fact.sourceUrl = row.url;
+      }
+      row.model.value = model;
+      row.awd = {...row.used};
+      const fees = index === 0 ? [0, 3300, null][group] : 0;
+      row.mandatoryFeesCad = fees === null ? {...row.accidentHistory} : {...row.priceCad, value:fees};
+      return row;
+    }));
+    const proof = {observations:vehicles, followingHistory:[]};
+    vehicleSnapshot = {followingRevision:0, cards:vehicles.map(row =>
+      projectSnapshot('vehicle', {observations:[row], followingHistory:[]}, projectNow).cards[0])};
+    const previous = await library.read();
+    await library.mutate({action:'preferences',expectedRevision:previous.revision,
+      preferences:{...previous.preferences, 'new-vehicle':true}},projectNow);
+    await library.scan({projects:{vehicle:proof}}, [], projectNow);
+    await library.scan({projects:{vehicle:proof}}, [], projectNow);
+    await page.goto(base);
+    await openNotifications();
+    await heading();
+    await page.getByRole('button', {name:'History',exact:true}).click();
+    const vehicleNotices = page.locator('article[data-kind="new-vehicle"]');
+    const qualified = vehicleNotices.filter({has:page.locator('a[href$="record=documented-zero-0"]')});
+    await qualified.waitFor();
+    const actualIds = await vehicleNotices.getByRole('link', {name:'Open record'}).evaluateAll(links =>
+      links.map(link => new URL(link.href).searchParams.get('record')).sort());
+    assert.deepEqual(actualIds, ['documented-zero-0'], 'Unconfirmed fees and a documented budget overrun must not be advertised as a match.');
+    await qualified.locator('.notification-evidence summary').click();
+    const detail = await qualified.locator('.notification-source-detail').innerText();
+    assert.match(detail, /within budget/i);
+    assert.match(detail, /mandatory fees/i);
+    await qualified.scrollIntoViewIfNeeded();
+    await fits();
+    if (width <= 390) await qualified.screenshot({path:join(output,'after-vehicle-notice-'+width+'.png')});
+    await qualified.getByRole('link',{name:'Open record'}).focus();
+    await page.keyboard.press('Enter');
+    const destination = vehicles[0];
+    await page.getByRole('dialog',{name:destination.title,exact:true}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('record'),destination.listingId);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(id=>document.activeElement?.id === id, 'project-listing-'+destination.listingId);
+    const expectedBudgets = [/27,000.*Matches/, /30,300.*Does not match/, /mandatory fees are needed/];
+    for (const [group, subject] of feeSubjects.entries()) {
+      const row = vehicles.find(listing => listing.listingId === subject + '-0');
+      const vehicleCard = page.locator('.property-card').filter({has:page.getByRole('button',{name:row.title,exact:true})});
+      await vehicleCard.getByRole('button',{name:/Rating for/}).click();
+      const assessment = page.getByRole('region',{name:'Rating breakdown'});
+      const budget = assessment.locator('li').filter({hasText:'All-in price vs. budget'});
+      await budget.waitFor();
+      assert.match(await budget.innerText(), expectedBudgets[group]);
+      await budget.scrollIntoViewIfNeeded();
+      await fits();
+      if (width <= 390 && group < 2) await page.getByRole('dialog').screenshot({path:join(output,'after-vehicle-rating-'+subject+'-'+width+'.png')});
+      await page.keyboard.press('Escape');
+    }
+    console.log('PASS fee-aware vehicle bell, one alert after replay and keyboard destination at '+width+'px: '+actualIds.join(','));
     observations.push({ width, uniqueChanges: 2, exactRecords: 2, readPersisted: true, missingLegacyEmptyErrorRecovery: true });
     await context.close();
     console.log('PASS followed listing price notices, evidence and exact record navigation at ' + width + ' px');
