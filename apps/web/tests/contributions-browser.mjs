@@ -61,7 +61,7 @@ try {
     const neutralRings = page.locator("[data-contribution-unconfirmed]");
     const identifiedRings = page.locator("[data-contribution-identified]");
     const refresh = page.getByRole("button", { name: "Refresh contributions", exact: true });
-    const show = rrsp.getByRole("button", { name: "View transfers sent", exact: true });
+    const show = rrsp.getByRole("button", { name: "History: view transfers sent", exact: true });
     const progress = rrsp.getByRole("progressbar");
     const dialog = page.getByRole("dialog");
     const reload = async state => {
@@ -125,16 +125,21 @@ try {
     assert.ok(order, "Goal amounts sit to the left of the ring");
     assert.equal(await progress.getAttribute("aria-label"), "RRSP: progress toward your personal goal");
     assert.match(await progress.getAttribute("aria-valuetext"), /^37\.5% of goal\./);
-    assert.match(await words(rrsp), /\$1,500\.00.+\$4,000\.00/);
+    assert.match(await words(rrsp), /\$1,500\b.+\$4,000\b/);
     assert.equal(await page.locator(".contributions-view").getByRole("heading", { name: "Contributions", exact: true }).count(), 0);
     const toggle = rrsp.locator(".contribution-amount-toggle");
     await toggle.focus(); await page.keyboard.press("Enter");
-    assert.match(await toggle.innerText(), /Remaining\s+\$2,500\.00/);
+    assert.match(await toggle.innerText(), /Remaining\s+\$2,500\b/);
     assert.equal(await toggle.locator(".contribution-amount-value").evaluate(el => getComputedStyle(el).animationName), motion === "reduce" ? "none" : "contribution-value-in");
     await page.keyboard.press("Space");
-    assert.match(await toggle.innerText(), /Personal goal\s+\$4,000\.00/);
+    assert.match(await toggle.innerText(), /Personal goal\s+\$4,000\b/);
     const compactHistory = await show.boundingBox();
-    assert.ok(compactHistory.width >= 44 && compactHistory.width < 52, "History is a compact, touch-size icon");
+    assert.ok(compactHistory.height >= 44 && compactHistory.width >= 44 && compactHistory.width < 105, "History stays a compact labeled action");
+    assert.equal(await show.innerText(), "History");
+    const footer = await rrsp.locator(".contribution-card-footer").boundingBox();
+    const toggleBox = await toggle.boundingBox();
+    assert.ok(toggleBox.height >= 44 && toggleBox.x + toggleBox.width <= compactHistory.x && Math.abs(toggleBox.y - compactHistory.y) < 2);
+    assert.ok(footer.y > (await rrsp.locator(".contribution-ring").boundingBox()).y);
     assert.match(await words(resp), /40\s*%/);
     assert.equal(await rrsp.locator("time").count(), 0, "History remains in the detail sheet");
     assert.doesNotMatch(await words(rrsp), /\$123\.45|\$400\.00/);
@@ -201,7 +206,7 @@ try {
           assert.match(await words(rrsp), /goal (?:reached|exceeded)/i);
         }
         if (state === "verified-zero") {
-          assert.match(await words(rrsp), /\$0\.00/);
+          assert.equal(await rrsp.locator(".contribution-identified dd").innerText(), "$0");
           assert.equal(await progress.getAttribute("value"), "0");
           assert.equal(await neutralRings.count(), 0, "Verified zero has the regular solid ring and numeric semantics");
           assert.equal(await rrsp.locator(".contribution-ring-track").evaluate(el => getComputedStyle(el).strokeDasharray), "none");
@@ -266,7 +271,7 @@ try {
       await card.getByText(amount, {exact:true}).waitFor();
       assert.doesNotMatch(await words(card), /Partial transfer history/);
       assert.doesNotMatch(await words(card), /personal goal|%|remaining/i);
-      const details = card.getByRole("button",{name:"View transfers sent",exact:true});
+      const details = card.getByRole("button",{name:"History: view transfers sent",exact:true});
       await details.focus(); await page.keyboard.press("Enter"); await dialog.waitFor();
       assert.deepEqual(await dialog.locator(".contribution-payments strong").allTextContents(),[amount]);
       assert.deepEqual(await dialog.locator("p time").evaluateAll(nodes=>nodes.map(n=>n.dateTime)),["2030-01-01","2030-01-04"]);
