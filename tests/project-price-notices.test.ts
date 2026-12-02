@@ -34,7 +34,7 @@ test('first successful read of a followed period is silent, even with historical
 test('known newer price after explicit follow produces a dated private in-app notice', () => {
   const result = changed(), c = result.candidates[0];
   assert.equal(result.candidates.length, 1); assert.equal(c.kind, 'project-price'); assert.equal(c.source, 'vehicles');
-  assert.equal(c.pushEligible, false); assert.deepEqual(c.target, { view: 'vehicle', recordId: 'synthetic-auto' });
+  assert.equal(c.pushEligible, true); assert.deepEqual(c.target, { view: 'vehicle', recordId: 'synthetic-auto' });
   assert.equal(c.sourceDate, at(12)); assert.equal(c.expiresAt, at(60)); assert.deepEqual(c.links?.map(link=>link.label), ['Earlier asking price', 'Latest asking price']);
   assert.match(c.title, /Vehicle.*29.*27/); assert.match(c.detail, /asking price fell/);
   assert.match(c.detail, /Before taxes and fees/); assert.match(c.detail, /checked /);

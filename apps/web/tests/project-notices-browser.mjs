@@ -59,8 +59,8 @@ try {
         let snapshot;
         if (request.method() === 'POST') {
           const command = request.postDataJSON();
-          assert.equal(command.action, 'read');
-          mutations++;
+          assert.ok(['read', 'project-price-push'].includes(command.action));
+          if (command.action === 'read') mutations++;
           snapshot = await library.mutate(command, projectNow);
         } else {
           assert.equal(request.method(), 'GET');
@@ -100,6 +100,17 @@ try {
     await cards.nth(1).waitFor();
     await fits();
     await capture('after-mobile');
+    await page.getByRole('button', {name:'Preferences',exact:true}).click();
+    const priceToggle=page.getByRole('checkbox',{name:'Price changes on followed listings'});
+    await priceToggle.waitFor();
+    assert.equal(await priceToggle.isChecked(),false);
+    await priceToggle.click();
+    await page.getByRole('checkbox', {name:'Price changes on followed listings', checked:true}).waitFor();
+    assert.equal((await library.read()).projectPricePushEnabled,true);
+    await priceToggle.click();
+    await page.getByRole('checkbox', {name:'Price changes on followed listings', checked:false}).waitFor();
+    assert.equal((await library.read()).projectPricePushEnabled,false);
+    await page.keyboard.press('Escape');
     for (const kind of ['vehicle', 'property']) {
       const card = cardFor(kind), snapshot = projectSnapshot(kind, changed[kind]).cards[0];
       await card.getByText('Sources and context', { exact: true }).click();
@@ -137,7 +148,7 @@ try {
     await page.getByRole('button', { name: 'Preferences' }).click();
     const settings = page.getByRole('dialog');
     await settings.getByRole('checkbox', { name: 'Claims open for at least 14 days' }).waitFor();
-    assert.equal(await settings.getByRole('checkbox', { name: /followed listing|asking price change/i }).count(), 0);
+    assert.equal(await settings.getByRole('checkbox', { name: 'Price changes on followed listings' }).isChecked(), false);
     await page.keyboard.press('Escape');
     for (const kind of ['vehicle', 'property']) {
       await page.goto(base + '?view=' + kind + '&record=missing-synthetic');
