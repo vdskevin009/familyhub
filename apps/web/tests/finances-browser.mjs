@@ -202,7 +202,7 @@ try {
         await page.getByRole("button", { name: "Next month", exact: true }).click();
         await selectFinanceFilter(page, "View", "year");
         assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Groceries.*109\.99/s);
-        assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Restaurants and delivery/);
+        assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Dining Out/);
         assert.equal(await page.locator(".finance-journey-disclosure > summary").filter({hasText:"Monthly trends"}).count(),0);
         await selectFinanceFilter(page, "View", "month");
         await selectFinanceFilter(page, "Month", "4");

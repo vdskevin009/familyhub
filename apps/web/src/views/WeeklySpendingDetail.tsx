@@ -1,3 +1,4 @@
+import type { ReviewRow } from "../finance-review";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { FinanceState } from "../../../worker/src/finance-model";
 import { transactionLabel, type reconcileFinanceRegister } from "../finance-register";
@@ -15,13 +16,13 @@ function scopeLabel(model: WeeklySpendingModel, week: SpendingWeek) {
 }
 
 type WeeklyProps = {
-  state: FinanceState; accountId: string; currency: string; register: ReturnType<typeof reconcileFinanceRegister>;
+  state: FinanceState; prepared: ReviewRow[]; accountId: string; currency: string; register: ReturnType<typeof reconcileFinanceRegister>;
   sourcesUnavailable: boolean; registerReadFailed: boolean; refreshing: boolean; scopeKey: object; throughMonth?: string; loading?: boolean; children?: ReactNode;
 };
-export default function WeeklySpending({ state, register, accountId, currency, sourcesUnavailable, registerReadFailed, refreshing, scopeKey, throughMonth, loading, children }: WeeklyProps) {
+export default function WeeklySpending({ state, prepared, register, accountId, currency, sourcesUnavailable, registerReadFailed, refreshing, scopeKey, throughMonth, loading, children }: WeeklyProps) {
   const today = localToday(), upperBound = throughMonth ? monthEnd(throughMonth) : today;
   const cutoff = upperBound < today ? upperBound : today;
-  const current = useMemo(() => weeklySpending(state, {register, accountId, currency, sourcesUnavailable, today:cutoff}), [state, register, accountId, currency, sourcesUnavailable, cutoff]);
+  const current = useMemo(() => weeklySpending(state, {prepared, register, accountId, currency, sourcesUnavailable, today:cutoff}), [state, prepared, register, accountId, currency, sourcesUnavailable, cutoff]);
   const lastRead = useRef<{scopeKey: object; accountId: string; currency: string; cutoff: string; model: WeeklySpendingModel} | null>(null);
   const cached = lastRead.current;
   const sameScope = cached?.scopeKey === scopeKey && cached.accountId === accountId && cached.currency === currency && cached.cutoff === cutoff;
@@ -50,14 +51,14 @@ export default function WeeklySpending({ state, register, accountId, currency, s
     <div className="weekly-domain-head"><h2 id="weekly-title" tabIndex={-1}>Weekly spending</h2><span role="status">{refreshing && model.weeks.length > 0 ? "Updating · " : ""}{currency}</span></div>
     {week ? <>
       <div ref={board} className="weekly-board weekly-shared-surface">
-        <p className="weekly-period">Week ending {dateLabel(week.to, true)}</p>
+        <h3>Expenses</h3>
         <strong className="weekly-net"><span aria-hidden="true">{week.cents === null ? "Not established" : money(displayedCents(week.cents, progress),currency)}</span><span className="weekly-visually-hidden">{week.cents === null ? "Not established" : money(week.cents,currency)}</span></strong>
         <p className="weekly-comparison">{change || scopeLabel(model,week)}</p>
         <WeekBars model={model} selected={week.to} onSelect={setSelectedDate} progress={progress}/>
         <p className="weekly-caption">{registerReadFailed && !refreshing && model.through ? "Last available register through " + dateLabel(model.through, true) + ". Refresh failed." : useSeed ? "Showing the last saved register while updating." : change ? scopeLabel(model,week) : "Posted spending less refunds · " + model.accountName}</p>
       </div>
-      <div className="weekly-controls"><label>Week ending<select value={week.to} onChange={e => setSelectedDate(e.target.value)}>{model.weeks.map(w =>
-        <option key={w.to} value={w.to}>{dateLabel(w.to, true)}</option>)}</select></label>
+      <section className="surface view-stack" aria-label="Weekly savings"><h3>Savings</h3><strong>{week.savingsCents == null ? "Not established" : money(week.savingsCents,currency)}</strong><small>Identified outgoing transfers · {dateLabel(week.from)} – {dateLabel(week.to)}</small></section>
+      <div className="weekly-controls">
         <button type="button" className="button secondary" aria-haspopup="dialog" onClick={() => setDetail(true)}>Week details</button></div>
       <Sheet open={detail} onClose={close} title="Weekly spending details" resetScrollOnOpen>
         {detail && <div className="weekly-detail"><p className="weekly-period">{dateLabel(week.from, true)} – {dateLabel(week.to, true)}</p>

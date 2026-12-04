@@ -23,11 +23,14 @@ function accountGroup(kind: string) {
   return accountGroups.find(({ kinds }) => (kinds as readonly string[]).includes(kind.toLowerCase()))?.type ?? "other";
 }
 const kindLabels: Record<string, string> = { depository: "Bank account", bank: "Bank account", credit: "Credit card", "credit-card": "Credit card", investment: "Investment", brokerage: "Investment", loan: "Loan", gic: "GIC", other: "Other account", unknown: "Type not provided" };
-function AccountAmount({ cents, currency, revision }: { cents: number | null; currency: string; revision: string }) {
+const wholeBalance = (cents: number, currency: string) => new Intl.NumberFormat("en-CA", { style: "currency", currency, maximumFractionDigits: 0 }).format(cents / 100);
+
+function AccountAmount({ cents, currency, revision, whole = false }: { cents: number | null; currency: string; revision: string; whole?: boolean }) {
   const scope = useMemo(() => ({}), [currency]);
   const animated = useAnimatedGoalCents(cents ?? 0, scope, revision, cents !== null);
+  const format = whole ? wholeBalance : money;
   return cents === null ? money(null, currency) : <>
-    <span aria-hidden="true">{money(animated, currency)}</span><span className="sr-only">{money(cents, currency)}</span>
+    <span aria-hidden="true">{format(animated, currency)}</span><span className="sr-only">{format(cents, currency)}</span>
   </>;
 }
 export default function FinanceMonthlyAccounts({ read, history, selection, onSelection, onOpenHistorical, historicalAccountIds, legacy }: {
@@ -82,9 +85,9 @@ export default function FinanceMonthlyAccounts({ read, history, selection, onSel
           {version.notes.map(note => <p key={note}>{note}</p>)}{history.unavailableArchiveCount > 0 && <p>{history.unavailableArchiveCount} unavailable archive(s) excluded from these versions.</p>}{summary.arithmeticUnavailable && <p>The total cannot be displayed safely.</p>}
           {resolved.inMonth.length > 1 && <label>Version for this month<select aria-label="Version for this month" value={version.id} onChange={e => onSelection({ ...selection, month, versionId: e.target.value, accountId: "" })}>{[...resolved.inMonth].reverse().map(v => <option key={v.id} value={v.id}>{v.dateKind === "received" ? "Received " + displayMonthlyCapture(v.date) : "Values from " + dateLabel(v.date)}{v.snapshot?.source === "plaid" ? " · Plaid / " + (v.snapshot.accounts[0]?.institution ?? "institution") : ""}{v.superseded ? " · superseded" : v.origin === "legacy-inventory" ? " · partial inventory" : ""}</option>)}</select></label>}
         </InfoPopover></div>
-        <p className="accounts-net" data-accounts-net><AccountAmount key={month + ":" + selection.accountId + ":" + (version.snapshot?.source ?? version.origin)} cents={summary.netCents} currency={selection.currency} revision={version.date} /></p>
-        {difference !== null && <div role="group" className="accounts-month-change" data-change={Math.sign(difference)} aria-label={`${money(Math.abs(difference), selection.currency)} ${difference > 0 ? "higher" : difference < 0 ? "lower" : "unchanged"} compared with ${monthLabel(previousMonth)}`}>
-          <ChangeIcon size={15} aria-hidden="true"/><span aria-hidden="true">{difference > 0 ? "+" : difference < 0 ? "−" : ""}<AccountAmount key={month + ":" + selection.accountId} cents={Math.abs(difference)} currency={selection.currency} revision={version.date}/></span>
+        <p className="accounts-net" data-accounts-net><AccountAmount whole key={month + ":" + selection.accountId + ":" + (version.snapshot?.source ?? version.origin)} cents={summary.netCents} currency={selection.currency} revision={version.date} /></p>
+        {difference !== null && <div role="group" className="accounts-month-change" data-change={Math.sign(difference)} aria-label={`${wholeBalance(Math.abs(difference), selection.currency)} ${difference > 0 ? "higher" : difference < 0 ? "lower" : "unchanged"} compared with ${monthLabel(previousMonth)}`}>
+          <ChangeIcon size={15} aria-hidden="true"/><span aria-hidden="true">{difference > 0 ? "+" : difference < 0 ? "−" : ""}<AccountAmount whole key={month + ":" + selection.accountId} cents={Math.abs(difference)} currency={selection.currency} revision={version.date}/></span>
         </div>}
         {summary.netCents !== null && !summary.complete && !selection.accountId && <p className="accounts-equation">Confirmed subtotal</p>}
         <p className="accounts-received"><time dateTime={version.date}>{version.snapshot?.source === "plaid" ? `Plaid · ${shortReceipt.format(new Date(version.date))}` : stamp}</time></p>

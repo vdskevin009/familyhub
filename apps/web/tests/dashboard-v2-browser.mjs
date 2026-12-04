@@ -157,17 +157,17 @@ async function checkGoalSheet(page, kind) {
 }
 
 async function checkWeeklyReload(page, mode) {
-  const select = page.getByRole("combobox", { name: "Week ending" });
+  const weeks = page.locator(".weekly-domain button.weekly-bar");
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   const net = page.locator(".weekly-net [aria-hidden=true]");
   const comparison = page.locator(".weekly-comparison");
   const chart = page.locator(".weekly-bars .weekly-bar-amount");
   const assertRetained = async () => {
-    assert.equal(await select.inputValue(), "2026-11-21");
+    assert.equal(await weeks.nth(2).getAttribute("aria-pressed"), "true");
     assert.equal(await net.innerText(), "$460");
     assert.deepEqual(await chart.allTextContents(), ["$420", "$390", "$460", "$360"]);
   };
-  await select.selectOption("2026-11-21");
+  await weeks.nth(2).click();
   await comparison.filter({ hasText: /\$70 more/ }).waitFor();
   const hold = () => {
     let release;
@@ -375,17 +375,18 @@ async function collectDashboard(page, mode, width, height, motion) {
   await preview.click();
   }
   await page.getByRole("heading", { name: "Weekly spending", exact: true }).waitFor();
-  const select = page.getByRole("combobox", { name: "Week ending" });
-  await select.waitFor();
+  const weeks = page.locator(".weekly-domain button.weekly-bar");
+  await weeks.first().waitFor();
   await page.getByText(/\$100 less than the previous week/).first().waitFor();
   await page.waitForFunction(() => scrollY === 0);
   if (motion === "no-preference") weekly = await viewportEvidence(page, width, height, "finance-weekly");
   const originScroll = await page.evaluate(() => window.dashboardOriginScroll);
   await checkWeeklyReload(page, mode);
-  await select.selectOption("2026-11-07");
+  await weeks.first().click();
   await page.getByText("$420", { exact: true }).first().waitFor();
-  await select.selectOption(sourceDay);
-  await checkGoalSheet(page, "resp");
+  await weeks.last().click();
+  assert.equal(await page.getByRole("heading", {name:"Contribution goals",exact:true}).count(), 0);
+  await page.getByRole("region",{name:"Weekly savings"}).waitFor();
   const details = page.getByRole("button", { name: "Week details" });
   await details.focus(); await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Weekly spending details" });
@@ -445,7 +446,7 @@ async function collectDashboard(page, mode, width, height, motion) {
   await page.getByRole("navigation", { name: "Finances", exact: true }).getByRole("button", { name: "Spending", exact: true }).click();
   const period = page.getByRole("group", {name: "Spending period"});
   assert.equal(await period.getByRole("button", { name: "Monthly", exact: true }).getAttribute("aria-pressed"), "true");
-  await period.getByRole("button", { name: "Weekly", exact: true }).click(); await select.waitFor();
+  await period.getByRole("button", { name: "Weekly", exact: true }).click(); await weeks.first().waitFor();
   assert.equal(await period.getByRole("button", { name: "Weekly", exact: true }).getAttribute("aria-pressed"), "true");
   await page.waitForFunction(() => scrollY === 0);
   return { width, height, motion, today, weekly, intermediateFrames: intermediate.length, maxSweepGap, maxAmountGap, samples: picks };

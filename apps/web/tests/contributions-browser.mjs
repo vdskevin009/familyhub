@@ -166,7 +166,7 @@ try {
     assert.equal(await recorded.getByRole("listitem").count(), 1);
     assert.match(await words(recorded), /\$1,500\.00/);
     assert.doesNotMatch(await dialog.textContent(), /bank receipt|bank has not confirmed|receiving account|receipt by the plan|other contribution records|inferred allocation|forecast weekly|Réception bancaire/i);
-    assert.deepEqual(await dialog.locator("summary").allTextContents(), ["Weekly forecast"]);
+    assert.equal(await dialog.getByText(/Estimated additional transfers/).count(), 0, "One payment cannot establish a cadence");
     for (const key of ["Tab", "Shift+Tab", "Tab", "Tab"]) {
       await page.keyboard.press(key); assert.ok(await dialog.evaluate(el => el.contains(document.activeElement)));
     }

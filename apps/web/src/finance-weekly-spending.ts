@@ -1,3 +1,4 @@
+import { reviewRows, savingsForPeriod, type ReviewRow } from "./finance-review";
 import { classifiedRows, summarizeSpending, type FinanceState } from "../../worker/src/finance-model";
 import { localToday } from "./finance-trends";
 import { gapsInPeriod } from "./finance-import-coverage";
@@ -6,7 +7,7 @@ import type { reconcileFinanceRegister, RegisterObservation } from "./finance-re
 export const weeklySpendingHref = "?view=finances&tab=weekly";
 
 type Register = ReturnType<typeof reconcileFinanceRegister>;
-type Options = { accountId?: string; currency?: string; today?: string; register?: Register; sourcesUnavailable?: boolean };
+type Options = { accountId?: string; currency?: string; today?: string; register?: Register; sourcesUnavailable?: boolean; prepared?: ReviewRow[] };
 const dayLength = 86_400_000;
 
 function day(value: string | undefined) {
@@ -18,7 +19,7 @@ function day(value: string | undefined) {
 const shiftDay = (date: string, offset: number) =>
   new Date(Date.parse(date + "T12:00:00Z") + offset * dayLength).toISOString().slice(0, 10);
 
-export function weeklySpending(state: FinanceState, { accountId = "", currency = "CAD", today = localToday(), register, sourcesUnavailable = false }: Options = {}) {
+export function weeklySpending(state: FinanceState, { accountId = "", currency = "CAD", today = localToday(), register, sourcesUnavailable = false, prepared }: Options = {}) {
   const data = state.data;
   const start = day(data?.scope.from), end = day(data?.scope.to), collected = day(data?.collectedOn), current = day(today);
   const through = end && collected && current ? [end, collected, current].sort()[0] : null;
@@ -27,7 +28,7 @@ export function weeklySpending(state: FinanceState, { accountId = "", currency =
   if (!data || !start || !through || start > through) return { weeks, currency, accountName, through, collected };
 
   // Classify once. Reconciliation can corroborate these ledger rows but never adds a second copy.
-  const rows = classifiedRows(state);
+  const rows = prepared ?? reviewRows(state, null);
   const total = summarizeSpending(state, shiftDay(through, -27), through, accountId, currency, rows);
   const observed = new Set(total.included.map(row => row.accountId));
   const accounts = accountId ? data.accounts.filter(a => a.id === accountId) :
@@ -54,14 +55,14 @@ export function weeklySpending(state: FinanceState, { accountId = "", currency =
     const sameAccounts = previous && previous.observedAccounts.length === observedAccounts.length &&
       previous.observedAccounts.every((id, n) => id === observedAccounts[n]);
     const delta = previous && sameAccounts && !limited && !previous.limited && previous.cents !== null && cents !== null ? cents - previous.cents : null;
-    weeks.push({ from, to, cents, delta, limited, bounded, unresolved, hasPending, needsReview, sourcesUnavailable, observedAccounts,
+    weeks.push({ from, to, savingsCents: savingsForPeriod(rows, from > start ? from : start, to, accountId, currency), cents, delta, limited, bounded, unresolved, hasPending, needsReview, sourcesUnavailable, observedAccounts,
       included });
   }
   return { weeks, currency, accountName, through, collected };
 }
 
 export type SpendingWeek = {
-  from: string; to: string; cents: number | null; delta: number | null; limited: boolean; bounded: boolean;
+  from: string; to: string; savingsCents?: number | null; cents: number | null; delta: number | null; limited: boolean; bounded: boolean;
   unresolved: number; hasPending: boolean; needsReview: boolean; sourcesUnavailable: boolean;
   observedAccounts: string[]; included: ReturnType<typeof classifiedRows>;
 };

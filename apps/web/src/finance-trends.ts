@@ -1,3 +1,4 @@
+import { reviewRows, savingsForPeriod, type ReviewRow } from "./finance-review";
 import { classifiedRows, expenseCategories, summarizeSpending, type FinanceState } from "../../worker/src/finance-model";
 import { gapsInPeriod, transactionPeriod } from "./finance-import-coverage";
 
@@ -16,7 +17,7 @@ export function monthEnd(month: string) {
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
 /** Observed personal history only. Coverage bounds are a gate, never a completeness certificate. */
-export function spendingTrend(state: FinanceState, month: string, accountId = "", currency = "CAD", today = localToday()) {
+export function spendingTrend(state: FinanceState, month: string, accountId = "", currency = "CAD", today = localToday(), prepared?: ReviewRow[]) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error("Mois invalide");
     const data = state.data, from = month + "-01", end = monthEnd(month);
     const observedPeriod = transactionPeriod(state, today);
@@ -25,7 +26,7 @@ export function spendingTrend(state: FinanceState, month: string, accountId = ""
     const future = from > today, available = Boolean(observedPeriod && to >= from && observedPeriod.from <= end);
     const partial = available && to < end;
     const elapsedDays = available ? Number(to.slice(8, 10)) : 0;
-    const allRows = classifiedRows(state);
+    const allRows = prepared ?? reviewRows(state, null);
     const accounts = (data?.accounts ?? []).filter(a => a.currency === currency && (accountId ? a.id === accountId :
         ["bank", "credit-card"].includes(a.type) || allRows.some(r => r.accountId === a.id && r.status === "posted" && r.currency === currency && r.category !== "savings-investments" && ["expense", "refund"].includes(r.nature))));
     function coverage(start: string, finish: string): string[] {
@@ -89,7 +90,8 @@ export function spendingTrend(state: FinanceState, month: string, accountId = ""
         const day = index + 1;
         const sumTo = (rows: typeof summary.included) => rows.filter(r => Number(r.date.slice(8)) <= day).reduce((sum, r) => sum + r.outflowCents, 0);
         const unobserved = targetGaps.length > 0 && !summary.included.some(row => Number(row.date.slice(8)) <= day);
-        return { day, actualCents: actualCents === null || day > elapsedDays || unobserved ? null : sumTo(summary.included), baselineCents: baselineReady ? mean(reference.map(c => sumTo(c.summary.included))) : null };
+        const savingsCents = available && day <= elapsedDays ? savingsForPeriod(allRows, from, month + "-" + pad(day), accountId, currency) : null;
+        return { day, savingsCents, actualCents: actualCents === null || day > elapsedDays || unobserved ? null : sumTo(summary.included), baselineCents: baselineReady ? mean(reference.map(c => sumTo(c.summary.included))) : null };
     });
     return { today, month, from, to: available ? to : end, end, elapsedDays, partial, future, available, comparable, reasons, actualCents,
         baselineCents, baselineReady, comparisonReady, referenceIndicative, referenceMonths: reference.map(c => c.month), candidates, qualifiedMonths: qualified.map(c => c.month), categories, daily, summary, accounts,
