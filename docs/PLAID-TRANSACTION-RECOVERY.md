@@ -33,8 +33,12 @@ It requires the verified existing complete contribution capture, no legacy alias
 The worker reads at most 31 calendar dates, including available overlap from the last 14 sealed
 dates. Every selected account must independently match at least one exact Item-scoped sealed
 posted transaction, and every sealed posted row in the overlap must match its date, currency
-and signed cents. An idle account without an anchor, a conflicting binding, or missing evidence
-stops before requesting a cursor. No account masks, display labels, balances or inferred dates
+and signed cents. A dormant account may be proven with a single older known booking date
+(within 90 days of the sealed end, up to four such accounts), used only for identity and
+never imported. An idle account without an anchor, a conflicting binding, or missing evidence
+stops before requesting a cursor. Fresh provider inventory separates investment balances
+from bank/card transaction scope without changing selections. The Item-wide cursor is
+retained; an unexpected out-of-scope transaction stops rather than being silently ignored. No account masks, display labels, balances or inferred dates
 can establish coverage. The verified account map is committed in the protected sync manifest.
 
 Once the first real GET supplies matching evidence, the usual pair of stable complete GET reads

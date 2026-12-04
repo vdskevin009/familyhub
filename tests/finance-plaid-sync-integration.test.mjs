@@ -26,16 +26,23 @@ async function reviewedHistory(root, includeOverlap=false) {
     const fixture = await preparePlaidOwnerGoalsFixture(root);
     const { proof, state, config } = fixture;
     if (includeOverlap) {
-        const id=ledgerId("last-year");
-        state.data.transactions.find(r=>r.id===id).date="2026-11-23";
-        proof.rows.find(r=>r.id===id).date="2026-11-23";
+        const old=state.data.accounts.find(a=>a.id==="bank");
+        const dormant={...old,id:"fixture-dormant",identity:"fixture-inactive-identity"};
+        state.data.accounts.push(dormant);
+        proof.accounts.push({accountId:dormant.id,identitySha256:sha(dormant.identity),currency:dormant.currency});
+        const recent=ledgerId("last-year");
+        state.data.transactions.find(r=>r.id===recent).date="2026-11-23";
+        proof.rows.find(r=>r.id===recent).date="2026-11-23";
+        const anchor=ledgerId("retirement-1");
+        Object.assign(state.data.transactions.find(r=>r.id===anchor),{accountId:dormant.id,date:"2026-10-27"});
+        Object.assign(proof.rows.find(r=>r.id===anchor),{accountId:dormant.id,date:"2026-10-27"});
     }
     const rawIds = ["retirement-1","retirement-2","retirement-3","education","savings","receiving-credit",
         "ambiguous","wrong-case","last-year","returned","reversal"];
     const rows = rawIds.map(id => {
         const booked = state.data.transactions.find(r => r.id === ledgerId(id));
         assert.ok(booked, "historical fixture must match exact original IDs");
-        return {transaction_id:id,account_id:sourceAccount,date:booked.date,amount:booked.outflowCents/100,
+        return {transaction_id:id,account_id:booked.accountId==="fixture-dormant"?"fixture-dormant-source":sourceAccount,date:booked.date,amount:booked.outflowCents/100,
             iso_currency_code:booked.currency,original_description:booked.description,name:"Fixture narrative",pending:false};
     });
     rows.push({...rows[0], transaction_id:oldHold, pending:true, date:"2026-11-22"});
@@ -215,6 +222,9 @@ test("fresh bounded recovery works without original pages, and refuses a mismatc
     const library=()=>new FinanceLibrary(directory,keyStore);
     const manifest=(dir,head)=>readPlaidSyncManifest(dir,head,keyStore);
     const from="2026-11-11";
+    const dormantDate="2026-10-27", dormantSource="fixture-dormant-source";
+    const scoped=[sourceAccount,dormantSource];
+    const bankingMeta=scoped.map(account_id=>({account_id}));
     const sourceIds=["retirement-1","retirement-2","retirement-3","education","savings","receiving-credit",
         "ambiguous","wrong-case","last-year","returned","reversal"];
     const originals=sourceIds.map(id=>[id,state.data.transactions.find(r=>r.id===ledgerId(id))])
@@ -223,20 +233,29 @@ test("fresh bounded recovery works without original pages, and refuses a mismatc
             name:r.description,original_description:r.description,pending:false}));
     assert.ok(originals.length);
     const fresh={...originals[0],transaction_id:"bounded-new-1",date:nowDay,amount:12.34};
+    const preserved=state.data.transactions.find(row=>row.id===ledgerId("retirement-1"));
+    const dormant={...originals[0],transaction_id:"retirement-1",account_id:dormantSource,date:dormantDate,
+        amount:preserved.outflowCents/100,name:preserved.description,original_description:preserved.description};
     let defect="missing", request=0, gets=0, cursors=[];
-    const source={itemId:item,accountIds:[sourceAccount],get:async r=>{
+    const banking={itemId:item,accountIds:scoped,inventoryHash:sha("fiction-verified-mixed-inventory"),get:async r=>{
+        assert.deepEqual(r.options.account_ids,scoped);gets++;
+        if(r.start_date===dormantDate){
+            assert.equal(r.end_date,dormantDate);
+            return {request_id:"get-"+ ++request,item:{item_id:item},accounts:bankingMeta,total_transactions:1,transactions:[dormant]};
+        }
         assert.equal(r.start_date,from);assert.equal(r.end_date,nowDay);
-        assert.deepEqual(r.options.account_ids,[sourceAccount]);gets++;
         let transactions=[...originals,fresh];
         if(defect==="missing") transactions=transactions.slice(1);
         if(defect==="amount") transactions[0]={...transactions[0],amount:transactions[0].amount+1};
-        return {request_id:"get-"+ ++request,item:{item_id:item},accounts,total_transactions:transactions.length,transactions};
+        return {request_id:"get-"+ ++request,item:{item_id:item},accounts:bankingMeta,total_transactions:transactions.length,transactions};
     },sync:async r=>{
         cursors.push(r.cursor);
         const next_cursor=r.cursor==="now"?"provisional":"bound";
-        return {request_id:"sync-"+ ++request,accounts,next_cursor,has_more:false,
+        return {request_id:"sync-"+ ++request,accounts:bankingMeta,next_cursor,has_more:false,
             transactions_update_status:"HISTORICAL_UPDATE_COMPLETE",added:[],modified:[],removed:[]};
     }};
+    const source={itemId:item,accountIds:[...scoped,"fixture-investment"],banking,
+        get:()=>assert.fail("Never request investment history"),sync:()=>assert.fail("Expected guarded banking scope")};
     const service=()=>new PlaidTransactionRefresh(root,library(),{withTransactionSource:(_,read)=>read(source)},{
         scope:readPlaidSyncScope,now:()=>now,
         proof:(directory,before,candidate,delta,at)=>preparePlaidSyncContributionProof(directory,before,candidate,delta,at,manifest),
@@ -256,7 +275,7 @@ test("fresh bounded recovery works without original pages, and refuses a mismatc
     assert.equal(review.through,nowDay);
     assert.equal(review.counts.added,1);
     assert.equal(review.counts.modified,0);
-    assert.equal(gets,5);
+    assert.equal(gets,6);
     assert.deepEqual(cursors,["now","provisional"]);
     assert.deepEqual(await readFile(ledgerPath),bytes);
     const applied=await s.request({action:"apply",review:review.review,expectedRevision:review.expectedRevision});
@@ -266,5 +285,5 @@ test("fresh bounded recovery works without original pages, and refuses a mismatc
     assert.equal(result.data.transactions.filter(row=>row.id===ledgerId(fresh.transaction_id)).length,1);
     assert.equal((await service().request({action:"preview",id:"fixture"})).status,"up-to-date");
     assert.deepEqual(cursors,["now","provisional","bound"]);
-    assert.equal(gets,5);
+    assert.equal(gets,6);
 });

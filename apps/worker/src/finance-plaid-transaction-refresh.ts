@@ -52,7 +52,7 @@ const sourceReasons = new Set(["PLAID_SOURCE_UNAVAILABLE","PLAID_HISTORY_NOT_REA
     "PLAID_WINDOW_TRUNCATED","PLAID_WINDOW_TOTAL_UNSTABLE","PLAID_PAGE_LIMIT","PLAID_PAGINATION_UNSTABLE","PLAID_CONFLICTING_DELTA",
     "PLAID_CURSOR_CYCLE","PLAID_ITEM_CHANGED","TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"]);
 type Stage = {id:string; expires:number; commit:PlaidSyncCommit; counts:Counts; token:string;
-    connection:{itemId:string;accountIds:string[]}; scopeHash:string; bootstrap:boolean; recoveryBinding?:RecoveryBinding;
+    connection:{itemId:string;accountIds:string[];inventoryHash?:string}; scopeHash:string; bootstrap:boolean; recoveryBinding?:RecoveryBinding;
     authenticated:Parameters<typeof preparePlaidSyncContributionProof>[3]};
 
 // One worker instance owns all reviews. A restart drops an uncommitted plan; the
@@ -90,12 +90,13 @@ export class PlaidTransactionRefresh {
             return fail("revision-conflict");
         const now = this.deps.now();
         try {
-            return await this.connections.withTransactionSource(id,async source => {
-                const connection = {itemId:source.itemId,accountIds:[...source.accountIds]};
+            return await this.connections.withTransactionSource(id,async originalSource => {
                 const bootstrap = !head.manifest;
                 const previous = head.manifest?.evidence as PrivateRun|undefined;
                 if (head.manifest && previous?.version !== 1) return fail("checkpoint-unavailable");
                 if (bounded && !bootstrap) return fail("invalid-request");
+                const source = (bounded || previous?.recoveryBinding) ? (originalSource.banking ?? originalSource) : originalSource;
+                const connection = {itemId:source.itemId,accountIds:[...source.accountIds],inventoryHash:source.inventoryHash};
                 const fresh = bounded ? await checked("history-boundary-unverified",()=>getBoundedRecovery(this.root,state,source,now)) : null;
                 const recoveryBinding = fresh?.binding ?? previous?.recoveryBinding;
                 const scope = recoveryBinding ? recoveryScope(state,connection,recoveryBinding) :
