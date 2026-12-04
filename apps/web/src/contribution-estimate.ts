@@ -11,7 +11,7 @@ export function goalRemaining(goal: SourcePersonalGoal, target: number) {
 export function estimateTransfers(plan: ContributionCard, evaluatedOn: string, today: string) {
   if (plan.kind === "resp" || evaluatedOn > today || today >= plan.deadline) return null;
   const goal = plan.sourcePersonalGoal;
-  if (goal.status === "unavailable" || goal.sentCents === null) return null;
+  if (goal.status === "unavailable" || goal.sentCents === null || goal.warnings.some(w => w !== "coverage-incomplete")) return null;
   const rows = [...goal.payments].sort((a, b) => a.date.localeCompare(b.date));
   if (rows.length < 5 || rows.some(p => p.date > evaluatedOn || p.amountCents <= 0) ||
       new Set(rows.map(p => p.id)).size !== rows.length) return null;

@@ -7,8 +7,7 @@ import { initialAccountSelection, type MonthlyAccountSelection } from "../financ
 import ContributionsView from "./ContributionsView";
 import WeeklySpending from "./WeeklySpendingDetail";
 import { useDashboardContributions } from "../useDashboardContributions";
-import { reviewRows, savingsForPeriod, expenseGroup } from "../finance-review";
-import { contributionGaps } from "../contributions";
+import { reviewRows, savingsForPeriod, expenseGroup, categoryDetailLabel } from "../finance-review";
 import FinanceRegisterSources, { RegisterProvenance } from "./FinanceRegisterSources";
 import { reconcileFinanceRegister, filterFinanceRegister, transactionLabel, transactionMatchesSearch } from "../finance-register";
 import { useFinanceRegisterBindings } from "../use-finance-register-bindings";
@@ -483,9 +482,9 @@ export default function FinancesView({
     const summary = useMemo(
         () =>
             state
-                ? summarizeSpending(state, from, to, account, currency, classified.filter(r => (!category || r.category === category) && (!reviewOnly || !r.reviewed) && transactionMatchesSearch(r, search)))
+                ? summarizeSpending(state, from, to, account, currency, prepared.filter(r => (!category || r.category === category) && (!reviewOnly || !r.reviewed) && transactionMatchesSearch(r, search)))
                 : null,
-        [state, from, to, account, currency, classified, category, reviewOnly, search],
+        [state, from, to, account, currency, prepared, category, reviewOnly, search],
     );
     const includedIds = new Set(summary?.included.map(r => r.id));
     const rows =
@@ -566,11 +565,11 @@ export default function FinancesView({
     const rangeMonths = {min: filterData.scope.from.slice(0,7), max: filterData.scope.to.slice(0,7)};
     const spendingRail = {value:from.slice(0,7), onChange:pickSpendingMonth, ...rangeMonths};
     const displayRows = prepared.filter(r => (!category || r.category === category) && (!reviewOnly || !r.reviewed) && transactionMatchesSearch(r, search));
-    const projectedSummary = state ? summarizeSpending(state, from, to, account, currency, displayRows) : null;
+    const projectedSummary = summary;
     const groups = new Map<string, number>();
     for (const row of projectedSummary?.included ?? []) { const source = unified.provenance.get(row.id)?.filter(entry => !entry.row.pending).at(-1)?.row.category; const group = expenseGroup(row, source); groups.set(group, (groups.get(group) ?? 0) + row.outflowCents); }
     const monthlySavings = savingsForPeriod(displayRows, from, to, account, currency);
-    const expenseValues = projectedSummary?.categories.filter(c => c.count).sort((a,b) => b.cents - a.cents).map(c => ({id:c.key, cents:c.cents, label:c.key === "restaurants" ? "Dining Out" : c.key === "childcare" ? "Family" : expenseCategories[c.key]})) ?? [];
+    const expenseValues = projectedSummary?.categories.filter(c => c.count).sort((a,b) => b.cents - a.cents).map(c => ({id:c.key, cents:c.cents, label:categoryDetailLabel(c.key)})) ?? [];
     const expenseScale = Math.max(1, ...expenseValues.map(c => Math.abs(c.cents)));
     const expenseGaps = from && to ? gapsInPeriod(state?.transactionGaps, from, to) : state?.transactionGaps ?? [];
     const observedMonths = new Set(summary?.rows.map(row => row.date.slice(0, 7)));
@@ -670,8 +669,9 @@ export default function FinancesView({
                         <>
                             <div className="finance-chart-grid finance-expense-charts">
                                 <section className="surface view-stack">
+                                    <h2>Expenses</h2>
                                     <div className="finance-totals compact-finance-totals finance-category-total"><div>
-                                        <h2>Expenses</h2><AnimatedSpendingAmount cents={projectedSummary?.included.length ? projectedSummary.totalCents : null} currency={currency} revision={to}/><InfoPopover title="How spending is calculated">
+                                        <AnimatedSpendingAmount cents={projectedSummary?.included.length ? projectedSummary.totalCents : null} currency={currency} revision={to}/><InfoPopover title="How spending is calculated">
                                         <p className="muted">
                                 Transfers, card payments, income and investments are excluded based on their proposed or confirmed classification. Principal and interest are not split. Each view shows one currency without conversion. Automatic categories remain provisional.
                             </p>
@@ -680,7 +680,8 @@ export default function FinancesView({
                                         <p>These are transactions in the selected period, not an available bank balance.</p>
                                     </InfoPopover></div></div>
                                     <dl className="finance-review-groups">{[...groups].sort((a,b) => b[1] - a[1]).map(([label,cents]) => <div key={label}><dt>{label}</dt><dd>{money(cents,currency)}</dd></div>)}</dl>
-                                    <h3>Category details</h3>
+                                    {Boolean(summary.rows.filter(row => row.nature === "review").length) && <p>Needs review · {summary.rows.filter(row => row.nature === "review").length} transactions excluded</p>}
+                                    <h3 className="sr-only">Where is the money going?</h3>
                                     {summary.included.length ? (
                                         <>
                                             <Bars key={from + to + currency + account + JSON.stringify(expenseValues.map(item=>[item.id,item.cents]))} motion currency={currency} values={expenseValues.slice(0, 5)} scale={expenseScale} signed={expenseValues.some(value => value.cents < 0)} onSelect={key => openCategory(key as ExpenseCategory)} />

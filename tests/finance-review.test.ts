@@ -25,6 +25,9 @@ test("only active regular posted history projects to the deadline", () => {
   assert.equal(estimateTransfers(plan([...days.slice(0,4),"2026-01-29"]),"2026-01-31","2026-01-31"),null);
   assert.equal(estimateTransfers(p,"2026-01-31","2026-02-08"),null);
   assert.equal(estimateTransfers(p,"2026-01-23","2026-01-23"),null);
+  const pending = plan();
+  pending.sourcePersonalGoal.warnings.push("transfer-status-unverified");
+  assert.equal(estimateTransfers(pending,"2026-01-31","2026-01-31"),null);
   p.sourcePersonalGoal.payments[4].id=p.sourcePersonalGoal.payments[3].id;
   assert.equal(estimateTransfers(p,"2026-01-31","2026-01-31"),null);
 });

@@ -63,7 +63,7 @@ function TransferGoalCard({ plan, previous, evaluatedOn, onOpen }: { plan: Contr
   const remainingCents = goalRemaining(goal, plan.goalCents);
   const estimate = estimateTransfers(plan, evaluatedOn, localToday());
   const [showRemaining, setShowRemaining] = useState(false);
-  const amountLabel = showRemaining ? (status === "partial" ? "Remaining based on observed transfers" : "Remaining") : "Personal goal";
+  const amountLabel = showRemaining ? (status === "partial" && sentCents !== null ? "Remaining based on observed transfers" : "Remaining") : "Personal goal";
   const displayCents = showRemaining ? remainingCents : plan.goalCents;
   const amount = displayCents === null ? "Not established" : money(displayCents, plan.currency);
   const scope = useMemo(() => ({}), [plan.kind, plan.goalCents, plan.deadline, plan.from, plan.beneficiary, plan.currency]);
@@ -96,7 +96,6 @@ function TransferGoalCard({ plan, previous, evaluatedOn, onOpen }: { plan: Contr
 
 function TransferGoalDetails({ plan, evaluatedOn }: { plan: ContributionCard; evaluatedOn: string }) {
   const goal = plan.sourcePersonalGoal;
-  const forecast = estimateTransfers(plan, evaluatedOn, localToday());
   const remaining = goalRemaining(goal, plan.goalCents);
   return <div className="contribution-details">
     <p>Only posted transfers with an identified destination count toward this goal.</p>
@@ -104,13 +103,13 @@ function TransferGoalDetails({ plan, evaluatedOn }: { plan: ContributionCard; ev
     <dl className="contribution-detail-summary">
       <div><dt>Transfers sent</dt><dd>{goal.sentCents === null ? "Not established" : money(goal.sentCents, plan.currency)}</dd></div>
       <div className="contribution-personal-target"><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
-      <div><dt>{goal.status === "partial" ? "Remaining based on observed transfers" : "Remaining to send"}</dt><dd>{remaining === null ? "Not established" : money(remaining, plan.currency)}</dd></div>
+      <div><dt>{goal.status === "partial" && goal.sentCents !== null ? "Remaining based on observed transfers" : "Remaining to send"}</dt><dd>{remaining === null ? "Not established" : money(remaining, plan.currency)}</dd></div>
       {goal.sentCents !== null && <div><dt>{goal.status === "complete" ? "Progress" : "Recorded progress"}</dt><dd>{formattedPercent(goal.sentCents / plan.goalCents * 100)}</dd></div>}
       <div><dt>Deadline</dt><dd><time dateTime={plan.deadline}>{date(plan.deadline)}</time></dd></div>
       <div><dt>Evaluated on</dt><dd><time dateTime={evaluatedOn}>{date(evaluatedOn)}</time></dd></div>
     </dl>
     <RecordedTransfers goal={goal} currency={plan.currency} />
-    {forecast && <TransferEstimate forecast={forecast} currency={plan.currency} />}
+    {plan.weeklyForecast && <details className="contribution-forecast"><summary>Weekly plan assumption</summary><p>{plan.weeklyForecast.count} planned transfers of {money(plan.weeklyForecast.amountCents, plan.currency)}. Recorded progress excludes planned amounts.</p></details>}
   </div>;
 }
 

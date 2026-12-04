@@ -1,4 +1,4 @@
-import { classifiedRows, type FinanceState, type ExpenseCategory } from "../../worker/src/finance-model";
+import { classifiedRows, expenseCategories, type FinanceState, type ExpenseCategory } from "../../worker/src/finance-model";
 import type { ContributionsSnapshot } from "./contributions";
 
 export type FinanceRow = ReturnType<typeof classifiedRows>[number];
@@ -60,4 +60,10 @@ export function expenseGroup(row: FinanceRow, source?: {primary: string | null; 
     ? sourceGroups[source.primary?.toLowerCase() ?? ""] ?? "Needs review" : "Needs review";
   if (row.category === "other" && !row.reviewed) return "Needs review";
   return groups[row.category] ?? (row.category.endsWith("-school") ? "Family & Health" : "Needs review");
+}
+
+export function categoryDetailLabel(category: ExpenseCategory) {
+  if (category === "restaurants") return "Dining Out";
+  if (category === "childcare" || category === "children") return "Family";
+  return expenseCategories[category];
 }

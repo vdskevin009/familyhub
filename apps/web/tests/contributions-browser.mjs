@@ -251,7 +251,7 @@ try {
         await dialog.waitFor();
         assert.doesNotMatch(await dialog.textContent(), /bank receipt|bank has not confirmed|receiving account|receipt by the plan|other contribution records|inferred allocation|forecast weekly|\$1,500\.00/i);
         assert.equal(await dialog.locator(".contribution-payments time").count(), 0);
-        assert.ok((await dialog.locator("summary").allTextContents()).every(label => label === "Weekly forecast"));
+        assert.ok((await dialog.locator("summary").allTextContents()).every(label => label === "Weekly plan assumption"));
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
       }
