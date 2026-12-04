@@ -38,6 +38,7 @@ export function validateFinanceState(value: unknown): FinanceState {
     const s = object(value),
         d = object(s.data);
     if (s.schema !== 1) bad();
+    if (s.plaidSyncHead !== undefined && (typeof s.plaidSyncHead !== "string" || !/^[0-9a-f]{64}$/.test(s.plaidSyncHead))) bad();
     if (s.transactionRefreshes !== undefined || s.transactionGaps !== undefined) {
         const receipts = array(s.transactionRefreshes, 5000);
         for (const entry of receipts) {

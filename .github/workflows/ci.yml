@@ -164,6 +164,10 @@ jobs:
         run: |
           $env:FAMILYHUB_RECOVERY_POWERSHELL = (Get-Command pwsh).Source
           node --import tsx --test tests/finance-started-recovery.test.mjs
+      - name: Verify staged Plaid transactions with Windows DPAPI and a synthetic provider
+        run: |
+          npm run build:worker
+          node --import tsx --test tests/finance-plaid-sync-store.test.mjs tests/finance-plaid-sync-integration.test.mjs
 
   # Keep the existing required check name. A failed/skipped/cancelled prerequisite
   # must fail this gate, not produce a successful skipped deployment prerequisite.

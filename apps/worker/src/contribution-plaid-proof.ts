@@ -2,7 +2,10 @@ import {createHash} from "node:crypto";
 import {open, realpath} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import type {FinanceState, FinanceTransaction} from "./finance-model.js";
-import {normalizeInstitutionName, type OwnerTransferRules} from "./contribution-owner-rules.js";
+import {readPlaidSyncManifest} from "./finance-plaid-sync-store.js";
+import {reconcileSyncContributionRows, verifySyncContributionProof, type AuthenticatedPlaidChanges,
+    type PlaidSyncContributionProof} from "./finance-plaid-sync-proof.js";
+import {readOwnerTransferRules, normalizeInstitutionName, type OwnerTransferRules} from "./contribution-owner-rules.js";
 
 type Account = {accountId:string; identitySha256:string; currency:string; ownerId?:string|null};
 type NativeRow = {id:string; accountId:string; date:string; currency:string; outflowCents:number;
@@ -40,10 +43,13 @@ async function readFixed(root:string, name:string, maximum:number) {
     } finally {await file.close();}
 }
 
+type ReadCommittedManifest = (directory:string,head:string)=>Promise<{facts:PlaidSyncContributionProof|null}>;
+
 /** The operator seals this bounded, derived document after verifying the authenticated
  * issuer and original account crosswalk. No API creates the document or its seal.
  * Distinct local evidence of both checks is required, even if a row says "Plaid". */
-export async function readPlaidContributionRows(directory:string, state:FinanceState, rules:OwnerTransferRules, now:Date):Promise<PlaidContributionCapture> {
+async function readVerifiedCapture(directory:string, state:FinanceState, rules:OwnerTransferRules, now:Date,
+    readManifest:ReadCommittedManifest) {
     try {
         const root=await realpath(directory);
         const sealed=(await readFixed(root,"plaid-owner-proof.sha256",68)).toString("ascii").trim();
@@ -68,6 +74,12 @@ export async function readPlaidContributionRows(directory:string, state:FinanceS
                 (a.ownerId!=null && !id(a.ownerId))) throw failure();
             accounts.set(a.accountId,a);
         }
+        let committed:PlaidSyncContributionProof|null=null;
+        if(state.plaidSyncHead!==undefined) {
+            if(!hash(state.plaidSyncHead)) throw failure();
+            committed=(await readManifest(join(root,"finances"),state.plaidSyncHead)).facts;
+            if(!committed || committed.baselineSha256!==sealed) throw failure();
+        }
         const active=new Map(state.data.transactions.map(row=>[row.id,row]));
         if(active.size!==state.data.transactions.length) throw failure();
         const seen=new Set<string>(), coordinates=new Set<string>(), facts:ProvenPlaidDebitSource[]=[];
@@ -79,17 +91,29 @@ export async function readPlaidContributionRows(directory:string, state:FinanceS
                 !Number.isInteger(native.record) || native.record<1 || native.record>500) throw failure();
             const account=accounts.get(native.accountId), row=active.get(native.id);
             const coordinate=native.page+":"+native.record;
-            if(!account || !row || seen.has(row.id) || coordinates.has(coordinate) || row.accountId!==account.accountId ||
+            if(!account || native.currency!==account.currency || seen.has(native.id) || coordinates.has(coordinate)) throw failure();
+            seen.add(native.id); coordinates.add(coordinate);
+            // The authenticated successor commits to the surviving facts, including provider corrections and removals.
+            if(committed) continue;
+            if(!row || row.accountId!==account.accountId ||
                 row.status!=="posted" || row.currency!==account.currency || row.currency!==native.currency ||
                 row.date!==native.date || row.outflowCents!==native.outflowCents || sha(row.description)!==native.labelSha256 ||
                 row.fingerprint!==row.id.slice(6) || row.occurrence!==1 || row.sources.length!==1 ||
                 row.sources[0].name!=="Plaid Transactions" || row.sources[0].sha256!==p.pages[native.page-1] ||
                 row.sources[0].page!==native.page || row.sources[0].record!==native.record) throw failure();
-            seen.add(row.id); coordinates.add(coordinate); facts.push({row,account});
+            facts.push({row,account});
         }
         // A silently omitted active row could be a reversal. Only the verified
         // account subset is evaluated; wholly unverified accounts stay outside it.
-        if(state.data.transactions.some(row=>accounts.has(row.accountId) && row.id.startsWith("plaid:") && !seen.has(row.id))) throw failure();
+        const scoped=state.data.transactions.filter(row=>accounts.has(row.accountId) && row.id.startsWith("plaid:"));
+        if(committed) {
+            verifySyncContributionProof(committed,sealed,scoped);
+            for(const row of scoped) {
+                const account=accounts.get(row.accountId)!;
+                if(row.currency!==account.currency) throw failure();
+                facts.push({row,account});
+            }
+        } else if(scoped.some(row=>!seen.has(row.id))) throw failure();
         let coverage:PlaidContributionCapture["coverage"]=null;
         const paging=p.pagination;
         if(paging && keys(paging,["total","pages"]) && Number.isSafeInteger(paging.total) && paging.total>=0 &&
@@ -108,6 +132,46 @@ export async function readPlaidContributionRows(directory:string, state:FinanceS
             });
             if(coherent && offset===paging.total) coverage={from:p.from,through:p.through,accountIds:new Set(accounts.keys())};
         }
-        return {facts,coverage};
+        return {facts,coverage,accounts,sealSha256:sealed,pageHashes:p.pages,
+            issuerEvidenceSha256:p.issuerEvidenceSha256,mappingEvidenceSha256:p.mappingEvidenceSha256};
     } catch {throw failure();}
+}
+
+export async function readPlaidContributionRows(directory:string, state:FinanceState, rules:OwnerTransferRules, now:Date,
+    readManifest:ReadCommittedManifest=readPlaidSyncManifest):Promise<PlaidContributionCapture> {
+    const {facts,coverage}=await readVerifiedCapture(directory,state,rules,now,readManifest);
+    return {facts,coverage};
+}
+
+/** Used once for bootstrap. Account IDs here are canonical; a reviewed crosswalk must separately
+ * establish their association with the selected Item and its exact provider account IDs. */
+export async function readPlaidSyncBaseline(directory:string,state:FinanceState,now=new Date()) {
+    if(state.plaidSyncHead!==undefined) return null;
+    try {
+        const rules=await readOwnerTransferRules(directory);
+        if(!rules) return null;
+        const proof=await readVerifiedCapture(directory,state,rules,now,readPlaidSyncManifest);
+        return proof.coverage ? {...proof.coverage,sealSha256:proof.sealSha256,pageHashes:proof.pageHashes,
+            issuerEvidenceSha256:proof.issuerEvidenceSha256,mappingEvidenceSha256:proof.mappingEvidenceSha256} : null;
+    } catch {return null;}
+}
+
+/** The native writer supplies private provider operations only after full-page acceptance and
+ * mapping verification. This function does not write. The writer archives the result before
+ * atomically publishing the ledger and its single manifest reference. */
+export async function preparePlaidSyncContributionProof(directory:string,before:FinanceState,candidate:FinanceState,
+    authenticated:AuthenticatedPlaidChanges,now=new Date(),readManifest:ReadCommittedManifest=readPlaidSyncManifest) {
+    const rules=await readOwnerTransferRules(directory);
+    if(!rules || !candidate.data) throw failure();
+    const proof=await readVerifiedCapture(directory,before,rules,now,readManifest);
+    if(!proof.coverage || authenticated.accountIds.size!==proof.accounts.size ||
+        new Set(authenticated.accountIds.values()).size!==proof.accounts.size) throw failure();
+    for(const id of authenticated.accountIds.values()) {
+        const reviewed=proof.accounts.get(id),current=candidate.data.accounts.find(account=>account.id===id);
+        if(!current?.identity || !reviewed || sha(current.identity)!==reviewed.identitySha256 ||
+            current.currency!==reviewed.currency) throw failure();
+    }
+    const rows=candidate.data.transactions.filter(row=>row.id.startsWith("plaid:"));
+    if(rows.some(row=>proof.accounts.get(row.accountId)?.currency!==row.currency)) throw failure();
+    return reconcileSyncContributionRows(proof.sealSha256,proof.facts.map(f=>f.row),rows,authenticated);
 }

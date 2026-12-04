@@ -71,6 +71,7 @@ test("private finance HTTP authorization, preview/apply, conflict and restart pr
             "/finances/import",
             "/finances/decision",
             "/finances/changes",
+            "/finance/plaid/transactions",
         ]) {
             assert.equal(
                 (
@@ -100,6 +101,13 @@ test("private finance HTTP authorization, preview/apply, conflict and restart pr
             !(await readdir(dir)).includes("finances"),
             "Read must not initialize finance storage",
         );
+        const syncStatus = await post("/finance/plaid/transactions", {action:"status"});
+        assert.equal(syncStatus.status, 200);
+        assert.deepEqual(await syncStatus.json(), {status:"bootstrap-required", revision:"empty", head:null});
+        const clientPages = await post("/finance/plaid/transactions", {action:"preview", id:"fixture", pages:[], cursor:"fixture"});
+        assert.equal(clientPages.status, 400);
+        assert.deepEqual(await clientPages.json(), {status:"blocked",reason:"invalid-request"});
+        assert.ok(!(await readdir(dir)).includes("finances"), "Status and rejected input leave storage untouched");
         const bundle = financeFixture();
         const originalStatement = '04/15/2026,' + bankLabel + ',124.50,,988.81\r\n';
         const statementHash = createHash("sha256").update(originalStatement).digest("hex");

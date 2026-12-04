@@ -27,6 +27,7 @@ import { FinanceAccountCapturesStore, AccountCapturesConflict } from "./finance-
 import { ACCOUNT_CAPTURES_CAPABILITY, ACCOUNT_CAPTURES_LIMITS, AccountCapturesError } from "./finance-account-captures-model.js";
 import { readFinanceAccountHistory } from "./finance-account-history.js";
 import { ACCOUNT_HISTORY_CAPABILITY } from "./finance-account-history-model.js";
+import { PlaidTransactionRefresh, PlaidRefreshError } from "./finance-plaid-transaction-refresh.js";
 import { PlaidAccountConnections } from "./finance-plaid-connections.js";
 import { PLAID_ACCOUNTS_CAPABILITY, plaidId, PlaidAccountError } from "./finance-plaid-provider.js";
 import { importFinanceAccountCapture } from "./finance-account-captures-api.js";
@@ -112,6 +113,7 @@ const financeLibrary = new FinanceLibrary(join(stateDir, "finances"));
 const financeAccountCaptures = new FinanceAccountCapturesStore(stateDir);
 const plaidCaptures = new FinanceAccountCapturesStore(stateDir, "plaid");
 const plaidConnections = new PlaidAccountConnections(stateDir, plaidCaptures);
+const plaidTransactionRefresh = new PlaidTransactionRefresh(stateDir, financeLibrary, plaidConnections);
 const financeSourceInventory = new FinanceSourceInventoryStore(stateDir, (previous, incoming, now, commit) => financeAccountCaptures.withLegacyReplacement(previous, incoming, now, commit));
 const financeSourceExpenses = new FinanceSourceExpensesStore(stateDir);
 const pushConfiguration = new PushConfiguration(stateDir);
@@ -472,6 +474,18 @@ const server = createServer(async (request, response) => {
     }
     if (parts.length === 2 && parts[0] === "finance" && parts[1] === "account-history" && request.method === "GET") {
       json(response, 200, await readFinanceAccountHistory(join(stateDir, "finances"), (await financeLibrary.read()).imports), origin); return;
+    }
+    if (parts.length === 3 && parts[0] === "finance" && parts[1] === "plaid" && parts[2] === "transactions" && request.method === "POST") {
+      try {
+        const result = await plaidTransactionRefresh.request(await readJson(request, 1024));
+        json(response, 200, result, origin);
+      } catch (error) {
+        const reason = error instanceof PlaidRefreshError ? error.status : "invalid-request";
+        json(response, reason === "invalid-request" ? 400 : 409, {
+          status: "blocked", reason, ...(error instanceof PlaidRefreshError && error.detail ? {detail:error.detail} : {})
+        }, origin);
+      }
+      return;
     }
     if (parts[0] === "finance" && parts[1] === "plaid") {
       try {

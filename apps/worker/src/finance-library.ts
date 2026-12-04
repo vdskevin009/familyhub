@@ -7,6 +7,7 @@ import { archivedFinanceCollection } from "./finance-observations.js";
 import { validateFinanceState } from "./finance-validation.js";
 import { readFinanceRegisterBindings } from "./finance-register-bindings.js";
 import { prepareTransactionRefresh } from "./finance-transaction-refresh.js";
+import { persistPlaidSync, readPlaidSyncManifest, type PlaidSyncCommit, type PlaidSyncKeyStore } from "./finance-plaid-sync-store.js";
 import { readPlaidIntakeIndex, readPlaidLabelAudit } from "./finance-plaid-id-index.js";
 import { readPlaidLabelAccountProof } from "./finance-plaid-label-account-proof.js";
 import { planPlaidIntake } from "./finance-plaid-intake.js";
@@ -233,7 +234,20 @@ function mergeData(
 }
 export class FinanceLibrary {
     private queue: Promise<unknown> = Promise.resolve();
-    constructor(private directory: string) {}
+    constructor(private directory: string, private readonly plaidSyncKeys?: PlaidSyncKeyStore) {}
+    /** In-process server API. The HTTP finance state exposes only a digest. */
+    async readPlaidSyncHead() {
+        const state = await this.read();
+        const headHash = state.plaidSyncHead ?? null;
+        const manifest = headHash === null ? null : await readPlaidSyncManifest(this.directory, headHash, this.plaidSyncKeys);
+        return { revision: state.revision, headHash, manifest, state };
+    }
+    commitPlaidSync(input: PlaidSyncCommit) {
+        // Snapshot trusted staged input at entry; external mutation while waiting on the
+        // writer queue must not alter the reviewed proposal.
+        const staged = structuredClone(input);
+        return this.serialized(() => persistPlaidSync(this.directory, staged, this.plaidSyncKeys));
+    }
     private serialized<T>(fn: () => Promise<T>): Promise<T> {
         const p = this.queue.then(fn);
         this.queue = p.catch(() => {});
