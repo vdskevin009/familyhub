@@ -210,7 +210,9 @@ export async function readPlaidSyncPages(input: SyncInput) {
     return stop("PLAID_PAGINATION_UNSTABLE");
 }
 
-async function readWindow(input: BoundedInput, scope: Set<string>) {
+type RecoveryGet = Pick<BoundedInput,"from"|"through"|"coveredThrough"|"itemId"|"accountIds"|"get">;
+
+async function readWindow(input: RecoveryGet, scope: Set<string>) {
     const rows = new Map<string, PlaidSyncRow>();
     const evidence = new Map<string, PlaidEvidence>(), archives: PlaidArchive[] = [];
     let expected: number | undefined;
@@ -243,6 +245,16 @@ async function readWindow(input: BoundedInput, scope: Set<string>) {
         if (rows.size === total) return { rows, evidence, archives };
     }
     return stop("PLAID_PAGE_LIMIT");
+}
+
+/** Get current, scoped evidence before using the migration-only cursor. No
+ * checkpoint is requested or written by this call. */
+export async function readPlaidRecoveryEvidence(input: RecoveryGet) {
+    const from=date(input.from), through=date(input.through), covered=date(input.coveredThrough);
+    identifier(input.itemId);
+    if (covered<from || covered>through || Date.parse(through)-Date.parse(from)>=MAX_WINDOW_DAYS*86400000)
+        stop("PLAID_WINDOW_UNPROVEN");
+    return readWindow(input,scopeOf(input.accountIds));
 }
 
 /** Migration only. The caller proves prior /get lineage. An empty fence covers changes during the two reads.

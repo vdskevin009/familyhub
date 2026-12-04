@@ -8,6 +8,9 @@ import {projectPlaidSync, plaidSyncLedgerId} from "./finance-plaid-sync-project.
 import {preparePlaidSyncContributionProof} from "./contribution-plaid-proof.js";
 import {plaidSyncPreviewToken, type PlaidSyncCommit} from "./finance-plaid-sync-store.js";
 
+import {getBoundedRecovery, recoveryScope, type RecoveryBinding} from "./finance-plaid-sync-recovery.js";
+import {readPlaidSyncBaseline} from "./contribution-plaid-proof.js";
+
 const dayMs = 86_400_000;
 const maximumWindowDays = 31;
 const reviewLifetimeMs = 5 * 60_000;
@@ -15,7 +18,7 @@ type Counts = {added:number; modified:number; removed:number; unchanged:number; 
 type SourcePair = [string,string];
 type PrivateRun = {
     version:1; mode:"catch-up"|"incremental"; pending:SourcePair[]; retired:SourcePair[];
-    from:string|null; through:string|null; pages:{sha256:string; content:string}[];
+    from:string|null; through:string|null; recoveryBinding?:RecoveryBinding; pages:{sha256:string; content:string}[];
 };
 type Status = "scope-unverified"|"checkpoint-unavailable"|"source-incomplete"|"history-boundary-unverified"|
     "window-too-large"|"projection-conflict"|"contribution-proof-unavailable"|"review-expired"|"revision-conflict"|
@@ -49,7 +52,7 @@ const sourceReasons = new Set(["PLAID_SOURCE_UNAVAILABLE","PLAID_HISTORY_NOT_REA
     "PLAID_WINDOW_TRUNCATED","PLAID_WINDOW_TOTAL_UNSTABLE","PLAID_PAGE_LIMIT","PLAID_PAGINATION_UNSTABLE","PLAID_CONFLICTING_DELTA",
     "PLAID_CURSOR_CYCLE","PLAID_ITEM_CHANGED","TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"]);
 type Stage = {id:string; expires:number; commit:PlaidSyncCommit; counts:Counts; token:string;
-    connection:{itemId:string;accountIds:string[]}; scopeHash:string; bootstrap:boolean;
+    connection:{itemId:string;accountIds:string[]}; scopeHash:string; bootstrap:boolean; recoveryBinding?:RecoveryBinding;
     authenticated:Parameters<typeof preparePlaidSyncContributionProof>[3]};
 
 // One worker instance owns all reviews. A restart drops an uncommitted plan; the
@@ -71,15 +74,15 @@ export class PlaidTransactionRefresh {
                 const head = await checked("checkpoint-unavailable",()=>this.finance.readPlaidSyncHead());
                 return {status:head.headHash ? "checkpoint-verified" : "bootstrap-required", revision:head.revision, head:head.headHash};
             }
-            if (r.action === "preview" && Object.keys(r).length === 2 && typeof r.id === "string" && /^[A-Za-z0-9_-]{1,160}$/.test(r.id))
-                return await this.preview(r.id);
+            if ((r.action === "preview" || r.action === "preview-bounded") && Object.keys(r).length === 2 && typeof r.id === "string" && /^[A-Za-z0-9_-]{1,160}$/.test(r.id))
+                return await this.preview(r.id,r.action === "preview-bounded");
             if (r.action === "apply" && Object.keys(r).length === 3 && typeof r.review === "string" && typeof r.expectedRevision === "string")
                 return await this.apply(r.review,r.expectedRevision);
             return fail("invalid-request");
         } finally {this.busy = false;}
     }
 
-    private async preview(id:string) {
+    private async preview(id:string, bounded:boolean) {
         this.staged = null;
         const head = await checked("checkpoint-unavailable",()=>this.finance.readPlaidSyncHead());
         const state = head.state;
@@ -90,10 +93,16 @@ export class PlaidTransactionRefresh {
             return await this.connections.withTransactionSource(id,async source => {
                 const connection = {itemId:source.itemId,accountIds:[...source.accountIds]};
                 const bootstrap = !head.manifest;
-                const scope = await checked("scope-unverified",()=>this.deps.scope(this.root,state,connection,now,bootstrap));
-                if (head.manifest && scope.scopeHash !== head.manifest.scopeHash) return fail("scope-unverified");
                 const previous = head.manifest?.evidence as PrivateRun|undefined;
                 if (head.manifest && previous?.version !== 1) return fail("checkpoint-unavailable");
+                if (bounded && !bootstrap) return fail("invalid-request");
+                const fresh = bounded ? await checked("history-boundary-unverified",()=>getBoundedRecovery(this.root,state,source,now)) : null;
+                const recoveryBinding = fresh?.binding ?? previous?.recoveryBinding;
+                const scope = recoveryBinding ? recoveryScope(state,connection,recoveryBinding) :
+                    await checked("scope-unverified",()=>this.deps.scope(this.root,state,connection,now,bootstrap));
+                if (head.manifest && scope.scopeHash !== head.manifest.scopeHash) return fail("scope-unverified");
+                if (head.manifest && recoveryBinding && recoveryBinding.sealSha256!==head.manifest.facts?.baselineSha256)
+                    return fail("contribution-proof-unavailable");
                 const pendingIds = sourcePairs(previous?.pending ?? scope.baseline?.pending ?? []);
                 const retiredIds = sourcePairs(previous?.retired ?? []);
                 let from:string|null = null, through:string|null = null;
@@ -101,6 +110,28 @@ export class PlaidTransactionRefresh {
                     if (head.manifest) return checked("source-incomplete",()=>readPlaidSyncPages({
                         cursor:head.manifest!.cursor, accountIds:connection.accountIds, sync:source.sync
                     }));
+                    if (fresh) {
+                        from=fresh.from; through=fresh.through;
+                        const window=await checked("source-incomplete",()=>readPlaidBoundedWindow({
+                            from:fresh.from,through:fresh.through,coveredThrough:fresh.coveredThrough,itemId:source.itemId,
+                            accountIds:connection.accountIds,previousGetVerified:true,sync:source.sync,get:source.get,clock:this.deps.now
+                        }));
+                        const confirmed = await checked("scope-unverified",async()=>recoveryScope(state,connection,
+                            {...fresh.binding,accounts:fresh.bind(window.transactions)}));
+                        if (confirmed.scopeHash!==scope.scopeHash) return fail("scope-unverified");
+                        const present = new Map(window.transactions.filter(r=>!r.pending).map(r=>[plaidSyncLedgerId(source.itemId,r.transaction_id),r]));
+                        const mapped = new Map(scope.accounts.map(a=>[a.accountId,a.sourceAccountId]));
+                        const preserve = new Set<string>();
+                        for (const row of state.data!.transactions) {
+                            if (!row.id.startsWith("plaid:") || row.date<fresh.from || row.date>fresh.through || !mapped.has(row.accountId)) continue;
+                            const incoming=present.get(row.id);
+                            if (!incoming || incoming.account_id!==mapped.get(row.accountId) || incoming.date!==row.date ||
+                                incoming.iso_currency_code!==row.currency || Math.round(incoming.amount*100)!==row.outflowCents) return fail("projection-conflict");
+                            preserve.add(row.id);
+                        }
+                        return {...window, archives:[...fresh.archives,...window.archives],
+                            added:window.transactions.filter(r=>!preserve.has(plaidSyncLedgerId(source.itemId,r.transaction_id))),modified:[],removed:[]};
+                    }
                     if (!scope.baseline) return fail("history-boundary-unverified");
                     const end = now.toISOString().slice(0,10), start = scope.baseline.through;
                     const days = (Date.parse(end)-Date.parse(start))/dayMs+1;
@@ -167,7 +198,7 @@ export class PlaidTransactionRefresh {
                 const facts = await checked("contribution-proof-unavailable",()=>this.deps.proof(this.root,state,candidate,
                     authenticated,now));
                 const evidence:PrivateRun = {version:1,mode:bootstrap?"catch-up":"incremental",pending:[...pendingIds],
-                    retired:[...retiredIds],from,through,pages:batch.archives};
+                    retired:[...retiredIds],from,through,pages:batch.archives,...(recoveryBinding?{recoveryBinding}:{})};
                 const commit:PlaidSyncCommit = {previousHead:head.headHash,expectedRevision:state.revision,
                     transactions:candidate.data!.transactions,manifest:{schema:"familyhub.plaid-sync-manifest.v1",
                     scopeHash:scope.scopeHash,baseRevision:state.revision,previousHead:head.headHash,
@@ -175,7 +206,7 @@ export class PlaidTransactionRefresh {
                 const token = plaidSyncPreviewToken(commit);
                 const review = randomUUID();
                 this.staged = {id:review,expires:this.deps.now().getTime()+reviewLifetimeMs,commit,token,
-                    counts:projection.counts,connection,scopeHash:scope.scopeHash,bootstrap,authenticated};
+                    counts:projection.counts,connection,scopeHash:scope.scopeHash,bootstrap,recoveryBinding,authenticated};
                 return {status:"review",mode:evidence.mode,expectedRevision:state.revision,review,head:token,
                     counts:projection.counts,from,through};
             });
@@ -196,7 +227,13 @@ export class PlaidTransactionRefresh {
         if (current.plaidSyncHead !== stage.token) {
             if (current.revision !== revision || (current.plaidSyncHead ?? null) !== stage.commit.previousHead)
                 return fail("revision-conflict");
-            const scope = await checked("scope-unverified",()=>this.deps.scope(this.root,current,stage.connection,this.deps.now(),stage.bootstrap));
+            const scope = stage.recoveryBinding ? await checked("scope-unverified",async()=>{
+                if (stage.bootstrap) {
+                    const baseline=await readPlaidSyncBaseline(this.root,current,this.deps.now());
+                    if (!baseline || baseline.sealSha256!==stage.recoveryBinding!.sealSha256) return fail("history-boundary-unverified");
+                }
+                return recoveryScope(current,stage.connection,stage.recoveryBinding!);
+            }) : await checked("scope-unverified",()=>this.deps.scope(this.root,current,stage.connection,this.deps.now(),stage.bootstrap));
             if (scope.scopeHash !== stage.scopeHash || !current.data) return fail("scope-unverified");
             const proposed = {...current,data:{...current.data,transactions:stage.commit.transactions}};
             const proof = await checked("contribution-proof-unavailable",()=>this.deps.proof(this.root,current,proposed,
