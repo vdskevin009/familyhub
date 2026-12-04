@@ -58,7 +58,8 @@ try {
                         assert.equal(await card.getByRole("progressbar").count(), complete ? 1 : 0);
                         const toggle = card.locator(".contribution-amount-toggle");
                         await toggle.click();
-                        assert.equal(await toggle.locator("strong").innerText(), complete ? cardMoney(Math.max(0, plan.personalGoalCents - sent)) : "Not established");
+                        assert.equal(await toggle.locator("strong").innerText(), sent !== null ? cardMoney(Math.max(0, plan.personalGoalCents - sent)) : "Not established");
+                        if (!complete && sent !== null) assert.match(await toggle.innerText(), /based on observed transfers/);
                         await toggle.click();
                         if (mode === "mixed" || mode === "partial-at-goal") {
                             assert.doesNotMatch(await card.innerText(), /Partial transfer history/);

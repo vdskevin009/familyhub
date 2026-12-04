@@ -7,8 +7,7 @@ import { initialAccountSelection, type MonthlyAccountSelection } from "../financ
 import ContributionsView from "./ContributionsView";
 import WeeklySpending from "./WeeklySpendingDetail";
 import { useDashboardContributions } from "../useDashboardContributions";
-import { GoalProgressSummary } from "../ui/GoalProgressSummary";
-import { contributionGaps } from "../contributions";
+import { reviewRows, savingsForPeriod, expenseGroup, categoryDetailLabel } from "../finance-review";
 import FinanceRegisterSources, { RegisterProvenance } from "./FinanceRegisterSources";
 import { reconcileFinanceRegister, filterFinanceRegister, transactionLabel, transactionMatchesSearch } from "../finance-register";
 import { useFinanceRegisterBindings } from "../use-finance-register-bindings";
@@ -168,7 +167,7 @@ export default function FinancesView({
     const [contributionRefreshSlot, setContributionRefreshSlot] = useState<HTMLSpanElement | null>(null);
     const [chosenWeeklyMonth, setChosenWeeklyMonth] = useState("");
     const [registerReadFailed, setRegisterReadFailed] = useState(false);
-    const goals = useDashboardContributions(hub.worker, weeklyRefresh, tab === "weekly");
+    const goals = useDashboardContributions(hub.worker, weeklyRefresh, ["weekly", "expenses", "trends"].includes(tab));
     const goalScope = useMemo(() => ({}), [hub.worker.Endpoint, hub.worker.ApiKey]);
     const [trendMonth, setTrendMonth] = useState(trendEntryMonth);
     const [operationsOpen, setOperationsOpen] = useState(false);
@@ -296,7 +295,7 @@ export default function FinancesView({
         [from, to, account, currency, category, search, reviewOnly, operationScope, operationSort],
     );
     async function refresh() {
-        if (tab === "weekly") setWeeklyRefresh(id => id + 1);
+        if (["weekly", "expenses", "trends"].includes(tab)) setWeeklyRefresh(id => id + 1);
         setMessage("");
         setLoading(true);
         setError("");
@@ -475,16 +474,20 @@ export default function FinancesView({
     },[state,data,sourceExpenses.snapshots,from,to]);
     useEffect(()=>{if(!from && sourceThrough){const p=calendarPeriod(Number(sourceThrough.slice(0,4)),Number(sourceThrough.slice(5,7)));setFrom(p.from);setTo(p.to);}},[sourceThrough,from]);
     const classified = useMemo(() => state ? classifiedRows(state) : [], [state]);
+    const prepared = useMemo(() => state ? reviewRows(state, goals.contributions) : [], [state, goals.contributions]);
     const trendToday = localToday();
-    const trend = useMemo(() => tab === "trends" && state?.data && trendMonth ? spendingTrend(state, trendMonth, account, currency, trendToday) : null, [tab, state, trendMonth, account, currency, trendToday]);
+    const trend = useMemo(() => tab === "trends" && state?.data && trendMonth ? spendingTrend(state, trendMonth, account, currency, trendToday, prepared) : null, [tab, state, trendMonth, account, currency, trendToday, prepared]);
     const scope = useMemo(() => state && editing ? categoryScope(state, editing, decision, classified) : null, [state, editing, decision, classified]);
     const undoOptions = useMemo(() => state ? financeUndoOptions(state) : [], [state]);
+    const displayRows = useMemo(() => prepared.filter(row =>
+        (!category || row.category === category) && (!reviewOnly || !row.reviewed) && transactionMatchesSearch(row, search)),
+        [prepared, category, reviewOnly, search]);
     const summary = useMemo(
         () =>
             state
-                ? summarizeSpending(state, from, to, account, currency, classified.filter(r => (!category || r.category === category) && (!reviewOnly || !r.reviewed) && transactionMatchesSearch(r, search)))
+                ? summarizeSpending(state, from, to, account, currency, displayRows)
                 : null,
-        [state, from, to, account, currency, classified, category, reviewOnly, search],
+        [state, from, to, account, currency, displayRows],
     );
     const includedIds = new Set(summary?.included.map(r => r.id));
     const rows =
@@ -564,7 +567,14 @@ export default function FinancesView({
     const pickSpendingMonth = (value: string) => { const range = calendarPeriod(Number(value.slice(0,4)), Number(value.slice(5,7))); setFrom(range.from); setTo(range.to); };
     const rangeMonths = {min: filterData.scope.from.slice(0,7), max: filterData.scope.to.slice(0,7)};
     const spendingRail = {value:from.slice(0,7), onChange:pickSpendingMonth, ...rangeMonths};
-    const expenseValues = summary?.categories.filter(c => c.count).sort((a, b) => b.cents - a.cents).map(c => ({ id: c.key, label: expenseCategories[c.key], cents: c.cents })) ?? [];
+    const groups = new Map<string, number>();
+    for (const row of summary?.included ?? []) {
+        const source = unified.provenance.get(row.id)?.filter(entry => !entry.row.pending).at(-1)?.row.category;
+        const group = expenseGroup(row, source);
+        groups.set(group, (groups.get(group) ?? 0) + row.outflowCents);
+    }
+    const monthlySavings = savingsForPeriod(displayRows, from, to, account, currency);
+    const expenseValues = summary?.categories.filter(c => c.count).sort((a,b) => b.cents - a.cents).map(c => ({id:c.key, cents:c.cents, label:categoryDetailLabel(c.key)})) ?? [];
     const expenseScale = Math.max(1, ...expenseValues.map(c => Math.abs(c.cents)));
     const expenseGaps = from && to ? gapsInPeriod(state?.transactionGaps, from, to) : state?.transactionGaps ?? [];
     const observedMonths = new Set(summary?.rows.map(row => row.date.slice(0, 7)));
@@ -646,22 +656,9 @@ export default function FinancesView({
             {tab === "weekly" && <>
                 {paired && data && <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s => s.rows.map(r => r.currency))}
                     monthFilter={{value:weeklyMonth,onChange:setChosenWeeklyMonth,...rangeMonths,max:latestWeeklyMonth}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} onPeriod={range => { setFrom(range.from); setTo(range.to); }} />}
-                    <WeeklySpending throughMonth={chosenWeeklyMonth || undefined} loading={loading && !state} state={state ?? emptyState} accountId={account} currency={currency} register={unified}
+                    <WeeklySpending prepared={prepared} throughMonth={chosenWeeklyMonth || undefined} loading={loading && !state} state={state ?? emptyState} accountId={account} currency={currency} register={unified}
                         scopeKey={goalScope} refreshing={loading || sourceExpenses.status === "loading" || bindingRead.status === "loading"}
-                        registerReadFailed={registerReadFailed} sourcesUnavailable={registerReadFailed || sourceExpenses.status !== "ready" || bindingRead.status !== "ready" || Boolean(bindingRead.value?.unavailableArchiveCount)}>
-                        {paired && <section className="weekly-context" aria-label="Contribution goals"><h3>Contribution goals</h3>
-                            {goals.contributions?.plans.map(plan => <GoalProgressSummary key={plan.kind} variant="compact" plan={plan}
-                                evaluatedOn={goals.contributions!.evaluatedOn} hasImportGap={contributionGaps(plan, goals.contributions!).length > 0}
-                                scopeKey={goalScope} onOpen={() => onNavigate("contributions")} />)}
-                            {goals.contributionsStatus === "error" && <p role="status">{goals.contributions ? "Could not refresh the goals. Showing the last received values." : "Contribution goals are unavailable."}</p>}
-                            {goals.contributionsStatus === "loading" && !goals.contributions && <SkeletonList label="Loading contribution goals" count={1} />}
-                            {goals.contributionsStatus === "ready" && goals.contributions?.plans.length === 0 && <p>No contribution goals were returned.</p>}
-                        </section>}
-                        <nav aria-label="Related household areas" className="weekly-destinations">
-                            <button type="button" onClick={() => onNavigate("reimbursements")}>Reimbursements</button>
-                            <button type="button" onClick={() => onNavigate("projects")}>Projects</button>
-                        </nav>
-                    </WeeklySpending>
+                        registerReadFailed={registerReadFailed} sourcesUnavailable={registerReadFailed || sourceExpenses.status !== "ready" || bindingRead.status !== "ready" || Boolean(bindingRead.value?.unavailableArchiveCount)} />
             </>}
             {paired && tab === "trends" && (loading || (!state && !error)) && !data && <FinanceTrendsSkeleton month={trendMonth} placeholderRail />}
             {tab !== "weekly" && tab !== "contributions" && data && state && summary && (
@@ -677,8 +674,9 @@ export default function FinancesView({
                         <>
                             <div className="finance-chart-grid finance-expense-charts">
                                 <section className="surface view-stack">
+                                    <h2>Expenses</h2>
                                     <div className="finance-totals compact-finance-totals finance-category-total"><div>
-                                        <AnimatedSpendingAmount cents={summary.included.length ? summary.totalCents : null} currency={currency} revision={to}/><InfoPopover title="How spending is calculated">
+                                        <AnimatedSpendingAmount cents={summary?.included.length ? summary.totalCents : null} currency={currency} revision={to}/><InfoPopover title="How spending is calculated">
                                         <p className="muted">
                                 Transfers, card payments, income and investments are excluded based on their proposed or confirmed classification. Principal and interest are not split. Each view shows one currency without conversion. Automatic categories remain provisional.
                             </p>
@@ -686,7 +684,9 @@ export default function FinancesView({
                                         <p>{summary.reviewCount} transactions to review · {summary.unreviewedCount} unconfirmed suggestions.</p>
                                         <p>These are transactions in the selected period, not an available bank balance.</p>
                                     </InfoPopover></div></div>
-                                    <h2 className="sr-only">Where is the money going?</h2>
+                                    <dl className="finance-review-groups">{[...groups].sort((a,b) => b[1] - a[1]).map(([label,cents]) => <div key={label}><dt>{label}</dt><dd>{money(cents,currency)}</dd></div>)}</dl>
+                                    {Boolean(summary.rows.filter(row => row.nature === "review").length) && <p>Needs review · {summary.rows.filter(row => row.nature === "review").length} transactions excluded</p>}
+                                    <h3 className="sr-only">Where is the money going?</h3>
                                     {summary.included.length ? (
                                         <>
                                             <Bars key={from + to + currency + account + JSON.stringify(expenseValues.map(item=>[item.id,item.cents]))} motion currency={currency} values={expenseValues.slice(0, 5)} scale={expenseScale} signed={expenseValues.some(value => value.cents < 0)} onSelect={key => openCategory(key as ExpenseCategory)} />
@@ -700,6 +700,7 @@ export default function FinancesView({
                                         </p>
                                     )}
                                 </section>
+                            <section className="surface view-stack" aria-label="Monthly savings"><h2>Savings</h2><strong>{monthlySavings === null ? "Not established" : money(monthlySavings,currency)}</strong><small>Identified outgoing transfers · {from} – {to}</small></section>
                             </div>
                             {operationsOpen && <div className="finance-operations-panel">                            <section className="surface view-stack">
                                 <button className="button secondary finance-operations-back" onClick={closeOperations}>Back to spending</button><h2 id="finance-operations-title" tabIndex={-1}>Transactions</h2><label>Sort transactions<select value={operationSort} onChange={event => setOperationSort(event.target.value as "date" | "amount")}><option value="date">Date, newest first</option><option value="amount">Amount, highest first</option></select></label>

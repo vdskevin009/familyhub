@@ -51,18 +51,18 @@ export function FinanceTrendsSkeleton({ month, placeholderRail = false }: { mont
                     <i className="trend-placeholder trend-placeholder-delta" />
                 </div>
                 <div className="trend-placeholder trend-placeholder-chart" />
-            </section>
-            <section className="surface trend-day-explorer">
+                <p className="finance-series-key">Expenses · solid line<br/>Savings · dashed line · Loading</p>
+            <section className="trend-day-explorer">
                 <div className="trend-scrub-readout"><strong>Explore by day</strong></div>
                 <div className="trend-placeholder trend-placeholder-controls" />
-            </section>
+            </section></section>
         </div>
       </div>
     </>;
 }
 
 export function DailyCurve({ trend, currency, month, heading }: {
-    trend: Pick<SpendingTrend, "daily" | "elapsedDays">; currency: string; month?: string; heading?: ReactNode;
+    trend: {elapsedDays: number; daily: {day:number; actualCents:number|null; baselineCents:number|null; savingsCents?:number|null}[]}; currency: string; month?: string; heading?: ReactNode;
 }) {
     const [selection, setSelection] = useState<number | null>(null);
     const touch = useRef<{id:number; x:number; y:number; horizontal:boolean} | null>(null);
@@ -71,17 +71,17 @@ export function DailyCurve({ trend, currency, month, heading }: {
     const current = Math.max(1, Math.min(lastDay, selection ?? lastDay));
     const selected = selection === null ? null : trend.daily.find(day => day.day === current) ?? null;
     const labelDay = (day: number) => month ? new Intl.DateTimeFormat("en-CA", {month:"short", day:"numeric", timeZone:"UTC"}).format(new Date(`${month}-${String(day).padStart(2,"0")}T12:00:00Z`)) : `Day ${day}`;
-    const values = trend.daily.flatMap(d => compact ? [d.actualCents] : [d.actualCents, d.baselineCents]).filter((v): v is number => v !== null);
+    const values = trend.daily.flatMap(d => compact ? [d.actualCents, d.savingsCents ?? null] : [d.actualCents, d.baselineCents]).filter((v): v is number => v !== null);
     const chartDays = Math.max(1, compact ? lastDay : trend.daily.length);
     const low = Math.min(0, ...values), high = Math.max(1, ...values), height = 160, width = 360;
     const y = (v: number) => 10 + height - (v - low) / (high - low) * height;
     const x = (day: number) => 8 + (day - 1) / Math.max(1, chartDays - 1) * (width - 16);
-    function series(key: "actualCents" | "baselineCents") {
+    function series(key: "actualCents" | "baselineCents" | "savingsCents") {
         const segments: { x: number; y: number }[][] = [];
         let next = true;
         for (const day of trend.daily) {
             const v = day[key];
-            if (v === null) { next = true; continue; }
+            if (v == null) { next = true; continue; }
             if (next) { segments.push([]); next = false; }
             segments.at(-1)!.push({ x: x(day.day), y: y(v) });
         }
@@ -134,6 +134,10 @@ export function DailyCurve({ trend, currency, month, heading }: {
                             </g>;
                         })}
                     </g>
+                    {compact && series("savingsCents").map((segment, index) => <g key={index}>
+                        <path d={path(segment)} fill="none" stroke="var(--ink)" strokeWidth="2.5" strokeDasharray="5 3" />
+                        <circle cx={segment[0].x} cy={segment[0].y} r="2" fill="var(--ink)" />
+                    </g>)}
                     {selected && <><line x1={x(selected.day)} x2={x(selected.day)} y1="6" y2="174" className="trend-crosshair" />
                         {selected.actualCents !== null && <circle cx={x(selected.day)} cy={y(selected.actualCents)} r="5" className="trend-selected-point" />}</>}
                 </svg>
@@ -143,9 +147,8 @@ export function DailyCurve({ trend, currency, month, heading }: {
         <div className="trend-x-labels" aria-hidden="true">{chartLabels.map(day => <span key={day}>{day}</span>)}</div>
         {!compact && <figcaption className="trend-legend"><span className="trend-key actual">Observed cumulative spending</span><span className="trend-key typical">Baseline {baseline.length ? "available" : "unavailable"}</span></figcaption>}
     </figure> : <div className="trend-empty-chart"><p>No observed daily totals for this month.</p></div>;
-    return <>
-        {compact ? <section className="surface view-stack trend-overview" aria-label="Monthly summary">{heading}{graph}</section> : graph}
-        {hasPlot && <section className={compact ? "surface trend-day-explorer" : "trend-day-explorer"} aria-label="Daily spending explorer">
+    const savings = trend.daily.find(day => day.day === current)?.savingsCents ?? null;
+    const explorer = hasPlot && <section className="trend-day-explorer" aria-label="Daily spending explorer">
             <div className="trend-scrub-readout">
                 <strong>Explore by day</strong>
                 <time dateTime={month ? `${month}-${String(current).padStart(2,"0")}` : undefined}>{labelDay(current)}</time>
@@ -155,10 +158,14 @@ export function DailyCurve({ trend, currency, month, heading }: {
                 <button type="button" className="icon-button" aria-label="Previous day" disabled={current <= 1} onClick={() => setSelection(current-1)}><ChevronLeft size={18} aria-hidden="true" /></button>
                 <input type="range" aria-label="Explore by day" min={1} max={lastDay} value={current} disabled={lastDay <= 1}
                     onChange={event => setSelection(Number(event.target.value))}
-                    aria-valuetext={labelDay(current) + ", " + money(plottedValue,currency)} />
+                    aria-valuetext={labelDay(current) + ", expenses " + money(plottedValue,currency) + (compact ? ", savings " + money(savings,currency) : "")} />
                 <button type="button" className="icon-button" aria-label="Next day" disabled={current >= lastDay} onClick={() => setSelection(current+1)}><ChevronRight size={18} aria-hidden="true" /></button>
             </div>
-        </section>}
+        </section>;
+    return <>
+        {compact ? <section className="surface view-stack trend-overview" aria-label="Monthly summary">{heading}{graph}
+          <p className="finance-series-key">Expenses · solid line<br/>Savings · dashed line · {savings === null ? "Not established" : money(savings,currency)}</p>
+          {explorer}</section> : <>{graph}{explorer}</>}
         {trend.daily.length > 0 && <details className="trend-daily-details"><summary>Daily values</summary><table className="trend-table"><caption>Cumulative spending, net of refunds</caption><thead><tr><th>Day</th><th>Observed</th><th>Baseline</th></tr></thead><tbody>{trend.daily.map(d => <tr key={d.day}><th>{d.day}</th><td>{d.actualCents === null && d.day > trend.elapsedDays ? "Month ended" : money(d.actualCents, currency)}</td><td>{money(d.baselineCents, currency)}</td></tr>)}</tbody></table></details>}
     </>;
 }

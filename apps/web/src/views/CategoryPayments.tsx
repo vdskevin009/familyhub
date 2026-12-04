@@ -1,3 +1,4 @@
+import { categoryDetailLabel } from "../finance-review";
 import { displayFinanceError } from "../finance-error-copy";
 import { useEffect, useRef, useState } from "react";
 import { useFinanceDialogHistory } from "../use-finance-dialog-history";
@@ -49,7 +50,7 @@ export default function CategoryPayments({ category, open, summary, state, accou
         // Keep failed/conflicted drafts; they still require explicit review or cancellation.
         setSelected(current => current.filter(id => present.has(id) || drafts[id]));
     }, [state?.revision, category]);
-    const label = category ? expenseCategories[category] : "Category";
+    const label = category ? categoryDetailLabel(category) : "Category";
     const entry = (id: string): InlineEntry | undefined => drafts[id] ?? (() => { const r = summary?.rows.find(r => r.id === id); return r && { id, nature: r.nature, category: r.category }; })();
     const entries = selected.map(entry).filter((r): r is InlineEntry => !!r);
     const scopeIds = new Set(entries.flatMap(e => sameName && state ? categoryScope(state, e.id, { ...e, note: state.decisions[e.id]?.note ?? "", updatedAt: "" }).affected.map(r => r.id) : [e.id]));
