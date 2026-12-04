@@ -51,11 +51,11 @@ export function FinanceTrendsSkeleton({ month, placeholderRail = false }: { mont
                     <i className="trend-placeholder trend-placeholder-delta" />
                 </div>
                 <div className="trend-placeholder trend-placeholder-chart" />
-            </section>
-            <section className="surface trend-day-explorer">
+                <p className="finance-series-key">Expenses · solid line<br/>Savings · dashed line · Loading</p>
+            <section className="trend-day-explorer">
                 <div className="trend-scrub-readout"><strong>Explore by day</strong></div>
                 <div className="trend-placeholder trend-placeholder-controls" />
-            </section>
+            </section></section>
         </div>
       </div>
     </>;
@@ -164,7 +164,7 @@ export function DailyCurve({ trend, currency, month, heading }: {
         </section>;
     return <>
         {compact ? <section className="surface view-stack trend-overview" aria-label="Monthly summary">{heading}{graph}
-          <p>Expenses · solid line<br/>Savings · dashed line · {savings === null ? "Not established" : money(savings,currency)}</p>
+          <p className="finance-series-key">Expenses · solid line<br/>Savings · dashed line · {savings === null ? "Not established" : money(savings,currency)}</p>
           {explorer}</section> : <>{graph}{explorer}</>}
         {trend.daily.length > 0 && <details className="trend-daily-details"><summary>Daily values</summary><table className="trend-table"><caption>Cumulative spending, net of refunds</caption><thead><tr><th>Day</th><th>Observed</th><th>Baseline</th></tr></thead><tbody>{trend.daily.map(d => <tr key={d.day}><th>{d.day}</th><td>{d.actualCents === null && d.day > trend.elapsedDays ? "Month ended" : money(d.actualCents, currency)}</td><td>{money(d.baselineCents, currency)}</td></tr>)}</tbody></table></details>}
     </>;

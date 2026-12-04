@@ -63,6 +63,11 @@ try {
                 if (mode === "refund") state.data.transactions = state.data.transactions.filter(r => r.id === "oct-refund");
                 if (mode === "target-gap") state.data.coverage.find(c => c.accountId === "card").latest = "2026-09-30";
                 if (mode === "missing") state.data.accounts.push({ ...state.data.accounts[0], id: "missing", name: "Missing synthetic card", type: "credit-card" });
+                if(mode === "normal") {
+                  const row={...state.data.transactions[0],id:"funding-example",status:"posted",date:"2026-10-03",currency:"CAD",accountId:state.data.accounts.find(a=>a.type==="bank").id,outflowCents:875};
+                  state.data.transactions.push(row);
+                  state.decisions[row.id]={nature:"transfer",category:"savings-investments",note:"",updatedAt:"2026-10-09"};
+                }
                 return reply(state);
             }
             if (path === "/finances/changes") { posts++; return reply(await finance.change(req.postDataJSON())); }
@@ -112,8 +117,10 @@ try {
         assert(await chart.isVisible(),'Curve is visible without disclosure');
         assert.doesNotMatch(await headline.innerText(), /baseline:|month average/i);
         const dayControl = view.getByRole("slider", {name:"Explore by day"});
+        assert.equal(await monthlyCard.getByRole("slider", {name:"Explore by day"}).count(),1);
         assert.ok((await dayControl.boundingBox()).y > (await chart.boundingBox()).y + (await chart.boundingBox()).height, "Day navigation follows the plot");
         assert.equal(await chart.evaluate(svg => getComputedStyle(svg).touchAction), "pan-y pinch-zoom");
+        await monthlyCard.getByText(/Savings · dashed line · \$8\.75/).waitFor();
         const location = await chart.boundingBox();
         await page.mouse.move(location.x + 9, location.y + 38);
         await page.mouse.down();
@@ -131,7 +138,7 @@ try {
         assert.equal(await readout.locator("time").getAttribute("datetime"), "2026-10-07");
         await stepNext.click();
         assert.equal(await readout.locator("time").getAttribute("datetime"), "2026-10-08");
-        assert.match(await dayControl.getAttribute("aria-valuetext"), /^Oct[.]? 8, \$[\d.]+$/);
+        assert.match(await dayControl.getAttribute("aria-valuetext"), /^Oct[.]? 8, expenses \$[\d.]+, savings (Unavailable|\$[\d.]+)$/);
         assert.match(await view.locator(".trend-chart-value").innerText(), /^\$[\d.]+$/);
         assert.equal(await chart.locator(".trend-observed-curve").evaluate(el => getComputedStyle(el).animationName), "none");
         if (width <= 390) {

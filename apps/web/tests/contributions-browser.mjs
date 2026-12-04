@@ -49,7 +49,13 @@ try {
       if (url.pathname !== "/contributions/progress") return route.fulfill({ json: { items: [], records: [], jobs: [], state: "idle" }, headers });
       requested.push(mode);
       if (releaseRequest) await releaseRequest;
-      const fixture = contributionRingFixture(mode);
+      const fixture = contributionRingFixture(mode === "cadence" ? "partial" : mode);
+      if (mode === "cadence") {
+        fixture.evaluatedOn = "2030-02-01";
+        const days = ["2030-01-04","2030-01-11","2030-01-18","2030-01-25","2030-02-01"];
+        fixture.plans[0].deadline = "2030-02-16";
+        Object.assign(fixture.plans[0].sourcePersonalGoal,{sentCents:4375,payments:days.map((date,i)=>({date,id:"cadence-"+i,amountCents:875}))});
+      }
       if (["ready", "increase"].includes(mode)) { fixture.plans[0].from = "2029-05-01"; fixture.plans[1].from = "2030-01-01"; }
       // Simulate an unchanged older worker serving its known French display rationale.
       if (mode === "ready") fixture.plans[0].inferredPayments[0].rationale = "Même référence de destination que des virements antérieurs explicitement attribués. Réception bancaire non vérifiée.";
@@ -284,6 +290,14 @@ try {
       await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));
       await page.screenshot({path:resolve(output,`posted-transfers-${width}-${motion}.png`),fullPage:true});
     }
+    await page.clock.setFixedTime(new Date("2030-02-01T12:00:00Z"));
+    await reload("cadence");
+    await rrsp.getByText("Estimated additional transfers: $17.50").waitFor();
+    const remainingToggle = rrsp.locator(".contribution-amount-toggle");
+    await remainingToggle.focus(); await page.keyboard.press("Enter");
+    assert.match(await remainingToggle.innerText(),/Remaining based on observed transfers/);
+    assert.match(await remainingToggle.getAttribute("aria-label"),/3,956.25/);
+    if(width <= 390) await rrsp.screenshot({path:resolve(output,`estimated-rrsp-${width}-${motion}.png`)});
     await reload("no-tfsa-observation");
     const tfsa = page.getByRole("article",{name:"TFSA",exact:true});
     await tfsa.getByText("Not established",{exact:true}).waitFor();

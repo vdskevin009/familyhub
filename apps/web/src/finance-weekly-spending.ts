@@ -28,7 +28,8 @@ export function weeklySpending(state: FinanceState, { accountId = "", currency =
   if (!data || !start || !through || start > through) return { weeks, currency, accountName, through, collected };
 
   // Classify once. Reconciliation can corroborate these ledger rows but never adds a second copy.
-  const rows = prepared ?? reviewRows(state, null);
+  const savingsRows = prepared ?? reviewRows(state, null);
+  const rows = prepared ?? classifiedRows(state);
   const total = summarizeSpending(state, shiftDay(through, -27), through, accountId, currency, rows);
   const observed = new Set(total.included.map(row => row.accountId));
   const accounts = accountId ? data.accounts.filter(a => a.id === accountId) :
@@ -55,7 +56,7 @@ export function weeklySpending(state: FinanceState, { accountId = "", currency =
     const sameAccounts = previous && previous.observedAccounts.length === observedAccounts.length &&
       previous.observedAccounts.every((id, n) => id === observedAccounts[n]);
     const delta = previous && sameAccounts && !limited && !previous.limited && previous.cents !== null && cents !== null ? cents - previous.cents : null;
-    weeks.push({ from, to, savingsCents: savingsForPeriod(rows, from > start ? from : start, to, accountId, currency), cents, delta, limited, bounded, unresolved, hasPending, needsReview, sourcesUnavailable, observedAccounts,
+    weeks.push({ from, to, savingsCents: savingsForPeriod(savingsRows, from > start ? from : start, to, accountId, currency), cents, delta, limited, bounded, unresolved, hasPending, needsReview, sourcesUnavailable, observedAccounts,
       included });
   }
   return { weeks, currency, accountName, through, collected };

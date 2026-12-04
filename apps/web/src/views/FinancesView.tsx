@@ -296,7 +296,7 @@ export default function FinancesView({
         [from, to, account, currency, category, search, reviewOnly, operationScope, operationSort],
     );
     async function refresh() {
-        if (tab === "weekly") setWeeklyRefresh(id => id + 1);
+        if (["weekly", "expenses", "trends"].includes(tab)) setWeeklyRefresh(id => id + 1);
         setMessage("");
         setLoading(true);
         setError("");

@@ -23,7 +23,7 @@ function accountGroup(kind: string) {
   return accountGroups.find(({ kinds }) => (kinds as readonly string[]).includes(kind.toLowerCase()))?.type ?? "other";
 }
 const kindLabels: Record<string, string> = { depository: "Bank account", bank: "Bank account", credit: "Credit card", "credit-card": "Credit card", investment: "Investment", brokerage: "Investment", loan: "Loan", gic: "GIC", other: "Other account", unknown: "Type not provided" };
-const wholeBalance = (cents: number, currency: string) => new Intl.NumberFormat("en-CA", { style: "currency", currency, maximumFractionDigits: 0 }).format(cents / 100);
+const wholeBalance = (cents: number, currency: string) => new Intl.NumberFormat("en-CA", { style: "currency", currency, maximumFractionDigits: 0 }).format(Math.abs(cents) < 50 ? 0 : cents / 100);
 
 function AccountAmount({ cents, currency, revision, whole = false }: { cents: number | null; currency: string; revision: string; whole?: boolean }) {
   const scope = useMemo(() => ({}), [currency]);
@@ -52,7 +52,8 @@ export default function FinanceMonthlyAccounts({ read, history, selection, onSel
   const difference = version && read.status === "ready" && previous
     ? [...previous.inMonth].reverse().map(item => comparableMonthlyBalance(version, item, selection)).find(value => value !== null) ?? null
     : null;
-  const ChangeIcon = difference === null || difference === 0 ? ArrowRight : difference > 0 ? ArrowUpRight : ArrowDownRight;
+  const direction = difference === null || Math.abs(difference) < 50 ? 0 : Math.sign(difference);
+  const ChangeIcon = direction === 0 ? ArrowRight : direction > 0 ? ArrowUpRight : ArrowDownRight;
   useEffect(() => {
     if (selection.month !== null || !resolved.version || !["ready", "unsupported"].includes(read.status)) return;
     const available = [...new Set(resolved.version.rows.map(r => r.currency).filter((c): c is string => c !== null))].sort();
@@ -86,8 +87,8 @@ export default function FinanceMonthlyAccounts({ read, history, selection, onSel
           {resolved.inMonth.length > 1 && <label>Version for this month<select aria-label="Version for this month" value={version.id} onChange={e => onSelection({ ...selection, month, versionId: e.target.value, accountId: "" })}>{[...resolved.inMonth].reverse().map(v => <option key={v.id} value={v.id}>{v.dateKind === "received" ? "Received " + displayMonthlyCapture(v.date) : "Values from " + dateLabel(v.date)}{v.snapshot?.source === "plaid" ? " · Plaid / " + (v.snapshot.accounts[0]?.institution ?? "institution") : ""}{v.superseded ? " · superseded" : v.origin === "legacy-inventory" ? " · partial inventory" : ""}</option>)}</select></label>}
         </InfoPopover></div>
         <p className="accounts-net" data-accounts-net><AccountAmount whole key={month + ":" + selection.accountId + ":" + (version.snapshot?.source ?? version.origin)} cents={summary.netCents} currency={selection.currency} revision={version.date} /></p>
-        {difference !== null && <div role="group" className="accounts-month-change" data-change={Math.sign(difference)} aria-label={`${wholeBalance(Math.abs(difference), selection.currency)} ${difference > 0 ? "higher" : difference < 0 ? "lower" : "unchanged"} compared with ${monthLabel(previousMonth)}`}>
-          <ChangeIcon size={15} aria-hidden="true"/><span aria-hidden="true">{difference > 0 ? "+" : difference < 0 ? "−" : ""}<AccountAmount whole key={month + ":" + selection.accountId} cents={Math.abs(difference)} currency={selection.currency} revision={version.date}/></span>
+        {difference !== null && <div role="group" className="accounts-month-change" data-change={direction} aria-label={`${wholeBalance(Math.abs(difference), selection.currency)} ${direction > 0 ? "higher" : direction < 0 ? "lower" : "unchanged"} compared with ${monthLabel(previousMonth)}`}>
+          <ChangeIcon size={15} aria-hidden="true"/><span aria-hidden="true">{direction > 0 ? "+" : direction < 0 ? "−" : ""}<AccountAmount whole key={month + ":" + selection.accountId} cents={Math.abs(difference)} currency={selection.currency} revision={version.date}/></span>
         </div>}
         {summary.netCents !== null && !summary.complete && !selection.accountId && <p className="accounts-equation">Confirmed subtotal</p>}
         <p className="accounts-received"><time dateTime={version.date}>{version.snapshot?.source === "plaid" ? `Plaid · ${shortReceipt.format(new Date(version.date))}` : stamp}</time></p>

@@ -50,6 +50,18 @@ try{
   const total=card.querySelector('.accounts-net').getBoundingClientRect();
   const help=card.querySelector('.accounts-total-heading button').getBoundingClientRect();
   return {delta:left('.accounts-month-change'),date:left('.accounts-received'),total:total.left,noOverlap:total.right<=help.left};
- });assert.equal(alignment.total,alignment.delta);assert.equal(alignment.total,alignment.date);assert(alignment.noOverlap);assert.deepEqual(writes,[]);await context.close();console.log('PASS monthly accounts navigation, source priority, per-currency totals, date/filter, keyboard, stale response, refresh, missing/unsupported and no overflow '+width+'px');
+ });assert.equal(alignment.total,alignment.delta);assert.equal(alignment.total,alignment.date);assert(alignment.noOverlap);
+ const capture=saved.captures.find(c=>c.origin==='source-capture'&&c.snapshot.collectedAt.startsWith('2026-11'));
+ const account=capture.snapshot.accounts[0];
+ account.balance.amountCents=399951;
+ account.netBalance.amountCents=399951;
+ await page.reload();await view.locator('.accounts-received time').filter({hasText:/^Plaid · /}).waitFor();
+ assert.equal(await change.getAttribute('data-change'),'0');
+ assert.equal(await change.locator('span[aria-hidden=true]').first().innerText(),'$0');
+ const bank=view.getByRole('region',{name:'Bank accounts',exact:true});
+ const bankToggle=bank.getByRole('button',{name:/^Bank accounts/});
+ if(await bankToggle.getAttribute('aria-expanded')==='false') await bankToggle.click();
+ assert.match(await bank.locator('[data-account-row]').first().innerText(),/3,999\.51/);
+ assert.deepEqual(writes,[]);await context.close();console.log('PASS monthly accounts navigation, source priority, per-currency totals, date/filter, keyboard, stale response, refresh, missing/unsupported and no overflow '+width+'px');
  }
 }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));assert(resolve(temp).startsWith(resolve(tmpdir())+sep));await rm(temp,{recursive:true,force:true});}
