@@ -115,6 +115,23 @@ try {
     await rrsp.getByRole("progressbar").waitFor();
     assert.equal(await notice.count(), 0);
     assert.match(await rrsp.locator(".contribution-identified dd").innerText(), /\$0\b/);
+    // The latest posted Plaid row can be newer than the separate account snapshot.
+    ledger.transactionRefreshes = [];
+    ledger.plaidSyncHead = "a".repeat(64);
+    ledger.data.transactions.push({ ...ledger.data.transactions.find(row => row.id === "groceries"),
+        id: "plaid:" + "c".repeat(64), fingerprint: "c".repeat(64), date: "2029-06-15",
+        description: "SAFEWAY FIXTURE CHECKPOINT", sources: [{name: "Plaid Transactions"}], outflowCents: 1923 });
+    for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(site + "/familyhub/?view=finances&tab=expenses");
+        await page.getByRole("button", {name: "Filters", exact: true}).first().click();
+        await page.getByRole("button", {name: "Transaction register", exact: true}).click();
+        await page.getByRole("heading", {name: "Transactions", exact: true}).waitFor();
+        const payment = page.locator(".finance-register").getByText("SAFEWAY FIXTURE CHECKPOINT", {exact: true});
+        await payment.first().waitFor();
+        assert.equal(await payment.count(), 1, "One posted transaction, visible in its actual month");
+        await page.screenshot({path:join(output, "plaid-sync-register-" + width + ".png")});
+    }
     assert.deepEqual(errors, []);
     assert.deepEqual(unexpected, []);
     console.log("PASS 390x844: first-load partial details, scoped contribution goals, missing amount unknown, spending, trends, unaffected accounts, refreshed coverage.");

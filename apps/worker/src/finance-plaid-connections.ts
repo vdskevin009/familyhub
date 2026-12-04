@@ -6,13 +6,14 @@ import { validateFinanceAccountCaptureSnapshot } from "./finance-account-capture
 import { loadPrivate, savePrivate } from "./private-store.js";
 import {
   createPlaidAccountsProvider, PLAID_MAX_ITEMS, plaidAccountKey, plaidId, PlaidAccountError, verifyPlaidConfig,
-  type PlaidItem, type PlaidProduct,
+  type PlaidItem, type PlaidProduct, type PlaidTransactionSource,
 } from "./finance-plaid-provider.js";
 
 type Connection = PlaidItem & { id: string };
 type LinkSession = { id: string; url: string; expiresAt: string; linkToken: string; product: PlaidProduct; exchanging: boolean };
 type Vault = { connections: Connection[]; pending: LinkSession | null };
-type Provider = ReturnType<typeof createPlaidAccountsProvider>;
+type AccountsProvider = ReturnType<typeof createPlaidAccountsProvider>;
+type Provider = Omit<AccountsProvider, "withTransactionSource"> & Partial<Pick<AccountsProvider, "withTransactionSource">>;
 
 const credentialsFile = (directory: string) => join(directory, "finance", "plaid-production-credentials.dpapi");
 const vaultFile = (directory: string) => join(directory, "finance", "plaid-production-items.dpapi");
@@ -135,6 +136,16 @@ export class PlaidAccountConnections {
       await this.save(vault);
       return this.describe(vault);
     });
+  }
+
+  async withTransactionSource<T>(id: string, callback: (source: PlaidTransactionSource) => Promise<T>): Promise<T> {
+    // Snapshot the existing selection under the vault lock. Read-only pagination
+    // does not own this queue or block an independently requested balance capture.
+    const item = await this.serial(async () => (await this.vault()).connections.find(connection => connection.id === id));
+    if (!item) throw new PlaidAccountError("Plaid connection unavailable.");
+    const provider = await this.provider();
+    if (!provider.withTransactionSource) throw new PlaidAccountError("Transaction reads are unavailable.");
+    return provider.withTransactionSource(item, callback);
   }
 
   importAccounts(id: string) {

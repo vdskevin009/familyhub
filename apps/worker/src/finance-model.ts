@@ -175,6 +175,8 @@ export type FinanceState = {
     decisions: Record<string, FinanceDecision>;
     decisionHistory: FinanceAuditEvent[];
     operations?: FinanceOperation[];
+    /** Immutable private checkpoint digest. Provider cursors and scope evidence stay off the API. */
+    plaidSyncHead?: string;
     transactionRefreshes?: FinanceRefreshReceipt[];
     transactionGaps?: FinanceImportGap[];
     plaidLabelReviews?: {archiveHash: string; evidenceHash: string; at: string}[];
