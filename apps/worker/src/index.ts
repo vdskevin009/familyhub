@@ -481,7 +481,9 @@ const server = createServer(async (request, response) => {
         json(response, 200, result, origin);
       } catch (error) {
         const reason = error instanceof PlaidRefreshError ? error.status : "invalid-request";
-        json(response, reason === "invalid-request" ? 400 : 409, { status: "blocked", reason }, origin);
+        json(response, reason === "invalid-request" ? 400 : 409, {
+          status: "blocked", reason, ...(error instanceof PlaidRefreshError && error.detail ? {detail:error.detail} : {})
+        }, origin);
       }
       return;
     }

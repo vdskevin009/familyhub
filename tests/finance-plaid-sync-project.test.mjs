@@ -143,5 +143,10 @@ test("scope, source coordinate and lifecycle conflicts cannot advance the regist
     rejected(project(state, { added: [r] }, { accounts: [{ ...scope.accounts[0], identityFingerprint: "changed" }] }), "account-scope-unverified");
     const added = project(state, { added: [r] }).candidate;
     rejected(project(added, { modified: [providerRow("A", { account_id: "fiction-card" })] }), "changed-account");
-    rejected(project(added, { added: [providerRow("A", { amount: 4 })] }), "existing-facts-conflict");
+    const migrated = project(added, { added: [providerRow("A", { amount: 4 })] });
+    assert.deepEqual(migrated.blockers, []);
+    assert.equal(migrated.counts.added, 0);
+    assert.equal(migrated.counts.modified, 1);
+    assert.equal(migrated.candidate.data.transactions.length, added.data.transactions.length);
+    assert.equal(migrated.candidate.data.transactions.find(row => row.id === plaidSyncLedgerId(item,"A")).outflowCents, 400);
 });

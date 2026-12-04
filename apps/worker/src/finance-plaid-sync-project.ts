@@ -142,7 +142,10 @@ export function projectPlaidSync(state: FinanceState, scope: PlaidSyncProjection
                     counts.unchanged++;
                     continue;
                 }
-                if (isAlias || (saved && kind === "added")) reject("existing-facts-conflict");
+                // After migration with a "now" anchor, Plaid can report a change
+                // to a pre-migration transaction as added. Its verified canonical
+                // identity is authoritative for both event types.
+                if (isAlias) reject("existing-facts-conflict");
                 if (!saved && kind === "modified") reject("unknown-modified-transaction");
                 const decision = saved && state.decisions[saved.id];
                 if (decision && ((decision.nature === "refund" && facts.outflowCents >= 0)

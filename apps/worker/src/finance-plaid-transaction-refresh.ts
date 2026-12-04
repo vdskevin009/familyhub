@@ -22,7 +22,7 @@ type Status = "scope-unverified"|"checkpoint-unavailable"|"source-incomplete"|"h
     "readback-required"|"busy"|"invalid-request";
 
 export class PlaidRefreshError extends Error {
-    constructor(readonly status:Status) { super(status); }
+    constructor(readonly status:Status, readonly detail?:string) { super(status); }
 }
 const fail = (status:Status):never => { throw new PlaidRefreshError(status); };
 
@@ -38,9 +38,16 @@ function sourcePairs(value:unknown): Map<string,string> {
 }
 
 async function checked<T>(code:Status, fn:()=>Promise<T>):Promise<T> {
-    try { return await fn(); } catch { return fail(code); }
+    try { return await fn(); } catch (error) {
+        if (code === "source-incomplete" && error instanceof Error && sourceReasons.has(error.message))
+            throw new PlaidRefreshError(code,error.message);
+        return fail(code);
+    }
 }
 
+const sourceReasons = new Set(["PLAID_SOURCE_UNAVAILABLE","PLAID_HISTORY_NOT_READY","PLAID_SCOPE_CHANGED","PLAID_WINDOW_CHANGED",
+    "PLAID_WINDOW_TRUNCATED","PLAID_WINDOW_TOTAL_UNSTABLE","PLAID_PAGE_LIMIT","PLAID_PAGINATION_UNSTABLE","PLAID_CONFLICTING_DELTA",
+    "PLAID_CURSOR_CYCLE","PLAID_ITEM_CHANGED","TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"]);
 type Stage = {id:string; expires:number; commit:PlaidSyncCommit; counts:Counts; token:string;
     connection:{itemId:string;accountIds:string[]}; scopeHash:string; bootstrap:boolean;
     authenticated:Parameters<typeof preparePlaidSyncContributionProof>[3]};
