@@ -94,7 +94,7 @@ export class PlaidTransactionRefresh {
                 if (head.manifest && scope.scopeHash !== head.manifest.scopeHash) return fail("scope-unverified");
                 const previous = head.manifest?.evidence as PrivateRun|undefined;
                 if (head.manifest && previous?.version !== 1) return fail("checkpoint-unavailable");
-                const pendingIds = sourcePairs(previous?.pending ?? []);
+                const pendingIds = sourcePairs(previous?.pending ?? scope.baseline?.pending ?? []);
                 const retiredIds = sourcePairs(previous?.retired ?? []);
                 let from:string|null = null, through:string|null = null;
                 const batch = await (async () => {

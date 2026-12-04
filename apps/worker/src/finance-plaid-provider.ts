@@ -162,7 +162,7 @@ export function createPlaidAccountsProvider(config: PlaidConfig, send = fetch) {
       const auth = { access_token: token(item.accessToken, "access", config.environment) };
       const matchesItem = (value: unknown) => {
         const returned = object(value);
-        if (returned.item_id !== item.itemId || returned.institution_id !== item.institutionId) throw invalid();
+        if (returned.item_id !== item.itemId || returned.institution_id !== item.institutionId || returned.error != null) throw invalid();
         return returned;
       };
       const entry = matchesItem((await call("/item/get", auth, true)).item);

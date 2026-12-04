@@ -153,3 +153,11 @@ test("changing UTC day during recovery returns no successful handoff", async () 
     await assert.rejects(readPlaidBoundedWindow(windowInput({clock:() => ++calls === 1 ? clock() :
         new Date("2030-01-10T00:00:00Z")})), /WINDOW_CHANGED/);
 });
+
+test("a cached success page carrying a bank Item error never publishes its anchor", async () => {
+    let calls = 0;
+    await assert.rejects(readPlaidBoundedWindow(windowInput({
+        get:async () => {calls++;return windowPage([row("stable")], {item:{item_id:item,error:{error_code:"ITEM_LOGIN_REQUIRED"}}});},
+    })), e => e.message === "PLAID_SOURCE_UNAVAILABLE");
+    assert.equal(calls,1);
+});

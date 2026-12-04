@@ -18,6 +18,7 @@ const now = new Date("2026-11-29T18:00:00Z");
 const item = "fiction-item", sourceAccount = "fiction-source", accounts = [{account_id: sourceAccount}];
 const ledgerId = id => "plaid:" + sha(JSON.stringify(["plaid", "transactions", item, id]));
 const nowDay = now.toISOString().slice(0, 10);
+const oldHold = "fiction-historical-authorization";
 
 // Give the existing synthetic goal fixture the exact GET pages and request records that
 // a pre-existing Item must have before it is eligible to use the migration anchor.
@@ -32,6 +33,7 @@ async function reviewedHistory(root) {
         return {transaction_id:id,account_id:sourceAccount,date:booked.date,amount:booked.outflowCents/100,
             iso_currency_code:booked.currency,original_description:booked.description,name:"Fixture narrative",pending:false};
     });
+    rows.push({...rows[0], transaction_id:oldHold, pending:true, date:"2026-11-22"});
     proof.pages = [];
     const historical = join(root, "finances", "plaid-sync-history");
     await mkdir(historical, {recursive:true});
@@ -45,8 +47,9 @@ async function reviewedHistory(root) {
         proof.pages.push(digest);
         requests.push({start_date:proof.from, end_date:proof.through,
             options:{account_ids:[sourceAccount], count:6, offset, include_original_description:true}});
-        pageFacts.push({offset, returned:subset.length, pending:0});
+        pageFacts.push({offset, returned:subset.length, pending:subset.filter(row=>row.pending).length});
         for (const row of subset) {
+            if (row.pending) continue;
             state.data.transactions.find(r => r.id === ledgerId(row.transaction_id)).sources[0].sha256 = digest;
         }
     }
@@ -124,7 +127,7 @@ test("normal transaction review recovers a bounded gap, keeps failures retryable
                 case "now": return page("temporary");
                 case "temporary": return page("bounded-complete");
                 case "bounded-complete": return page("intermediate",{has_more:true,
-                    removed:[{account_id:sourceAccount,transaction_id:pending.transaction_id}]});
+                    removed:[{account_id:sourceAccount,transaction_id:oldHold},{account_id:sourceAccount,transaction_id:pending.transaction_id}]});
                 case "intermediate":
                     if (failIncremental) throw Error("fixture pagination interrupted");
                     return page("second-complete",{added:[purchase]});
@@ -160,6 +163,7 @@ test("normal transaction review recovers a bounded gap, keeps failures retryable
     assert.equal(afterFirst.data.transactions.length,before.data.transactions.length+1);
     assert.deepEqual(await goals(afterFirst),[9325,6190,7080]);
     assert.equal(afterFirst.data.transactions.some(r => r.id === ledgerId(pending.transaction_id)),false);
+    assert.equal(afterFirst.data.transactions.some(row=>row.id===ledgerId(oldHold)),false);
     const boundedBytes = await readFile(ledgerPath), boundedGetCalls = getCalls;
 
     // Losing the in-memory service proves recovery reads the durable checkpoint.
@@ -185,6 +189,7 @@ test("normal transaction review recovers a bounded gap, keeps failures retryable
     const after = await library().read(), ids = after.data.transactions.map(r => r.id);
     assert.equal(new Set(ids).size,ids.length);
     assert.equal(ids.length,before.data.transactions.length+2);
+    assert.equal(ids.includes(ledgerId(oldHold)),false, "Cancelling the older authorisation changes no posted row");
     for (const transaction of [retirement,purchase]) assert.equal(ids.filter(id => id === ledgerId(transaction.transaction_id)).length,1);
     assert.deepEqual(after.data.accounts,before.data.accounts);
     assert.deepEqual(after.decisions,before.decisions);

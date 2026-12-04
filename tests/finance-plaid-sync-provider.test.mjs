@@ -77,6 +77,7 @@ test("unknown consent, item or account drift prevents any transaction call", asy
     { "/item/get": { item: { ...item, consented_products: ["investments"] } } },
     { "/item/get": { item: { ...item, item_id: "other-item" } } },
     { "/item/get": { item: { ...item, institution_id: "other-bank" } } },
+    { "/accounts/get": { item: { ...item, error: { error_code: "ITEM_LOGIN_REQUIRED" } }, accounts: accountIds.map(account_id=>({account_id})) } },
     { "/accounts/get": { item, accounts: [{ account_id: accountIds[0] }] } },
     { "/accounts/get": { item, accounts: [...accountIds, "not-enrolled"].map(account_id => ({ account_id })) } },
     { "/accounts/get": { item, accounts: [accountIds[0], accountIds[0]].map(account_id => ({ account_id })) } },

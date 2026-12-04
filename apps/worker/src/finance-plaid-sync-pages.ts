@@ -219,7 +219,9 @@ async function readWindow(input: BoundedInput, scope: Set<string>) {
             start_date: input.from, end_date: input.through,
             options: { account_ids: [...scope], count: PAGE_SIZE, offset: rows.size, include_original_description: true },
         }));
-        if (record(raw.item).item_id !== input.itemId) stop("PLAID_ITEM_CHANGED");
+        const item = record(raw.item);
+        if (item.error != null) stop("PLAID_SOURCE_UNAVAILABLE");
+        if (item.item_id !== input.itemId) stop("PLAID_ITEM_CHANGED");
         accounts(raw.accounts, scope, true);
         const total = raw.total_transactions;
         if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0 || total > MAX_PAGES * PAGE_SIZE ||

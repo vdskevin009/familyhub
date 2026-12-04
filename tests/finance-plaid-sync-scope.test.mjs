@@ -60,7 +60,7 @@ async function fixture(t) {
 
 test("complete original GET pages bind the selected Item, both currencies, and an account with zero activity",async t=>{
     const f=await fixture(t),scope=await f.read();
-    assert.deepEqual(scope.baseline,{from,through});
+    assert.deepEqual(scope.baseline,{from,through,pending:[["case-sensitive-1","ledger-0"]]});
     assert.deepEqual(scope.accounts.map(a=>[a.sourceAccountId,a.accountId,a.currency]),[["fiction-a","ledger-0","CAD"],["fiction-empty","ledger-1","USD"]]);
     assert.equal(scope.aliases.size,0);
     f.conn.accountIds.reverse();
@@ -117,7 +117,7 @@ test("reuse a prior label proof only with its exact original crosswalk and captu
     await f.save("finances/plaid-sync-label-capture.json",capture);
     f.review.mode="label-proof";delete f.review.accounts;
     await f.reseal();
-    assert.deepEqual((await f.read()).baseline,{from,through});
+    assert.deepEqual((await f.read()).baseline,{from,through,pending:[["case-sensitive-1","ledger-0"]]});
     capture.accounts[1].accountId=f.accounts[0].id;
     await f.save("finances/plaid-sync-label-capture.json",capture);
     await assert.rejects(f.read(false),/private Plaid transaction scope/);

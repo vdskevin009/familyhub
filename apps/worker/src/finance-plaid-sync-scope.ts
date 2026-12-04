@@ -134,6 +134,9 @@ async function history(root: string, state: FinanceState, itemId: string, accoun
     const ledger = new Map(state.data?.transactions.map(row => [row.id, row]));
     const unmatched = new Set([...ledger.values()].filter(row => proof.accountIds.has(row.accountId) && row.id.startsWith("plaid:")).map(row => row.id));
     const seen = new Set<string>(), requestIds = new Set<string>(), selected = new Set(source.keys());
+    // A pre-existing authorisation can be removed after the new cursor is armed,
+    // even if it predates the overlap. It is lifecycle evidence only.
+    const pending: [string,string][] = [];
     let total: number | undefined, offset = 0, budget = 128_000_000;
     for (const [i, digest] of proof.pageHashes.entries()) {
         if (!hash(digest)) return fail();
@@ -166,7 +169,10 @@ async function history(root: string, state: FinanceState, itemId: string, accoun
                 row.date < proof.from || row.date > proof.through || typeof row.amount !== "number" || !Number.isFinite(row.amount) ||
                 !Number.isSafeInteger(Math.round(row.amount * 100)) || Math.abs(row.amount * 100 - Math.round(row.amount * 100)) > 0.000001) return fail();
             seen.add(row.transaction_id);
-            if (row.pending) continue;
+            if (row.pending) {
+                pending.push([row.transaction_id,account.accountId]);
+                continue;
+            }
             const id = "plaid:" + sha(JSON.stringify(["plaid","transactions",itemId,row.transaction_id]));
             const saved = ledger.get(id), cents = Math.round(row.amount * 100);
             const label = typeof row.original_description === "string" && row.original_description.trim() ? row.original_description : row.name;
@@ -179,7 +185,7 @@ async function history(root: string, state: FinanceState, itemId: string, accoun
         offset += page.transactions.length;
     }
     if (offset !== total || unmatched.size !== 0) return fail();
-    return {from:proof.from, through:proof.through};
+    return {from:proof.from, through:proof.through, pending};
 }
 
 /** Read-only. The selected Item comes from the existing vault. The private scope review and historical
