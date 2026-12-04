@@ -41,3 +41,35 @@ test("join verified outgoing payments once by ID and money facts in the selected
   assert.equal(savingsForPeriod(rows,days[0],days[4],"","USD"),null);
   assert.equal(expenseGroup({...rows[1],category:"other",reviewed:false}),"Needs review");
 });
+
+test("display groups preserve reviewed detail and keep unsupported source categories uncertain", () => {
+  const row={category:"other",nature:"expense",reviewed:false} as Parameters<typeof expenseGroup>[0];
+  for(const [group, codes] of Object.entries({
+    "Home & Bills":["housing","bills_utilities"], Food:["groceries","dining_drinks"],
+    Transport:["transportation"], "Family & Health":["family_kids","education","health_wellness","pets"],
+    "Shopping & Leisure":["shopping","entertainment","gifts_donations"], Travel:["travel"],
+    "Services & Other":["services","financial_fees","other_category"],
+  })) for (const primary of codes) assert.equal(expenseGroup(row,{primary,confidence:"HIGH"}),group);
+  assert.equal(expenseGroup(row,{primary:"housing",confidence:"LOW"}),"Needs review");
+  assert.equal(expenseGroup(row,{primary:"unknown",confidence:"HIGH"}),"Needs review");
+  assert.equal(expenseGroup({...row,reviewed:true,category:"childcare"},{primary:"shopping",confidence:"HIGH"}),"Family & Health");
+});
+
+test("month-end and fortnightly estimates keep their own calendar and stop at the deadline", () => {
+  const monthly=plan(["2025-10-31","2025-11-30","2025-12-31","2026-01-31","2026-02-28"]);
+  monthly.deadline="2026-04-29";
+  assert.deepEqual(estimateTransfers(monthly,"2026-03-01","2026-03-01")?.future,["2026-03-31"]);
+  const fortnight=plan(["2025-12-05","2025-12-19","2026-01-02","2026-01-16","2026-01-30"]);
+  fortnight.deadline="2026-02-13";
+  assert.deepEqual(estimateTransfers(fortnight,"2026-02-01","2026-02-01")?.future,["2026-02-13"]);
+});
+
+test("a suggested refund stays out of expenses until confirmed", () => {
+  const refund={id:"refund-example",date:days[0],accountId:"bank",currency:"CAD",outflowCents:-875,status:"posted",description:"REFUND GROCERIES",hints:[],sources:[]};
+  const state={data:{transactions:[refund],accounts:[{id:"bank",type:"bank"}]},decisions:{}} as unknown as FinanceState;
+  const pending=reviewRows(state,null)[0];
+  assert.notEqual(pending.nature,"refund");
+  state.decisions[refund.id]={nature:"refund",category:"groceries",note:"",updatedAt:"2026-01-31T00:00:00Z"};
+  assert.equal(reviewRows(state,null)[0].nature,"refund");
+  assert.equal(reviewRows(state,null)[0].outflowCents,-875);
+});

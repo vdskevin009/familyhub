@@ -52,16 +52,19 @@ try{
   return {delta:left('.accounts-month-change'),date:left('.accounts-received'),total:total.left,noOverlap:total.right<=help.left};
  });assert.equal(alignment.total,alignment.delta);assert.equal(alignment.total,alignment.date);assert(alignment.noOverlap);
  const capture=saved.captures.find(c=>c.origin==='source-capture'&&c.snapshot.collectedAt.startsWith('2026-11'));
- const account=capture.snapshot.accounts[0];
- account.balance.amountCents=399951;
- account.netBalance.amountCents=399951;
+ const october=saved.captures.find(c=>c.origin==='source-capture'&&c.snapshot.collectedAt.startsWith('2026-10'));
+ const account=capture.snapshot.accounts.find(a=>a.balance?.amountCents===420000 && a.kind==='depository');
+ const prior=october.snapshot.accounts.find(a=>a.sourceKey===account.sourceKey);
+ assert.equal(account.balance.amountCents-prior.balance.amountCents,20000);
+ account.balance.amountCents=prior.balance.amountCents-49;
+ account.netBalance.amountCents=prior.netBalance.amountCents-49;
  await page.reload();await view.locator('.accounts-received time').filter({hasText:/^Plaid · /}).waitFor();
  assert.equal(await change.getAttribute('data-change'),'0');
- assert.equal(await change.locator('span[aria-hidden=true]').first().innerText(),'$0');
+ assert.equal(await change.locator('span[aria-hidden=true] > span[aria-hidden=true]').innerText(),'$0');
  const bank=view.getByRole('region',{name:'Bank accounts',exact:true});
  const bankToggle=bank.getByRole('button',{name:/^Bank accounts/});
  if(await bankToggle.getAttribute('aria-expanded')==='false') await bankToggle.click();
- assert.match(await bank.locator('[data-account-row]').first().innerText(),/3,999\.51/);
+ assert.match(await bank.locator('[data-account-row]').filter({hasText:account.name}).innerText(),/3,999\.51/);
  assert.deepEqual(writes,[]);await context.close();console.log('PASS monthly accounts navigation, source priority, per-currency totals, date/filter, keyboard, stale response, refresh, missing/unsupported and no overflow '+width+'px');
  }
 }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));assert(resolve(temp).startsWith(resolve(tmpdir())+sep));await rm(temp,{recursive:true,force:true});}

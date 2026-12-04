@@ -101,7 +101,16 @@ try {
                     }
                     if (path === "/finances/import") {
                         posts++;
-                        return reply(await finance.import(req.postDataJSON()));
+                        const operation = req.postDataJSON();
+                        const result = await finance.import(operation);
+                        // This fixture includes a confirmed refund against the grocery spending category.
+                        if (operation.apply && result.state?.data?.transactions.some(row => row.id === "refund")) {
+                            result.state = await finance.decide({
+                                expectedRevision: result.state.revision, id: "refund",
+                                decision: {nature: "refund", category: "groceries", note: ""},
+                            });
+                        }
+                        return reply(result);
                     }
                     if (path === "/finances/changes") {
                         posts++;

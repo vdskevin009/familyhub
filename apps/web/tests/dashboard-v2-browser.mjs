@@ -87,9 +87,15 @@ function financeResponse(signed = false) {
   }).filter(Boolean);
   const decisions = Object.fromEntries(transactions.map(row => [row.id,
     { nature: row.outflowCents < 0 ? "refund" : "expense", category: "groceries", note: "Fictional purchase", updatedAt: now.toISOString() }]));
+  const funding = {...account, id:"funding-fixture", type:"bank", name:"Fictional funding account"};
+  for (const [day, cents] of [["2026-11-07",300], [sourceDay,875]]) {
+    const row = {...example, id:"funding-" + day, accountId:funding.id, date:day, outflowCents:cents, description:"Fictional savings transfer", status:"posted", duplicateCandidate:false};
+    transactions.push(row);
+    decisions[row.id] = {nature:"transfer",category:"savings-investments",note:"Fictional confirmed funding",updatedAt:now.toISOString()};
+  }
   return { schema: 1, revision: "synthetic-weekly", importedAt: now.toISOString(), imports: [], decisionHistory: [], decisions,
-    data: { ...data, scope: { from: "2026-11-01", to: sourceDay }, collectedOn: sourceDay, accounts: [account, { ...account, id: "unobserved-usd", name: "Fictional USD account", currency: "USD" }], transactions,
-      coverage: [{ accountId: account.id, earliest: "2026-11-01", latest: sourceDay, warning: null }],
+    data: { ...data, scope: { from: "2026-11-01", to: sourceDay }, collectedOn: sourceDay, accounts: [account, funding, { ...account, id: "unobserved-usd", name: "Fictional USD account", currency: "USD" }], transactions,
+      coverage: [account, funding].map(a => ({accountId:a.id,earliest:"2026-11-01",latest:sourceDay,warning:null})),
       activities: [], holdings: [], performance: [], gics: [], feeReports: [], pendingCount: 0, limits: [] } };
 }
 
@@ -383,10 +389,11 @@ async function collectDashboard(page, mode, width, height, motion) {
   const originScroll = await page.evaluate(() => window.dashboardOriginScroll);
   await checkWeeklyReload(page, mode);
   await weeks.first().click();
+  await page.getByRole("region",{name:"Weekly savings"}).getByText("$3",{exact:true}).waitFor();
   await page.getByText("$420", { exact: true }).first().waitFor();
   await weeks.last().click();
   assert.equal(await page.getByRole("heading", {name:"Contribution goals",exact:true}).count(), 0);
-  await page.getByRole("region",{name:"Weekly savings"}).waitFor();
+  await page.getByRole("region",{name:"Weekly savings"}).getByText("$8.75",{exact:true}).waitFor();
   const details = page.getByRole("button", { name: "Week details" });
   await details.focus(); await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Weekly spending details" });
@@ -446,6 +453,8 @@ async function collectDashboard(page, mode, width, height, motion) {
   await page.getByRole("navigation", { name: "Finances", exact: true }).getByRole("button", { name: "Spending", exact: true }).click();
   const period = page.getByRole("group", {name: "Spending period"});
   assert.equal(await period.getByRole("button", { name: "Monthly", exact: true }).getAttribute("aria-pressed"), "true");
+  await page.getByRole("region",{name:"Monthly savings"}).getByText("$11.75",{exact:true}).waitFor();
+  if(width<=390) await page.locator(".finance-expense-charts").screenshot({path:resolve(output,`monthly-review-${width}-${motion}.png`)});
   await period.getByRole("button", { name: "Weekly", exact: true }).click(); await weeks.first().waitFor();
   assert.equal(await period.getByRole("button", { name: "Weekly", exact: true }).getAttribute("aria-pressed"), "true");
   await page.waitForFunction(() => scrollY === 0);
