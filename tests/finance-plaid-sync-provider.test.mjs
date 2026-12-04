@@ -126,3 +126,26 @@ test("wrong item on bounded read and an oversized stream fail closed", async () 
   const oversized = fixture({ "/transactions/sync": new Response(" ".repeat(4 * 1024 * 1024 + 1)) });
   await assert.rejects(oversized.worker.withTransactionSource(connection.id, source => source.sync(sync)), /unexpected/);
 });
+
+test("banking recovery accepts verified investment metadata without importing investment rows", async ()=>{
+  const metadata=accountIds.map((account_id,i)=>({account_id,type:i?"investment":"depository"}));
+  const unexpected={account_id:accountIds[1],transaction_id:"fixture-investment-row"};
+  const {requests,worker}=fixture({
+    "/accounts/get":{item,accounts:metadata},
+    "/transactions/get":{item,accounts:metadata,transactions:[],total_transactions:0},
+    "/transactions/sync":{accounts:metadata,added:[unexpected],modified:[],removed:[],has_more:false,next_cursor:"fixture-new"},
+  });
+  await worker.withTransactionSource(connection.id,async source=>{
+    assert.deepEqual(source.accountIds,accountIds);
+    const banking=source.banking;
+    assert.ok(banking);
+    assert.match(banking.inventoryHash,/^[a-f0-9]{64}$/);
+    assert.deepEqual(banking.accountIds,[accountIds[0]]);
+    await assert.rejects(banking.get(get),/unexpected/);
+    const narrowed={...get,options:{...get.options,account_ids:[accountIds[0]]}};
+    const read=await banking.get(narrowed);
+    assert.deepEqual(read.accounts,[metadata[0]]);
+    assert.deepEqual((await banking.sync(sync)).added,[unexpected],"unexpected delta must not silently disappear");
+    assert.deepEqual(requests.at(-2).body,narrowed);
+  });
+});

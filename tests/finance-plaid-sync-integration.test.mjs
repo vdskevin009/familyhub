@@ -22,15 +22,27 @@ const oldHold = "fiction-historical-authorization";
 
 // Give the existing synthetic goal fixture the exact GET pages and request records that
 // a pre-existing Item must have before it is eligible to use the migration anchor.
-async function reviewedHistory(root) {
+async function reviewedHistory(root, includeOverlap=false) {
     const fixture = await preparePlaidOwnerGoalsFixture(root);
     const { proof, state, config } = fixture;
+    if (includeOverlap) {
+        const old=state.data.accounts.find(a=>a.id==="bank");
+        const dormant={...old,id:"fixture-dormant",identity:"fixture-inactive-identity"};
+        state.data.accounts.push(dormant);
+        proof.accounts.push({accountId:dormant.id,identitySha256:sha(dormant.identity),currency:dormant.currency});
+        const recent=ledgerId("last-year");
+        state.data.transactions.find(r=>r.id===recent).date="2026-11-23";
+        proof.rows.find(r=>r.id===recent).date="2026-11-23";
+        const anchor=ledgerId("retirement-1");
+        Object.assign(state.data.transactions.find(r=>r.id===anchor),{accountId:dormant.id,date:"2026-10-27"});
+        Object.assign(proof.rows.find(r=>r.id===anchor),{accountId:dormant.id,date:"2026-10-27"});
+    }
     const rawIds = ["retirement-1","retirement-2","retirement-3","education","savings","receiving-credit",
         "ambiguous","wrong-case","last-year","returned","reversal"];
     const rows = rawIds.map(id => {
         const booked = state.data.transactions.find(r => r.id === ledgerId(id));
         assert.ok(booked, "historical fixture must match exact original IDs");
-        return {transaction_id:id,account_id:sourceAccount,date:booked.date,amount:booked.outflowCents/100,
+        return {transaction_id:id,account_id:booked.accountId==="fixture-dormant"?"fixture-dormant-source":sourceAccount,date:booked.date,amount:booked.outflowCents/100,
             iso_currency_code:booked.currency,original_description:booked.description,name:"Fixture narrative",pending:false};
     });
     rows.push({...rows[0], transaction_id:oldHold, pending:true, date:"2026-11-22"});
@@ -194,4 +206,84 @@ test("normal transaction review recovers a bounded gap, keeps failures retryable
     assert.deepEqual(after.data.accounts,before.data.accounts);
     assert.deepEqual(after.decisions,before.decisions);
     assert.deepEqual(await goals(after),[9325,6190,7080]);
+});
+
+test("fresh bounded recovery works without original pages, and refuses a mismatched or missing sealed overlap", async t=>{
+    const root=await mkdtemp(join(tmpdir(),"familyhub-fresh-bridge-"));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const {state,proof}=await reviewedHistory(root,true);
+    const directory=join(root,"finances");
+    await rm(join(directory,"plaid-sync-scope.json"));
+    await rm(join(directory,"plaid-sync-history"),{recursive:true});
+    const keyStore=process.platform==="win32"?undefined:{
+        read:async path=>JSON.parse(await readFile(path,"utf8")),
+        write:async(path,value)=>writeFile(path,JSON.stringify(value),{mode:0o600,flag:"wx"}),
+    };
+    const library=()=>new FinanceLibrary(directory,keyStore);
+    const manifest=(dir,head)=>readPlaidSyncManifest(dir,head,keyStore);
+    const from="2026-11-11";
+    const dormantDate="2026-10-27", dormantSource="fixture-dormant-source";
+    const scoped=[sourceAccount,dormantSource];
+    const bankingMeta=scoped.map(account_id=>({account_id}));
+    const sourceIds=["retirement-1","retirement-2","retirement-3","education","savings","receiving-credit",
+        "ambiguous","wrong-case","last-year","returned","reversal"];
+    const originals=sourceIds.map(id=>[id,state.data.transactions.find(r=>r.id===ledgerId(id))])
+        .filter(([,r])=>r.date>=from && r.date<=proof.through).map(([transaction_id,r])=>({transaction_id,
+            account_id:sourceAccount,date:r.date,amount:r.outflowCents/100,iso_currency_code:r.currency,
+            name:r.description,original_description:r.description,pending:false}));
+    assert.ok(originals.length);
+    const fresh={...originals[0],transaction_id:"bounded-new-1",date:nowDay,amount:12.34};
+    const preserved=state.data.transactions.find(row=>row.id===ledgerId("retirement-1"));
+    const dormant={...originals[0],transaction_id:"retirement-1",account_id:dormantSource,date:dormantDate,
+        amount:preserved.outflowCents/100,name:preserved.description,original_description:preserved.description};
+    let defect="missing", request=0, gets=0, cursors=[];
+    const banking={itemId:item,accountIds:scoped,inventoryHash:sha("fiction-verified-mixed-inventory"),get:async r=>{
+        assert.deepEqual(r.options.account_ids,scoped);gets++;
+        if(r.start_date===dormantDate){
+            assert.equal(r.end_date,dormantDate);
+            return {request_id:"get-"+ ++request,item:{item_id:item},accounts:bankingMeta,total_transactions:1,transactions:[dormant]};
+        }
+        assert.equal(r.start_date,from);assert.equal(r.end_date,nowDay);
+        let transactions=[...originals,fresh];
+        if(defect==="missing") transactions=transactions.slice(1);
+        if(defect==="amount") transactions[0]={...transactions[0],amount:transactions[0].amount+1};
+        return {request_id:"get-"+ ++request,item:{item_id:item},accounts:bankingMeta,total_transactions:transactions.length,transactions};
+    },sync:async r=>{
+        cursors.push(r.cursor);
+        const next_cursor=r.cursor==="now"?"provisional":"bound";
+        return {request_id:"sync-"+ ++request,accounts:bankingMeta,next_cursor,has_more:false,
+            transactions_update_status:"HISTORICAL_UPDATE_COMPLETE",added:[],modified:[],removed:[]};
+    }};
+    const source={itemId:item,accountIds:[...scoped,"fixture-investment"],banking,
+        get:()=>assert.fail("Never request investment history"),sync:()=>assert.fail("Expected guarded banking scope")};
+    const service=()=>new PlaidTransactionRefresh(root,library(),{withTransactionSource:(_,read)=>read(source)},{
+        scope:readPlaidSyncScope,now:()=>now,
+        proof:(directory,before,candidate,delta,at)=>preparePlaidSyncContributionProof(directory,before,candidate,delta,at,manifest),
+    });
+    const ledgerPath=join(directory,"ledger.json");
+    const bytes=await readFile(ledgerPath);
+    const s=service(), input={action:"preview-bounded",id:"fixture"};
+    await assert.rejects(s.request(input),e=>e.status==="history-boundary-unverified");
+    defect="amount";
+    await assert.rejects(s.request(input),e=>e.status==="history-boundary-unverified");
+    assert.deepEqual(cursors,[]);
+    assert.deepEqual(await readFile(ledgerPath),bytes);
+    defect="";
+    const review=await s.request(input);
+    assert.equal(review.mode,"catch-up");
+    assert.equal(review.from,from);
+    assert.equal(review.through,nowDay);
+    assert.equal(review.counts.added,1);
+    assert.equal(review.counts.modified,0);
+    assert.equal(gets,6);
+    assert.deepEqual(cursors,["now","provisional"]);
+    assert.deepEqual(await readFile(ledgerPath),bytes);
+    const applied=await s.request({action:"apply",review:review.review,expectedRevision:review.expectedRevision});
+    assert.equal(applied.status,"verified");
+    const result=await library().read();
+    for(const old of state.data.transactions) assert.deepEqual(result.data.transactions.find(r=>r.id===old.id),old);
+    assert.equal(result.data.transactions.filter(row=>row.id===ledgerId(fresh.transaction_id)).length,1);
+    assert.equal((await service().request({action:"preview",id:"fixture"})).status,"up-to-date");
+    assert.deepEqual(cursors,["now","provisional","bound"]);
+    assert.equal(gets,6);
 });

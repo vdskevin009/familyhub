@@ -14,6 +14,8 @@ type JsonObject = Record<string, unknown>;
 export type PlaidTransactionSource = {
   itemId: string;
   accountIds: string[];
+  banking?: PlaidTransactionSource;
+  inventoryHash?: string;
   sync(body: JsonObject): Promise<JsonObject>;
   get(body: JsonObject): Promise<JsonObject>;
 };
@@ -188,17 +190,31 @@ export function createPlaidAccountsProvider(config: PlaidConfig, send = fetch) {
         if (options.include_original_description !== true) throw invalid();
         return options;
       };
-      try {
-        return await callback({
-          itemId: item.itemId, accountIds: [...item.accountIds],
+      const makeSource = (accountIds:string[], excluded:ReadonlySet<string>, inventoryHash?:string):PlaidTransactionSource => {
+        const visible = (value:JsonObject) => {
+          if (!excluded.size) return value;
+          if (!Array.isArray(value.accounts)) throw invalid();
+          const found = new Set<string>();
+          const accounts=value.accounts.filter(v=>{
+            const id=object(v).account_id;
+            if (!plaidId(id) || !item.accountIds.includes(id) || found.has(id)) throw invalid();
+            found.add(id);
+            return !excluded.has(id);
+          });
+          // Filter only account metadata. An unexpected transaction or removal
+          // remains in the response and fails the downstream strict scope check.
+          return {...value,accounts};
+        };
+        return {
+          itemId:item.itemId,accountIds:[...accountIds],...(inventoryHash?{inventoryHash}:{}),
           async sync(body) {
             const options = checked(body);
             onlyKeys(body, ["cursor", "count", "options"]);
             onlyKeys(options, ["include_original_description"]);
             if (typeof body.cursor !== "string" || !/^[A-Za-z0-9+/=_-]{1,256}$/.test(body.cursor)
               || !Number.isInteger(body.count) || Number(body.count) < 1 || Number(body.count) > 500) throw invalid();
-            return call("/transactions/sync", { ...auth, cursor: body.cursor, count: body.count,
-              options: { include_original_description: true } }, true);
+            return visible(await call("/transactions/sync", { ...auth, cursor: body.cursor, count: body.count,
+              options: { include_original_description: true } }, true));
           },
           async get(body) {
             const options = checked(body);
@@ -206,16 +222,30 @@ export function createPlaidAccountsProvider(config: PlaidConfig, send = fetch) {
             onlyKeys(options, ["account_ids", "count", "offset", "include_original_description"]);
             const start = isoDay(body.start_date);
             const end = isoDay(body.end_date);
-            if (start > end || end - start > 30 * 86_400_000 || !sameAccounts(options.account_ids, item.accountIds)
+            if (start > end || end - start > 30 * 86_400_000 || !sameAccounts(options.account_ids, accountIds)
               || !Number.isInteger(options.count) || Number(options.count) < 1 || Number(options.count) > 500
               || !Number.isSafeInteger(options.offset) || Number(options.offset) < 0 || Number(options.offset) >= 2400) throw invalid();
             const result = await call("/transactions/get", { ...auth, start_date: body.start_date, end_date: body.end_date,
-              options: { account_ids: [...item.accountIds], count: options.count, offset: options.offset,
+              options: { account_ids: [...accountIds], count: options.count, offset: options.offset,
                 include_original_description: true } }, true);
             matchesItem(result.item);
-            return result;
+            return visible(result);
           },
+        };
+      };
+      try {
+        const source=makeSource(item.accountIds,new Set());
+        const selected=inventory.accounts.map(v=>{
+          const account=object(v);
+          return [account.account_id as string,account.type] as const;
         });
+        if (selected.every(([,kind])=>kind==="credit" || kind==="depository" || kind==="investment")) {
+          const active=selected.filter(([,kind])=>kind!=="investment").map(([id])=>id);
+          const exclusions=new Set(selected.filter(([,kind])=>kind==="investment").map(([id])=>id));
+          if (active.length) source.banking=makeSource(active,exclusions,
+            digest([...selected].sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0)));
+        }
+        return await callback(source);
       } finally { open = false; }
     },
 

@@ -24,3 +24,26 @@ The pre-change register is retained under the finance data directory and verifie
 Missing evidence, pagination changes, conflicting account mappings, a removal with a household decision or a failed proof check leaves the previous register and cursor in place. Status reasons contain no provider response, account identifier, bank label, cursor or amount. An unchanged cursor with an empty verified batch reports `up-to-date`. A successful balances request does not establish transaction freshness. The Windows worker, reviewed crosswalk and bounded catch-up require separate production validation before assigning a recurring caller. Existing contribution coverage dates continue to describe their original verified interval.
 
 Provider references: [Plaid sync migration](https://plaid.com/docs/transactions/sync-migration/) and [Transactions API](https://plaid.com/docs/api/products/transactions/#transactionssync).
+
+### If original provider pages cannot be recovered
+
+An operator may explicitly use `{"action":"preview-bounded","id":"<existing connection handle>"}`
+for an Item without an installed checkpoint. This is not a fallback on ordinary preview.
+It requires the verified existing complete contribution capture, no legacy alias decisions and no non-native rows in the selected accounts within the window.
+The worker reads at most 31 calendar dates, including available overlap from the last 14 sealed
+dates. Every selected account must independently match at least one exact Item-scoped sealed
+posted transaction, and every sealed posted row in the overlap must match its date, currency
+and signed cents. A dormant account may be proven with a single older known booking date
+(within 90 days of the sealed end, up to four such accounts), used only for identity and
+never imported. An idle account without an anchor, a conflicting binding, or missing evidence
+stops before requesting a cursor. Fresh provider inventory separates investment balances
+from bank/card transaction scope without changing selections. The Item-wide cursor is
+retained; an unexpected out-of-scope transaction stops rather than being silently ignored. No account masks, display labels, balances or inferred dates
+can establish coverage. The verified account map is committed in the protected sync manifest.
+
+Once the first real GET supplies matching evidence, the usual pair of stable complete GET reads
+and empty cursor fence must also succeed. Existing matching rows remain untouched. Only
+authenticated new posted rows within the bounded dates can be added; pending items stay
+separate. Nothing earlier than the window is re-attested or removed by absence. A successful
+preview remains read-only until the existing revision-checked apply and readback sequence.
+Later previews use the ordinary `preview` action and the established opaque cursor.
