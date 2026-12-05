@@ -205,3 +205,11 @@ test('invoice cache stores the other original and requires no invented calendar 
   assert.ok(bytes?.length);
   await assert.rejects(f.runtime.collectGroceries());assert.equal(f.calls.length,1);
 });
+
+test('paired invoice status retains only the model failure category across restart',async t=>{
+ const failure=new GmailPluginCollectionError('model_unavailable');failure.stage='model_selection';
+ const f=await setup(t,{runner:async()=>{throw failure;}});
+ await assert.rejects(f.runtime.collectInvoices());
+ const restored=new MailCollectionRuntime(f.deps);await restored.accounts();
+ assert.deepEqual(restored.status().failure,{code:'model_unavailable',stage:'model_selection'});
+});

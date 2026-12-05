@@ -191,6 +191,8 @@ Testing. Courses exposes only Achats, retaining per-purchase comparisons and ori
 
 ## Gmail plugin migration - FH-MAIL-008
 
+Testing ([#309](https://github.com/vdskevin009/familyhub/issues/309)). The private worker may pin a validated model for Claims invoice collection only. Keep the existing isolation and evidence checks. Report unavailable model separately from incomplete catalogue or failed Gmail evidence.
+
 Claims may recognize the exact pre-turn service-tier notice and optional following fallback-metadata notice for its verified priority model. Neither is source evidence. Unknown warnings, missing or mismatched tool results and changed isolation evidence fail the attempt; only fixed diagnostic flags describe rejected events (#309).
 
 Claims collection requires fresh, matching configuration and full plugin inventories before and after each Gmail read. The official plugin inventory may take up to 120 seconds per phase. Configuration remains bounded at 60 seconds, the Gmail action at 120 seconds, and the batch at 15 minutes. Missing or changed evidence and an explicitly partial catalogue reject the batch (#309).
