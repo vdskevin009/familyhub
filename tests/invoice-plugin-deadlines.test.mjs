@@ -48,7 +48,10 @@ function boundedCli(t, scenario = {}) {
       configClosed[calls.config] = new Promise(resolve => child.once('close', resolve));
       child.stdin.write = line => {
         const event = JSON.parse(line);
-        if (event.id === 1) setImmediate(() => emit({ id: 1, result: {} }));
+        if (event.id === 1) setImmediate(() => {
+          if (scenario.initMs) advance(scenario.initMs);
+          emit({id:1,result:{}});
+        });
         if (event.id === 2) setImmediate(() => {
           if (event.method === 'model/list') {
             assert.equal(event.params.includeHidden, true);
@@ -68,7 +71,10 @@ function boundedCli(t, scenario = {}) {
           emit({ id: 2, result });
         });
       };
-      child.stdin.end = () => close(0);
+      child.stdin.end = () => {
+        if (scenario.configExitMs) advance(scenario.configExitMs);
+        close(0);
+      };
     } else if (args[0] === 'plugin') {
       assert.deepEqual(args, ['plugin', 'list', '--json', '-c', 'features.hooks=false']);
       const index = calls.inventories++;
@@ -92,7 +98,8 @@ function boundedCli(t, scenario = {}) {
       assert.ok(args.includes('read-only') && args.includes('features.hooks=false'));
       assert.ok(args.includes('--json') && args.includes('--ephemeral') && args.includes('--strict-config'));
       child.stdin.end = prompt => setImmediate(() => {
-        assert.match(prompt, /Execute exactly one Gmail get_profile/);
+        const search = scenario.syntheticQueries?.[calls.gmail - 1];
+        assert.match(prompt, search ? /Execute exactly one Gmail search_email_ids/ : /Execute exactly one Gmail get_profile/);
         calls.gmail++;
         advance(scenario.callMs ?? 20_000);
         if (closed) return;
@@ -103,9 +110,9 @@ function boundedCli(t, scenario = {}) {
         }
         for (const event of scenario.preamble || []) emit(event);
         if (scenario.noTool) { emit({ type: 'turn.completed' }); return close(0); }
-        const base = { id: 'fixture', type: 'mcp_tool_call', server: 'codex_apps', tool: scenario.tool || 'gmail.get_profile', arguments: { link_id: scenario.argsLink ?? linkId } };
+        const base = { id: 'fixture', type: 'mcp_tool_call', server: 'codex_apps', tool: scenario.tool || (search ? 'gmail.search_email_ids' : 'gmail.get_profile'), arguments: { link_id: scenario.argsLink ?? linkId, ...(search ? {query:search.q, max_results:search.maxResults} : {}) } };
         emit({ type: 'item.started', item: { ...base, status: 'in_progress', result: null, error: null } });
-        emit({ type: 'item.completed', item: { ...base, status: 'completed', error: null, result: scenario.result ?? { content: [], structured_content: { email: scenario.profileEmail ?? account } } } });
+        emit({ type: 'item.completed', item: { ...base, status: 'completed', error: null, result: scenario.result ?? { content: [], structured_content: search ? {message_ids:[],next_page_token:null} : { email: scenario.profileEmail ?? account } } } });
         emit({ type: 'turn.completed', usage: { input_tokens: 3, cached_input_tokens: 0, output_tokens: 1 } });
         close(0);
       });
@@ -318,4 +325,33 @@ test('a non-invoice batch ignores the Claims model setting',async t=>{
   const calls=boundedCli(t,{setting:model});
   await collectGmailPluginBatch(request);
   assert.deepEqual(calls,{config:2,inventories:2,gmail:1,open:0});
+});
+
+for (const [label, timing, milestones] of [
+  ['initialize', {initMs:61_000}, {configInitialized:false,configReadReturned:false,configLocalTimeout:true}],
+  ['config/read reply', {configMs:61_000}, {configInitialized:true,configReadReturned:false,configLocalTimeout:true}],
+  ['config process exit', {configExitMs:61_000}, {configInitialized:true,configReadReturned:true,configLocalTimeout:true}],
+  ['inventory', {inventoryMs:[121_000]}, {configProcessSucceeded:true,inventoryProcessSucceeded:false,inventoryLocalTimeout:true}],
+]) test('synthetic Claims isolation identifies the incomplete '+label,async t=>{
+  const calls=boundedCli(t,timing);
+  await assert.rejects(collectGmailPluginBatch(request,{allowHeldMessages:true}),error=>{
+    assert.equal(error.code,'metadata_unavailable');assert.equal(error.stage,'isolation_before');
+    assert.equal(error.diagnostics.callInBatch,1);assert.equal(error.diagnostics.isolationSignalAborted,false);
+    for(const [key,value] of Object.entries(milestones))assert.equal(error.diagnostics[key],value,key);
+    return true;
+  });
+  assert.equal(calls.gmail,0);assert.equal(calls.open,0);
+});
+
+test('an enclosing twelve-minute limit can interrupt a later isolation check with both local probes under budget',async t=>{
+  const controller=new AbortController();
+  const queries=['fixture-one','fixture-two','fixture-three'].map(q=>({q,maxResults:2}));
+  const calls=boundedCli(t,{controller,cancelAt:720_000,syntheticQueries:queries,inventoryMs:Array(8).fill(105_000)});
+  await assert.rejects(collectGmailPluginBatch({...request,queries},{signal:controller.signal,allowHeldMessages:true}),error=>{
+    assert.equal(error.code,'timeout_or_cancelled');assert.equal(error.stage,'isolation_before');
+    assert.equal(error.diagnostics.callInBatch,4);assert.equal(error.diagnostics.configProcessSucceeded,true);
+    assert.equal(error.diagnostics.inventoryProcessSucceeded,false);assert.equal(error.diagnostics.inventoryLocalTimeout,false);
+    assert.equal(error.diagnostics.isolationSignalAborted,true);return true;
+  });
+  assert.equal(calls.gmail,3);assert.equal(calls.open,0);
 });

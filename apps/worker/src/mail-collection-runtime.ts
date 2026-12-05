@@ -19,7 +19,9 @@ export type PluginOriginalRunner = (request: PluginOriginalRequest, options: { s
 type Domain = "invoices" | "groceries" | "attachment" | "bluecross";
 const failureCodes: readonly GmailPluginFailureCode[] = ["invalid_evidence", "profile_mismatch", "unsupported_attachment", "unsupported_original_host", "budget_exceeded", "timeout_or_cancelled", "metadata_unavailable", "configuration_changed", "runner_unavailable", "download_failed", "invalid_model_setting", "model_catalog_unavailable", "model_unavailable"];
 const failureStages = ["model_selection", "isolation_before", "tool_evidence", "isolation_after"] as const;
-const diagnosticFlags = ["invalid", "started", "completed", "turnComplete", "reportedMissingTool", "reportedUnknownAccount", "reportedMissingParent", "reportedAuthorization", "reportedOtherFailure", "claimedDone", "configError", "unknownField", "duplicateKey", "permissionError", "authError", "runnerErrorEvent", "failedTurn", "unrecognizedItem", "disabledHostWarning", "tierNoticeSeen", "fallbackNoticeSeen"] as const;
+const diagnosticFlags = ["invalid", "started", "completed", "turnComplete", "reportedMissingTool", "reportedUnknownAccount", "reportedMissingParent", "reportedAuthorization", "reportedOtherFailure", "claimedDone", "configError", "unknownField", "duplicateKey", "permissionError", "authError", "runnerErrorEvent", "failedTurn", "unrecognizedItem", "disabledHostWarning", "tierNoticeSeen", "fallbackNoticeSeen",
+  "configInitialized", "configReadReturned", "configProcessSucceeded", "inventoryProcessSucceeded", "configLocalTimeout",
+  "inventoryLocalTimeout", "isolationSignalAborted", "operationDeadlineExpired", "operationCancelled"] as const;
 export type MailRetrievalFailure = { code: GmailPluginFailureCode; stage?: typeof failureStages[number]; diagnostics?: Record<string, boolean | number> };
 /** Rebuild from a fixed vocabulary at capture, reload and read-back. No message,
  * stack, account, request, URL, tool output or arbitrary diagnostic key is copied. */
@@ -32,7 +34,7 @@ function retrievalFailure(value: unknown): MailRetrievalFailure | undefined {
   if (input.diagnostics && typeof input.diagnostics === "object" && !Array.isArray(input.diagnostics)) {
     const source = input.diagnostics as Record<string, unknown>, diagnostics: Record<string, boolean | number> = {};
     for (const key of diagnosticFlags) if (typeof source[key] === "boolean") diagnostics[key] = source[key];
-    for (const key of ["eventCount", "mcpItems", "agentItems", "exitCode"] as const) {
+    for (const key of ["eventCount", "mcpItems", "agentItems", "exitCode", "callInBatch"] as const) {
       const number = source[key];
       if (typeof number === "number" && Number.isInteger(number) && number >= (key === "exitCode" ? -1 : 0) && number <= (key === "exitCode" ? 255 : 1_000_000)) diagnostics[key] = number;
     }
@@ -110,7 +112,13 @@ export class MailCollectionRuntime {
     const active = { domain, controller: new AbortController(), applying: false }; this.active = active;
     const externalAbort = () => { if (!active.applying) active.controller.abort(); };
     externalSignal?.addEventListener("abort", externalAbort, { once: true }); if (externalSignal?.aborted) externalAbort();
-    const timer = setTimeout(() => { if (!active.applying) active.controller.abort(); }, this.deps.timeoutMs ?? 12 * 60_000); timer.unref();
+    let operationDeadlineExpired = false;
+    const timer = setTimeout(() => {
+      if (!active.applying && !active.controller.signal.aborted) {
+        operationDeadlineExpired = true;
+        active.controller.abort();
+      }
+    }, this.deps.timeoutMs ?? 12 * 60_000); timer.unref();
     let writable = false;
     try {
       await this.ready;
@@ -121,6 +129,10 @@ export class MailCollectionRuntime {
       const result = await action(active.controller.signal, () => { active.controller.signal.throwIfAborted(); active.applying = true; clearTimeout(timer); });
       return result;
     } catch (error) {
+      if (domain === "invoices" && !active.applying && error instanceof GmailPluginCollectionError &&
+          (error.stage === "isolation_before" || error.stage === "isolation_after") && active.controller.signal.aborted) {
+        error.diagnostics = { ...error.diagnostics, operationDeadlineExpired, operationCancelled: !operationDeadlineExpired };
+      }
       const failure = !active.applying && error instanceof GmailPluginCollectionError ? retrievalFailure(error) : undefined;
       this.state.attempts[domain] = { lastAttempt: this.state.attempts[domain]?.lastAttempt, error: active.applying ? "Mail application did not finish cleanly. Some verified pages may already be saved; inspect current collection status before retrying." : "Mail retrieval did not complete. Collector checkpoints were not advanced by this attempt; inspect source status before retrying.", ...(failure ? { failure } : {}) };
       throw new Error(this.state.attempts[domain]!.error);

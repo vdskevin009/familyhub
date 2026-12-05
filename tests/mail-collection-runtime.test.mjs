@@ -213,3 +213,23 @@ test('paired invoice status retains only the model failure category across resta
  const restored=new MailCollectionRuntime(f.deps);await restored.accounts();
  assert.deepEqual(restored.status().failure,{code:'model_unavailable',stage:'model_selection'});
 });
+
+for(const timed of [true,false])test('invoice isolation identifies '+(timed?'the runtime deadline':'explicit cancellation')+' after restart',async t=>{
+ let started;
+ const ready=new Promise(resolve=>{started=resolve;});
+ const f=await setup(t,{timeoutMs:timed?100:10_000,runner:async(_request,{signal})=>new Promise((_,reject)=>{
+   const stop=()=>{
+     const e=new GmailPluginCollectionError('timeout_or_cancelled');e.stage='isolation_before';
+     e.diagnostics={callInBatch:4,inventoryProcessSucceeded:false,privatePayload:'PRIVATE'};
+     reject(e);
+   };
+   signal.addEventListener('abort',stop,{once:true});started();if(signal.aborted)stop();
+ })});
+ const keeper=setTimeout(()=>{},10_000);t.after(()=>clearTimeout(keeper));
+ const run=f.runtime.collectInvoices();await ready;if(!timed)assert.equal(f.runtime.cancel(),true);
+ await assert.rejects(run);
+ const next=new MailCollectionRuntime(f.deps);await next.accounts();
+ assert.deepEqual(next.status().failure,{code:'timeout_or_cancelled',stage:'isolation_before',
+   diagnostics:{callInBatch:4,inventoryProcessSucceeded:false,operationDeadlineExpired:timed,operationCancelled:!timed}});
+ assert.equal(f.calls.length,0);assert.equal(f.runtime.isBusy(),false);
+});

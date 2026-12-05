@@ -90,10 +90,13 @@ export function gmailPluginIsolation(configRead: unknown, inventory: unknown, to
   return { overrides, ...(priorityModel ? { priorityModel } : {}), revision: JSON.stringify({ layers, plugins: revisions.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) }) };
 }
 
-async function runnerMetadata(binary: string, config: boolean, signal: AbortSignal, invoiceBatch: boolean, models?: {cursor: string | null}): Promise<unknown> {
+// Fixed, content-free milestones, used only by Claims when an isolation check fails.
+type ProbeProgress = { initialized: boolean; configReadReturned: boolean; localTimeout: boolean };
+async function runnerMetadata(binary: string, config: boolean, signal: AbortSignal, invoiceBatch: boolean, models?: {cursor: string | null}, progress?: ProbeProgress): Promise<unknown> {
   signal.throwIfAborted();
   const invoiceInventory = invoiceBatch && !config;
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(invoiceInventory ? 120_000 : 60_000)]);
+  const localDeadline = AbortSignal.timeout(invoiceInventory ? 120_000 : 60_000);
+  const deadline = AbortSignal.any([signal, localDeadline]);
   return new Promise((resolve, reject) => {
     const args = config ? ["app-server", "--stdio", "-c", "features.hooks=false"] : ["plugin", "list", "--json", "-c", "features.hooks=false"];
     const options = { cwd: tmpdir(), windowsHide: true };
@@ -125,8 +128,8 @@ async function runnerMetadata(binary: string, config: boolean, signal: AbortSign
         while ((end = text.indexOf("\n")) >= 0) {
           const line = text.slice(0, end); text = text.slice(end + 1); if (!line.trim()) continue;
           const event: unknown = JSON.parse(line); check(object(event));
-          if (event.id === 1) { check(!event.error); send({ method: "initialized" }); send(models ? { method: "model/list", id: 2, params: { includeHidden: true, cursor: models.cursor, limit: 100 } } : { method: "config/read", id: 2, params: { includeLayers: true } }); }
-          if (event.id === 2) { check(!event.error && object(event.result) && result === undefined); result = event.result; child.stdin.end(); }
+          if (event.id === 1) { check(!event.error); if (progress) progress.initialized = true; send({ method: "initialized" }); send(models ? { method: "model/list", id: 2, params: { includeHidden: true, cursor: models.cursor, limit: 100 } } : { method: "config/read", id: 2, params: { includeLayers: true } }); }
+          if (event.id === 2) { check(!event.error && object(event.result) && result === undefined); result = event.result; if (progress) progress.configReadReturned = true; child.stdin.end(); }
         }
       } catch { stop(); }
     });
@@ -135,7 +138,10 @@ async function runnerMetadata(binary: string, config: boolean, signal: AbortSign
     child.on("close", code => {
       deadline.removeEventListener("abort", stop);
       try { check(!failed && !deadline.aborted && code === 0); if (!config) result = JSON.parse(text); check(result); resolve(result); }
-      catch { reject(new GmailPluginCollectionError(deadline.aborted ? "timeout_or_cancelled" : "metadata_unavailable")); }
+      catch {
+        if (progress) progress.localTimeout = localDeadline.aborted && deadline.reason === localDeadline.reason;
+        reject(new GmailPluginCollectionError(deadline.aborted ? "timeout_or_cancelled" : "metadata_unavailable"));
+      }
     });
     if (config) send({ method: "initialize", id: 1, params: { clientInfo: { name: "familyhub_readonly_metadata", version: "1.0.0" } } });
     else child.stdin.end();
@@ -144,9 +150,27 @@ async function runnerMetadata(binary: string, config: boolean, signal: AbortSign
 
 async function discoverIsolation(binary: string, tool: GmailReadTool, signal: AbortSignal, invoiceBatch: boolean) {
   // Wait for both owned processes even if one fails, so callers never release a lock with a probe running.
-  const results = await Promise.allSettled([runnerMetadata(binary, true, signal, invoiceBatch), runnerMetadata(binary, false, signal, invoiceBatch)]);
-  check(results[0].status === "fulfilled" && results[1].status === "fulfilled", signal.aborted ? "timeout_or_cancelled" : "metadata_unavailable");
-  return gmailPluginIsolation(results[0].value, results[1].value, tool);
+  const config = { initialized: false, configReadReturned: false, localTimeout: false };
+  const inventory = { initialized: false, configReadReturned: false, localTimeout: false };
+  const [configResult, inventoryResult] = await Promise.allSettled([
+    runnerMetadata(binary, true, signal, invoiceBatch, undefined, invoiceBatch ? config : undefined),
+    runnerMetadata(binary, false, signal, invoiceBatch, undefined, invoiceBatch ? inventory : undefined),
+  ]);
+  try {
+    check(configResult.status === "fulfilled" && inventoryResult.status === "fulfilled",
+      signal.aborted ? "timeout_or_cancelled" : "metadata_unavailable");
+    return gmailPluginIsolation(configResult.value, inventoryResult.value, tool);
+  } catch (error) {
+    if (invoiceBatch && error instanceof GmailPluginCollectionError) {
+      error.diagnostics = {
+        configInitialized: config.initialized, configReadReturned: config.configReadReturned,
+        configProcessSucceeded: configResult.status === "fulfilled", inventoryProcessSucceeded: inventoryResult.status === "fulfilled",
+        configLocalTimeout: config.localTimeout, inventoryLocalTimeout: inventory.localTimeout,
+        isolationSignalAborted: signal.aborted,
+      };
+    }
+    throw error;
+  }
 }
 
 /** A local administrator may pin a model for invoice collection only. No automatic substitution. */
@@ -491,8 +515,17 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
   let calls = 0, evidenceBytes = 0, pageCount = 0;
   const call = async (tool: GmailReadTool, args: Record<string, unknown>, attachmentEvidence?: GmailAttachmentEvidence) => {
     check(!signal.aborted, "timeout_or_cancelled"); check(++calls <= 100, "budget_exceeded");
-    const value = await invoke(Object.freeze({ tool, arguments: Object.freeze({ link_id: plan.linkId, ...args }),
-      ...(attachmentEvidence ? { attachmentEvidence: Object.freeze(attachmentEvidence) } : {}) }), signal);
+    let value: unknown;
+    try {
+      value = await invoke(Object.freeze({ tool, arguments: Object.freeze({ link_id: plan.linkId, ...args }),
+        ...(attachmentEvidence ? { attachmentEvidence: Object.freeze(attachmentEvidence) } : {}) }), signal);
+    } catch (error) {
+      if (invoiceBatch && error instanceof GmailPluginCollectionError &&
+          (error.stage === "isolation_before" || error.stage === "isolation_after")) {
+        error.diagnostics = { ...error.diagnostics, callInBatch: calls };
+      }
+      throw error;
+    }
     signal.throwIfAborted(); const bytes = JSON.stringify(value); check(typeof bytes === "string");
     evidenceBytes += Buffer.byteLength(bytes); check(evidenceBytes <= MAX_OUTPUT, "budget_exceeded"); return payload(value);
   };
