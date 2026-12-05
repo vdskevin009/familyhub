@@ -123,3 +123,13 @@ test("repeated month changes recalculate attribution without stale categories or
   assert.equal(results[2].available, false);
   assert.equal(JSON.stringify(source), before);
 });
+
+test("a small uncategorized difference stays individually visible and reconciles once", () => {
+  const input = values([600, 500, 400, 30, 10], [0, 0, 0, 0, 0]);
+  input.categories[4] = { ...input.categories[4], key: "other", label: "Uncategorized" };
+  const result = attributeSpendingDifference(input);
+  const overview = leadingSpendingDifferences(result, 2);
+  assert.deepEqual(overview.find(row => row.key === "other")?.categoryKeys, ["other"]);
+  assert.equal(overview.flatMap(row => row.categoryKeys).filter(key => key === "other").length, 1);
+  assert.equal(sum(overview.map(row => row.displayDifferenceCents)), result.displayDifferenceCents);
+});
