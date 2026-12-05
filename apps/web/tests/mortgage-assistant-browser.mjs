@@ -44,11 +44,11 @@ try {
       if(mode==="complete"){const future=makeSnapshot(day,"future-capture");future.collectedAt=day+"T21:00:00Z";future.observations=future.observations.map(o=>({...o,rate:8.88,lender:"FUTURE_OBSERVATION"}));copy.snapshots.push(future);copy.reports.push({...structuredClone(state.reports.at(-1)),id:"future-report",generatedAt:day+"T21:00:00Z",summary:"FUTURE_REPORT_SENTINEL",netGain:999999});}
       if(mode==="empty"){copy.reports=[];copy.profiles=[];copy.terms=[];copy.snapshots=[];copy.quotes=[];copy.baselineSnapshotId=null;}
       if(mode==="stale" || mode==="no-rate"){
-        copy.reports=[previous];
         copy.profiles=[{...profile,penalty:{...cost(750),asOf:"2026-08-06",validUntil:"2026-08-15",emailRetrievedOn:"2026-09-14"}}];
         copy.terms=[]; copy.quotes=[];
         copy.snapshots=mode==="no-rate"?[]:copy.snapshots.filter(s=>s.localDate<day);
         if(!copy.snapshots.length)copy.baselineSnapshotId=null;
+        copy.reports=mode==="no-rate"?[]:[buildMortgageDailyReport({state:copy,now:new Date("2026-10-22T20:00:00Z"),indicators:[],comparisons:[]})];
       }
       if(mode==="missing"){copy.profiles=[{...profile,maturityDate:null,penalty:{...profile.penalty,amount:null}}];}
       await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(copy)});
