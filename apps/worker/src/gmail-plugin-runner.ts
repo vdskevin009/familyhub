@@ -1,3 +1,4 @@
+import { INVOICE_PHASE_LIMIT_MS } from "./daily-collections.js";
 import { invoiceCalendarParts } from "./invoice-calendar.js";
 import { spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
@@ -21,6 +22,8 @@ export type GmailPluginCall = Readonly<{ tool: GmailReadTool; arguments: Readonl
 export type GmailPluginRunnerOptions = { signal?: AbortSignal;
   /** Internal invoice collector only; other consumers require complete originals. */
   allowHeldMessages?: boolean;
+  /** Owned by the invoice runtime. Called only after an isolated read passes its source checks. */
+  onVerifiedInvoiceRead?: () => void;
   /** Test/internal dependency only. Never supplied by HTTP input. Must return actual MCP structured evidence. */
   invoke?: (call: GmailPluginCall, signal: AbortSignal) => Promise<unknown>;
   download?: (url: string, size: number, signal: AbortSignal) => Promise<Buffer>;
@@ -501,8 +504,10 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
     && typeof plan.linkId === "string" && /^link_[A-Za-z0-9_-]{1,100}$/.test(plan.linkId)
     && Array.isArray(plan.queries) && plan.queries.length <= 20 && Array.isArray(plan.messageIds || []) && (plan.messageIds || []).length <= MAX_MESSAGES);
   const ids = new Set(plan.messageIds || []); check(ids.size <= MAX_MESSAGES && [...ids].every(mailId));
-  const signal = AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(900_000)]);
   const invoiceBatch = options.allowHeldMessages === true;
+  const verifiedRead = invoiceBatch && options.signal ? options.onVerifiedInvoiceRead : undefined;
+  const signal = AbortSignal.any([...(options.signal ? [options.signal] : []),
+    AbortSignal.timeout(verifiedRead ? INVOICE_PHASE_LIMIT_MS : 900_000)]);
   const configuredModel = invoiceBatch ? process.env.FAMILYHUB_CLAIMS_GMAIL_MODEL : undefined;
   let claimsRun: { binary: string; model: string } | undefined;
   if (!options.invoke && configuredModel !== undefined) {
@@ -533,6 +538,7 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
   // Authoritative account binding comes from the exact connected link, never From/To or model text.
   const profile = await call("get_profile", {});
   check(typeof profile.email === "string" && profile.email.toLowerCase() === plan.account, "profile_mismatch");
+  verifiedRead?.();
   const queryKeys = new Set<string>();
   for (const query of plan.queries) {
     check(typeof query.q === "string" && query.q.length > 0 && query.q.length <= 8000 && Number.isInteger(query.maxResults)
@@ -552,6 +558,7 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
       if (typeof next === "string") seenTokens.add(next);
       pages.push({ ...(token ? { pageToken: token } : {}), messageIds: result.message_ids as string[], ...(typeof next === "string" ? { nextPageToken: next } : {}) });
       token = typeof next === "string" ? next : undefined;
+      verifiedRead?.();
     } while (token);
     batch.queries.push({ ...query, complete: true, pages });
   }
@@ -575,6 +582,7 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
           filename: reference.filename, mimeType: reference.mime, size: reference.size, reason: "unsupported_attachment" })) });
       } else attachments.push(...originals.filter(reference => reference.supported));
     }
+    verifiedRead?.();
   }
   let totalAttachmentBytes = 0; const attachmentKeys = new Set<string>();
   for (const attachment of attachments) {
@@ -590,6 +598,7 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
     const bytes = await download(url, attachment.size, signal); signal.throwIfAborted();
     check(Buffer.isBuffer(bytes) && bytes.length === attachment.size);
     batch.attachments.push({ messageId: attachment.messageId, attachmentId: attachment.attachmentId, size: bytes.length, data: bytes.toString("base64url") });
+    verifiedRead?.();
   }
   createPluginBatchTransport(batch, plan.account, { allowHeldMessages: options.allowHeldMessages }); // Validate every source; held originals never become readable messages.
   return batch;

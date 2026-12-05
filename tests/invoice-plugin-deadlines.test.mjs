@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {MailCollectionRuntime} from '../apps/worker/dist/mail-collection-runtime.js';
+import {INVOICE_PHASE_LIMIT_MS} from '../apps/worker/dist/daily-collections.js';
 import { syncBuiltinESMExports } from 'node:module';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -17,6 +22,19 @@ const config = { config: { apps: {}, plugins: {}, mcp_servers: {}, model: 'gpt-f
 function boundedCli(t, scenario = {}) {
   let clock = 0;
   const timers = [];
+  const workerTimers = new Set();
+  if (scenario.workerClock) {
+    const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+    t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => {
+      if (ms !== 720_000 && ms !== INVOICE_PHASE_LIMIT_MS) return realSet(fn, ms, ...args);
+      const handle = { at:clock+ms, fire:fn, unref(){return this;}, refresh(){this.at=clock+ms;return this;} };
+      workerTimers.add(handle);
+      return handle;
+    });
+    t.mock.method(globalThis, 'clearTimeout', handle=>{
+      if (!workerTimers.delete(handle)) realClear(handle);
+    });
+  }
   const configClosed = [];
   const calls = { config: 0, inventories: 0, gmail: 0, open: 0 };
   t.mock.method(AbortSignal, 'timeout', ms => {
@@ -26,6 +44,8 @@ function boundedCli(t, scenario = {}) {
   });
   function advance(ms) {
     clock += ms;
+    if (scenario.workerClock) scenario.workerClock.elapsed = clock;
+    for (const h of workerTimers) if (clock >= h.at) { workerTimers.delete(h); h.fire(); }
     for (const timer of timers) if (timer.at <= clock && !timer.controller.signal.aborted) timer.controller.abort();
     if (scenario.cancelAt && clock >= scenario.cancelAt) scenario.controller.abort();
   }
@@ -354,4 +374,34 @@ test('an enclosing twelve-minute limit can interrupt a later isolation check wit
     assert.equal(error.diagnostics.isolationSignalAborted,true);return true;
   });
   assert.equal(calls.gmail,3);assert.equal(calls.open,0);
+});
+
+test('normal Claims entry completes a slow verified lot past the old operation and batch deadlines',async t=>{
+  const queries=['fixture-one','fixture-two','fixture-three'].map(q=>({q,maxResults:2}));
+  const workerClock={};
+  const calls=boundedCli(t,{workerClock,syntheticQueries:queries,inventoryMs:Array(8).fill(105_000)});
+  const directory=await mkdtemp(join(tmpdir(),'fh-invoice-budget-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  await writeFile(join(directory,'mail-source-policy.json'),JSON.stringify({schema:2,mode:'plugin',
+    accounts:[{email:account,label:'Fixture',linkId,collections:['invoices']}]}));
+  let applied=0;
+  const runtime=new MailCollectionRuntime({directory, grocery:{},
+    invoicePlan:()=>({incremental:queries[0],repair:{request:queries[1]},history:{request:queries[2]},
+      upgradeMessageIds:[],retryMessageIds:[],heldMessageIds:[]}),
+    collectInvoices:async({source})=>{assert.deepEqual((await source.accounts()).map(a=>a.email),[account]);applied++;}});
+  await runtime.collectInvoices();
+  assert.equal(applied,1);assert.equal(runtime.isBusy(),false);
+  assert.equal(workerClock.elapsed,920_000);
+  assert.deepEqual(calls,{config:8,inventories:8,gmail:4,open:0});
+});
+
+for(const [label,scenario,code] of [
+ ['unverified result',{noTool:true},'invalid_evidence'],
+ ['failed final isolation',{changedAfter:true},'configuration_changed'],
+ ['wrong account',{profileEmail:'other@example.test'},'profile_mismatch'],
+]) test('a '+label+' cannot renew the Claims retrieval budget',async t=>{
+ const calls=boundedCli(t,scenario);let refreshed=0;
+ await assert.rejects(collectGmailPluginBatch(request,{allowHeldMessages:true,
+   signal:new AbortController().signal,onVerifiedInvoiceRead:()=>{refreshed++;}}),e=>e.code===code);
+ assert.equal(refreshed,0);assert.equal(calls.open,0);
 });

@@ -1,3 +1,4 @@
+import { INVOICE_PHASE_LIMIT_MS } from "./daily-collections.js";
 import { invoiceCalendarLeaf } from "./invoice-calendar.js";
 import { OriginalPreparationRequiredError } from "./attachment-preparation.js";
 import { readFile } from "node:fs/promises";
@@ -13,7 +14,7 @@ import type { GroceryCollection } from "./grocery-collection.js";
 import type { RawMail } from "./gmail-client.js";
 import { GmailPluginCollectionError, type GmailPluginFailureCode } from "./gmail-plugin-runner.js";
 export type PluginRetrievalRequest = { account: string; linkId: string; queries: readonly { q: string; maxResults: number }[]; messageIds?: readonly string[] };
-export type PluginBatchRunner = (request: PluginRetrievalRequest, options: { signal: AbortSignal; allowHeldMessages?: boolean }) => Promise<PluginBatch>;
+export type PluginBatchRunner = (request: PluginRetrievalRequest, options: { signal: AbortSignal; allowHeldMessages?: boolean; onVerifiedInvoiceRead?: () => void }) => Promise<PluginBatch>;
 export type PluginOriginalRequest = { account: string; linkId: string; expected: MailAttachmentSource };
 export type PluginOriginalRunner = (request: PluginOriginalRequest, options: { signal: AbortSignal }) => Promise<Buffer>;
 type Domain = "invoices" | "groceries" | "attachment" | "bluecross";
@@ -107,18 +108,25 @@ export class MailCollectionRuntime {
   /** Cancels retrieval only. An applying collector retains its existing atomic/manual-authority semantics. */
   cancel(): boolean { if (!this.active || this.active.applying) return false; this.active.controller.abort(); return true; }
   private async save() { await (this.deps.writeStatus || atomicJson)(join(this.directory, "mail-runtime-status.json"), this.state); }
-  private async run<T>(domain: Domain, action: (signal: AbortSignal, applying: () => void) => Promise<T>, externalSignal?: AbortSignal): Promise<T> {
+  private async run<T>(domain: Domain, action: (signal: AbortSignal, applying: () => void, verifiedInvoiceRead: () => void) => Promise<T>, externalSignal?: AbortSignal): Promise<T> {
     if (this.active) throw new Error("A mail operation is already running. Read its status before retrying.");
     const active = { domain, controller: new AbortController(), applying: false }; this.active = active;
     const externalAbort = () => { if (!active.applying) active.controller.abort(); };
     externalSignal?.addEventListener("abort", externalAbort, { once: true }); if (externalSignal?.aborted) externalAbort();
     let operationDeadlineExpired = false;
-    const timer = setTimeout(() => {
+    const expire = () => {
       if (!active.applying && !active.controller.signal.aborted) {
         operationDeadlineExpired = true;
         active.controller.abort();
       }
-    }, this.deps.timeoutMs ?? 12 * 60_000); timer.unref();
+    };
+    const timer = setTimeout(expire, this.deps.timeoutMs ?? 12 * 60_000).unref();
+    // One hard deadline covers all accounts. Only a validated invoice read can renew the shorter timer.
+    const hardTimer = domain === "invoices" ? setTimeout(expire, INVOICE_PHASE_LIMIT_MS).unref() : undefined;
+    const verifiedInvoiceRead = () => {
+      active.controller.signal.throwIfAborted();
+      if (this.deps.timeoutMs === undefined && !active.applying) timer.refresh();
+    };
     let writable = false;
     try {
       await this.ready;
@@ -126,7 +134,7 @@ export class MailCollectionRuntime {
       writable = true;
 
       this.state.running = domain; this.state.attempts[domain] = { lastAttempt: this.now().toISOString() }; await this.save();
-      const result = await action(active.controller.signal, () => { active.controller.signal.throwIfAborted(); active.applying = true; clearTimeout(timer); });
+      const result = await action(active.controller.signal, () => { active.controller.signal.throwIfAborted(); active.applying = true; clearTimeout(timer); clearTimeout(hardTimer); }, verifiedInvoiceRead);
       return result;
     } catch (error) {
       if (domain === "invoices" && !active.applying && error instanceof GmailPluginCollectionError &&
@@ -137,7 +145,7 @@ export class MailCollectionRuntime {
       this.state.attempts[domain] = { lastAttempt: this.state.attempts[domain]?.lastAttempt, error: active.applying ? "Mail application did not finish cleanly. Some verified pages may already be saved; inspect current collection status before retrying." : "Mail retrieval did not complete. Collector checkpoints were not advanced by this attempt; inspect source status before retrying.", ...(failure ? { failure } : {}) };
       throw new Error(this.state.attempts[domain]!.error);
     } finally {
-      clearTimeout(timer); externalSignal?.removeEventListener("abort", externalAbort); this.state.running = undefined;
+      clearTimeout(timer); clearTimeout(hardTimer); externalSignal?.removeEventListener("abort", externalAbort); this.state.running = undefined;
       try { if (writable) await this.save(); } catch { this.state.attempts[domain] = { ...this.state.attempts[domain], error: "Mail operation status could not be saved. Its result is unverified; inspect current collector state before retrying." }; throw new Error(this.state.attempts[domain]!.error); } finally { this.active = undefined; }
     }
   }
@@ -145,9 +153,10 @@ export class MailCollectionRuntime {
     signal.throwIfAborted();
     if (JSON.stringify(await this.policy()) !== JSON.stringify(policy)) throw new Error("Mail source selection changed during retrieval.");
   }
-  private async batch(account: PluginMailAccount, queries: readonly { q: string; maxResults: number }[], messageIds: readonly string[], signal: AbortSignal, allowHeldMessages = false): Promise<PluginBatch> {
+  private async batch(account: PluginMailAccount, queries: readonly { q: string; maxResults: number }[], messageIds: readonly string[], signal: AbortSignal, verifiedInvoiceRead?: () => void): Promise<PluginBatch> {
+    const allowHeldMessages = !!verifiedInvoiceRead;
     signal.throwIfAborted();
-    const batch = await this.runner({ account: account.email, linkId: account.linkId, queries, messageIds }, { signal, ...(allowHeldMessages ? { allowHeldMessages: true } : {}) });
+    const batch = await this.runner({ account: account.email, linkId: account.linkId, queries, messageIds }, { signal, ...(verifiedInvoiceRead ? { allowHeldMessages: true, onVerifiedInvoiceRead: verifiedInvoiceRead } : {}) });
     signal.throwIfAborted(); createPluginBatchTransport(batch, account.email, { allowHeldMessages });
     return batch;
   }
@@ -172,7 +181,7 @@ export class MailCollectionRuntime {
     }
   }
   async collectInvoices() {
-    return this.run("invoices", async (signal, applying) => {
+    return this.run("invoices", async (signal, applying, verifiedInvoiceRead) => {
       const policy = await this.policy();
       if (policy.mode === "legacy") { applying(); return (this.deps.collectInvoices || collectInvoices)(); }
       const at = Math.floor(this.now().getTime() / 1000), makePlan = this.deps.invoicePlan || invoiceCollectionPlan;
@@ -182,7 +191,7 @@ export class MailCollectionRuntime {
       for (let i = 0; i < accounts.length; i++) {
         const account = accounts[i], plan = plans[i];
         const queries = [plan.incremental, ...(plan.repair ? [plan.repair.request] : []), ...(plan.history ? [plan.history.request] : [])];
-        const batch = await this.batch(account, queries.map(({ q, maxResults }) => ({ q, maxResults })), [...new Set([...plan.upgradeMessageIds, ...plan.retryMessageIds, ...plan.heldMessageIds])], signal, true);
+        const batch = await this.batch(account, queries.map(({ q, maxResults }) => ({ q, maxResults })), [...new Set([...plan.upgradeMessageIds, ...plan.retryMessageIds, ...plan.heldMessageIds])], signal, verifiedInvoiceRead);
         inputs.push({ account, batch });
       }
       await this.unchanged(policy, signal);

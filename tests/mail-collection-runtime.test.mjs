@@ -233,3 +233,28 @@ for(const timed of [true,false])test('invoice isolation identifies '+(timed?'the
    diagnostics:{callInBatch:4,inventoryProcessSucceeded:false,operationDeadlineExpired:timed,operationCancelled:!timed}});
  assert.equal(f.calls.length,0);assert.equal(f.runtime.isBusy(),false);
 });
+
+test('verified invoice reads renew inactivity only; the fixed phase deadline still aborts the whole retrieval',async t=>{
+ const deadlines = new Map(), realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+ t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>{
+   if(ms!==720_000 && ms!==10_800_000)return realSet(fn,ms,...args);
+   const handle={fire:fn,refreshes:0,unref(){return this;},refresh(){this.refreshes++;return this;}};
+   deadlines.set(ms,handle);return handle;
+ });
+ t.mock.method(globalThis,'clearTimeout',h=>{
+   if (![...deadlines.values()].includes(h)) realClear(h);
+ });
+ let reachedHardStop=false;
+ const f=await setup(t,{runner:async(_request,{signal,onVerifiedInvoiceRead})=>{
+   for(let i=0;i<20;i++)onVerifiedInvoiceRead();
+   assert.equal(deadlines.get(720_000).refreshes,20);
+   assert.equal(deadlines.get(10_800_000).refreshes,0);
+   deadlines.get(10_800_000).fire();
+   assert.equal(signal.aborted,true);
+   assert.throws(onVerifiedInvoiceRead);
+   reachedHardStop=true;
+   return batch(_request);
+ }});
+ await assert.rejects(f.runtime.collectInvoices());
+ assert.equal(reachedHardStop,true);assert.equal(f.calls.length,0);assert.equal(f.runtime.isBusy(),false);
+});
