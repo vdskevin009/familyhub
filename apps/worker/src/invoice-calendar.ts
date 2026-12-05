@@ -30,7 +30,7 @@ export function invoiceMailWithoutCalendar(raw: RawMail, mail: Mail): Mail | nul
   if (!calendar.size) return mail;
   const attachments = mail.attachments.filter(a => !calendar.has(a.Id));
   const subject = mail.subject.normalize("NFKC");
-  const appointment = /\b(?:appointment|booking|rendez[- ]vous|invitation|calendar event|réservation)\b/i.test(subject);
+  const appointment = /\b(?:appointment|booking|rendez[- ]vous|invitation|calendar event|réservation)\b/i.test(subject + "\n" + mail.text);
   const billing = /(?:\b(?:invoice|receipt|paid|payment|charged|balance due|amount due|reimbursement|claim|facture|paiement|remboursement)\b|reçu|payé|[$€£]|\d[.,]\d{2}|\b(?:CAD|USD)\s*\d)/iu;
   function schedulingContentOnly(part: Part): boolean {
     if (part.body?.attachmentId) return calendar.has(part.body.attachmentId);

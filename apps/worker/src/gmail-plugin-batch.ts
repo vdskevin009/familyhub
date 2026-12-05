@@ -106,8 +106,10 @@ function validateMail(value: unknown, attachments: Map<string, AttachmentData>, 
       // Unresolved external text/multipart bodies are still unsafe for current parsers.
       check(typeof part.filename === "string" && (part.filename.length > 0 || (/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(part.mimeType)
         && !/^(?:text|multipart)\//i.test(part.mimeType) && (part.parts === undefined || Array.isArray(part.parts) && part.parts.length === 0))));
-      check(!originalIds.has(body.attachmentId));
-      originalIds.add(body.attachmentId);
+      if (invoiceMode) {
+        check(!originalIds.has(body.attachmentId));
+        originalIds.add(body.attachmentId);
+      }
       if (requireAttachments) {
         const attachment = attachments.get(attachmentKey(value.id as string, body.attachmentId));
         if (invoiceMode && part.readAttachmentSupported === false) {
