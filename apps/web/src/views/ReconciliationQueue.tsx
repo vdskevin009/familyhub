@@ -82,7 +82,6 @@ function searchText(item: ReconciliationCase, source: ReimbursementItem | undefi
   return [
     item.Provider,
     item.ServiceType,
-    item.Summary,
     source?.Provider,
     source?.Healthcare?.Provider,
     source?.Healthcare?.ServiceType,
@@ -194,6 +193,11 @@ export default function ReconciliationQueue({
   const processed = Math.max(0, sessionTotal - remaining);
   const actionDisabled = !paired || !manualActionsAvailable || !!savingId || busy;
 
+  useEffect(() => {
+    const target = sheet === "search" ? "reconcile-invoice-query" : sheet === "review" ? "reconcile-open-search" : null;
+    if (target) document.getElementById(target)?.focus();
+  }, [sheet]);
+
   function openSheet(next: Exclude<Sheet, null>) {
     setSheet(next);
     setSearch("");
@@ -304,28 +308,31 @@ export default function ReconciliationQueue({
       </div>
     </details>}
 
-    <AppSheet open={sheet !== null} onClose={() => setSheet(null)} title={sheet === "review" ? "Review match" : sheet === "search" ? "Search another invoice" : "Around this reimbursement"} className="claims-review-sheet" resetScrollOnOpen
+    <AppSheet open={sheet !== null} onClose={() => setSheet(null)} title={sheet === "review" ? "Review match" : sheet === "search" ? "Search invoices" : "Around this reimbursement"} className="claims-review-sheet" resetScrollOnOpen
       description={`${current.item.Member || "Unknown member"} · ${current.item.ServiceDate ? dateLabel(current.item.ServiceDate) : "Date unknown"}`} wide>
         {operationError && <Notice error>{operationError}</Notice>}
         {operationMessage && <Notice>{operationMessage}</Notice>}
         {sheet !== "review" && <button type="button" className="text-action" onClick={() => openSheet("review")}>Back to review</button>}
         {sheet === "review" && <div className="claims-reconcile-review">
-          <div className="reconcile-facts">
+          <div className="reconcile-notice-summary">
+            <strong>{current.item.Provider || insurerName(current.item)}</strong>
+            <p>{unmatchedReason(current.result)}</p>
+          </div>
+          <button type="button" id="reconcile-open-search" className="button reconcile-search-primary" onClick={() => openSheet("search")}><Search size={17} aria-hidden="true" /> Search invoices</button>
+          {paired && <SourcePdfActions item={current.item} paired={paired} savingId={savingId} openPdf={openPdf} label="Preview statement PDF" />}
+      <details className="reconcile-review" key={current.item.Id}>
+        <summary className="button secondary">Review options</summary>
+        <div className="reconcile-facts">
         <div><small>Service date</small><strong>{current.item.ServiceDate ? dateLabel(current.item.ServiceDate) : "Unknown"}</strong></div>
         <div><small>Statement</small><strong>{current.item.StatementDate ? dateLabel(current.item.StatementDate) : "—"}</strong></div>
         <div><small>Service</small><strong>{serviceName(current.item)}</strong></div>
         <div><small>Submitted</small><strong>{money(current.item.BilledAmount, current.item.Currency)}</strong></div>
       </div>
 
-      <p className="reconcile-reason">{current.item.NeedsReview && current.item.Reasons?.length ? current.item.Reasons[0] : unmatchedReason(current.result)}</p>
       {!!current.item.Reasons?.length && <div className="reconcile-source-evidence">
         {current.item.Reasons.slice(0, 3).map((reason, reasonIndex) => <span key={reasonIndex}>{reason}</span>)}
       </div>}
-
-      <details className="reconcile-review" key={current.item.Id}>
-        <summary className="button secondary">Review options</summary>
         <div className="reconcile-source-actions">
-        <SourcePdfActions item={current.item} paired={paired} savingId={savingId} openPdf={openPdf} />
         {!!current.item.SourceMessageId && current.item.SourceMessageId !== "portal" && <button type="button" className="mini-button subtle" onClick={() => googleBridge.openMessage(current.item.AccountEmail, current.item.InternetMessageId, current.item.SourceMessageId)}>
           <ExternalLink size={14} /> Source email
         </button>}
@@ -337,7 +344,7 @@ export default function ReconciliationQueue({
         </button>
         </div>
       </details>
-        <button type="button" className="mini-button subtle" onClick={() => openSheet("search")}><Search size={14} /> Search another invoice</button>
+        
     <section className="reconcile-candidates" aria-label="Suggested expense matches">
       <div className="reconcile-section-heading">
         <div><strong>Best expense candidates</strong><span>FamilyHub ranks existing evidence only. You make the match.</span></div>
@@ -346,10 +353,12 @@ export default function ReconciliationQueue({
 
       {!assessment?.Candidates.length && <div className="reconcile-no-candidate">
         <AlertTriangle size={20} />
-        <div><strong>No safe candidate surfaced</strong><span>Use Search another invoice to broaden the view without creating an automatic match.</span></div>
+        <div><strong>No safe candidate surfaced</strong><span>Use Search invoices to broaden the view without creating an automatic match.</span></div>
       </div>}
 
-      {assessment?.Candidates.map((candidate, candidateIndex) => <article className={`reconcile-candidate-card ${candidateIndex === 0 && assessment.Kind === "strong" ? "top" : ""}`}
+      {!!assessment?.Candidates.length && <details className="reconcile-suggested-list">
+        <summary>Review suggested invoices ({assessment.Candidates.length})</summary>
+        {assessment.Candidates.map((candidate, candidateIndex) => <article className={`reconcile-candidate-card ${candidateIndex === 0 && assessment.Kind === "strong" ? "top" : ""}`}
         key={candidate.Case.Id}>
         <div className="reconcile-candidate-heading">
           <div>
@@ -363,29 +372,24 @@ export default function ReconciliationQueue({
           {candidate.Reasons.map(reason => <span key={reason}>✓ {reason}</span>)}
         </div>
         <div className="reconcile-candidate-footer">
-          {itemsById.has(candidate.ExpenseDocumentId) && <SourcePdfActions item={itemsById.get(candidate.ExpenseDocumentId)!} paired={paired} savingId={savingId} openPdf={openPdf} label="Open invoice PDF" />}
+          {paired && itemsById.has(candidate.ExpenseDocumentId) && <SourcePdfActions item={itemsById.get(candidate.ExpenseDocumentId)!} paired={paired} savingId={savingId} openPdf={openPdf} label="Open invoice PDF" />}
           <div><small>Remaining</small><strong>{money(candidate.Case.PotentialRemaining, candidate.Case.Currency)}</strong></div>
           <ReconcileMatchAction statement={current.item} expense={candidate.Case} disabled={actionDisabled}
             available={manualActionsAvailable} saving={savingId === `manual-match:${current.item.Id}`}
             onMatch={() => void onMatch(candidate.Case, current.item.Id).then(saved => { if (saved) setSheet(null); })} />
         </div>
       </article>)}
+      </details>}
     </section>
         </div>}
         {sheet === "search" && <>
-          <div className="reconcile-prefill">
-            <span>Member: {current.item.Member || "unknown"}</span>
-            <span>Date: {current.item.ServiceDate ? `±30 days from ${dateLabel(current.item.ServiceDate)}` : "unknown"}</span>
-            <span>Provider: {current.item.Healthcare?.Provider || current.item.Provider || "unknown"}</span>
-            <span>Service: {current.item.Healthcare?.ServiceType || current.item.ClaimedService || "unknown"}</span>
-            <span>Amount: {money(current.item.BilledAmount ?? reimbursementAmount(current.item), current.item.Currency)}</span>
-          </div>
           <div className="reconcile-search-controls">
-            <SearchField value={search} onChange={setSearch} label="Search another invoice" placeholder="Provider, service or reference" />
-            <button type="button" className="mini-button subtle" onClick={() => setShowAllDates(value => !value)}>
+            <SearchField id="reconcile-invoice-query" value={search} onChange={setSearch} label="Search invoices" placeholder="Provider, service or reference" />
+            <button type="button" className="mini-button subtle" aria-pressed={showAllDates} onClick={() => setShowAllDates(value => !value)}>
               {showAllDates ? "Use ±30 days" : "Show all dates"}
             </button>
           </div>
+          <p className="reconcile-date-scope">{showAllDates || !current.item.ServiceDate ? "All service dates" : `Within 30 days of ${dateLabel(current.item.ServiceDate)} · includes undated invoices`}</p>
           <div className="reconcile-search-results">
             {!searchCases.length && <div className="reconcile-no-candidate"><AlertTriangle size={20} /><div><strong>No invoice in this view</strong><span>Try showing all dates or changing the search text.</span></div></div>}
             {searchCases.map(({ item, source, distance }) => <article key={item.Id}>
@@ -393,7 +397,7 @@ export default function ReconciliationQueue({
                 <small>{item.ServiceDate ? dateLabel(item.ServiceDate) : "Date missing"}{distance != null ? ` · ${distance} day${distance === 1 ? "" : "s"} away` : ""}{item.ServiceType ? ` · ${item.ServiceType}` : ""}</small>
                 <span>{item.Summary}</span></div>
               <div className="reconcile-search-result-action"><strong>{money(item.OriginalAmount, item.Currency)}</strong>
-                {source && <SourcePdfActions item={source} paired={paired} savingId={savingId} openPdf={openPdf} label="Open invoice PDF" />}
+                {paired && source && <SourcePdfActions item={source} paired={paired} savingId={savingId} openPdf={openPdf} label="Open invoice PDF" />}
                 {manualMatchUnavailableReason(current.item, item) && <small>{manualMatchUnavailableReason(current.item, item)}</small>}
                 <button type="button" className="mini-button primary" disabled={actionDisabled || !!manualMatchUnavailableReason(current.item, item)}
                   onClick={() => { void onMatch(item, current.item.Id).then(saved => { if (saved) setSheet(null); }); }}>
@@ -421,7 +425,7 @@ export default function ReconciliationQueue({
                   : <small className="reconcile-context-empty">No insurer reimbursement assigned</small>}
               </article>;
             })}
-            {!nearbyCases.length && <div className="reconcile-no-candidate"><AlertTriangle size={20} /><div><strong>No nearby expense cases</strong><span>Use Search another invoice for a wider search.</span></div></div>}
+            {!nearbyCases.length && <div className="reconcile-no-candidate"><AlertTriangle size={20} /><div><strong>No nearby expense cases</strong><span>Use Search invoices for a wider search.</span></div></div>}
           </div>
           {nearbyUnmatched.length > 0 && <div className="reconcile-context-unmatched">
             <strong>Other unmatched reimbursements nearby</strong>

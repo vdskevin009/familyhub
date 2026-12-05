@@ -97,12 +97,16 @@ try {
   let nextRefresh;
   await flowPage.route(api + '/invoices', async route => {
     const staged = nextRefresh;
-    if (!staged) return route.fallback();
+    if (!staged) return route.fulfill({json:example});
     nextRefresh = undefined;
     const result = await staged;
     if (result === 'fail') return route.fulfill({ status: 503, json: { error: 'Synthetic refresh unavailable' } });
-    return route.fulfill({ json: fixture.snapshot });
+    return route.fulfill({ json: example });
   });
+  const example=structuredClone(fixture.snapshot);
+  const statement=example.items.find(item=>item.Id===example.unmatchedReimbursements[0].DocumentId);
+  statement.Attachments=[{Id:"synthetic-notice-file",FileName:"sample-statement.pdf",MimeType:"application/pdf",Size:800}];
+  statement.WorkerManaged=true;
   await flowPage.goto(base + '?view=reimbursements');
   const cards = flowPage.locator('.expense-list .claim-compact-card:visible');
   await cards.first().waitFor();
@@ -135,14 +139,63 @@ try {
   await flowPage.getByRole('button',{name:'Review',exact:true}).click();
   const match = flowPage.getByRole('dialog',{name:'Review match',exact:true});
   await match.getByRole('region',{name:'Suggested expense matches'}).waitFor();
+  assert.ok(await match.getByRole('button',{name:'Preview statement PDF',exact:true}).isEnabled());
+  assert.equal(await match.getByRole('button',{name:'Match to this expense',exact:true}).count(),0);
   assert.equal(await match.getByText(/FamilyHub ranks existing evidence/).isVisible(),true);
 
-  await match.getByRole('button',{name:'Search another invoice',exact:true}).click();
-  await flowPage.getByRole('dialog',{name:'Search another invoice',exact:true}).getByRole('button',{name:'Back to review',exact:true}).click();
+  for (const width of [320,390]) {
+    await flowPage.setViewportSize({width,height:900});
+    const primary=match.getByRole('button',{name:'Search invoices',exact:true});
+    assert.ok(await primary.isVisible());
+    assert.equal(await match.getByRole('button',{name:'Ignore',exact:true}).count(),0);
+    await flowPage.screenshot({path:join(output,`review-match-${width}.png`),animations:'disabled'});
+  }
+  await match.getByText('Review options',{exact:true}).click();
+  assert.equal(await match.getByRole('button',{name:'Ignore',exact:true}).count(),1);
+  await match.getByText('Review options',{exact:true}).click();
+  await match.getByRole('button',{name:'Search invoices',exact:true}).press('Enter');
+  const search=flowPage.getByRole('dialog',{name:'Search invoices',exact:true});
+  const query=search.getByRole('searchbox');
+  await query.waitFor();
+  assert.ok(await query.evaluate(el=>el===document.activeElement));
+  await query.fill('Maple Wellness');
+  await search.locator('.reconcile-search-results article').first().waitFor();
+  await query.fill('$180.00');
+  await search.getByText('No invoice in this view',{exact:true}).waitFor();
+  await query.fill('Physiotherapy');
+  await search.locator('.reconcile-search-results article').first().waitFor();
+  await search.getByRole('button',{name:'Show all dates',exact:true}).click();
+  await search.getByText('All service dates',{exact:true}).waitFor();
+  await flowPage.screenshot({path:join(output,'invoice-search-390.png'),animations:'disabled'});
+  await flowPage.getByRole('dialog',{name:'Search invoices',exact:true}).getByRole('button',{name:'Back to review',exact:true}).click();
   await match.waitFor();
   await flowPage.keyboard.press('Escape');
   await match.waitFor({state:'hidden'});
   assert.deepEqual(mutations, [], 'Navigation, evidence and failed refresh do not write private data');
+  const ignoreCalls=[];
+  const saved=structuredClone(fixture.snapshot);
+  await flowPage.route(api+'/invoices',route=>route.fulfill({json:saved}));
+  await flowPage.route(api+'/invoices/unmatched/ignore',async route=>{
+    assert.equal(route.request().method(),'POST');
+    const {reimbursementId,ignored}=route.request().postDataJSON();
+    const from=ignored?saved.unmatchedReimbursements:saved.ignoredUnmatchedReimbursements;
+    const to=ignored?saved.ignoredUnmatchedReimbursements:saved.unmatchedReimbursements;
+    const index=from.findIndex(row=>row.DocumentId===reimbursementId);
+    assert.ok(index>=0);
+    to.push(...from.splice(index,1));
+    ignoreCalls.push({reimbursementId,ignored});
+    await route.fulfill({json:{saved:true}});
+  });
+  await flowPage.getByRole('button',{name:'Review',exact:true}).click();
+  await match.getByText('Review options',{exact:true}).click();
+  await match.getByRole('button',{name:'Ignore',exact:true}).click();
+  await match.waitFor({state:'hidden'});
+  await flowPage.locator('.reconcile-ignored summary').click();
+  await flowPage.getByRole('button',{name:'Restore',exact:true}).click();
+  await flowPage.locator('.reconcile-ignored').waitFor({state:'hidden'});
+  assert.deepEqual(ignoreCalls.map(call=>call.ignored),[true,false]);
+  assert.equal(ignoreCalls[0].reimbursementId,ignoreCalls[1].reimbursementId);
+  assert.equal(saved.unmatchedReimbursements.length,fixture.snapshot.unmatchedReimbursements.length);
   await flow.context.close();
 
   const { context, release } = await contextFor(390, true);

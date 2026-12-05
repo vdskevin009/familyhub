@@ -213,8 +213,9 @@ async def run(args):
         await page.keyboard.press('Escape')
         # Reconciliation candidate search remains keyboard-accessible and explicit.
         await page.get_by_role('button', name=re.compile('^To reconcile')).click()
-        await page.get_by_role('button', name='Search another invoice', exact=True).click()
-        search_dialog = page.get_by_role('dialog', name='Search another invoice')
+        await page.get_by_role('button', name='Review', exact=True).click()
+        await page.get_by_role('button', name='Search invoices', exact=True).click()
+        search_dialog = page.get_by_role('dialog', name='Search invoices')
         await expect(search_dialog).to_be_visible()
         await expect(search_dialog.get_by_role('searchbox')).to_be_visible()
         await page.screenshot(path=str(output/'reconcile-search-390.png'), full_page=True)
