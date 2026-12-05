@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {MailCollectionRuntime} from '../apps/worker/dist/mail-collection-runtime.js';
+import {INVOICE_PHASE_LIMIT_MS} from '../apps/worker/dist/daily-collections.js';
 import { syncBuiltinESMExports } from 'node:module';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -17,6 +22,19 @@ const config = { config: { apps: {}, plugins: {}, mcp_servers: {}, model: 'gpt-f
 function boundedCli(t, scenario = {}) {
   let clock = 0;
   const timers = [];
+  const workerTimers = new Set();
+  if (scenario.workerClock) {
+    const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+    t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => {
+      if (ms !== 720_000 && ms !== INVOICE_PHASE_LIMIT_MS) return realSet(fn, ms, ...args);
+      const handle = { at:clock+ms, fire:fn, unref(){return this;}, refresh(){this.at=clock+ms;return this;} };
+      workerTimers.add(handle);
+      return handle;
+    });
+    t.mock.method(globalThis, 'clearTimeout', handle=>{
+      if (!workerTimers.delete(handle)) realClear(handle);
+    });
+  }
   const configClosed = [];
   const calls = { config: 0, inventories: 0, gmail: 0, open: 0 };
   t.mock.method(AbortSignal, 'timeout', ms => {
@@ -26,6 +44,8 @@ function boundedCli(t, scenario = {}) {
   });
   function advance(ms) {
     clock += ms;
+    if (scenario.workerClock) scenario.workerClock.elapsed = clock;
+    for (const h of workerTimers) if (clock >= h.at) { workerTimers.delete(h); h.fire(); }
     for (const timer of timers) if (timer.at <= clock && !timer.controller.signal.aborted) timer.controller.abort();
     if (scenario.cancelAt && clock >= scenario.cancelAt) scenario.controller.abort();
   }
@@ -48,7 +68,10 @@ function boundedCli(t, scenario = {}) {
       configClosed[calls.config] = new Promise(resolve => child.once('close', resolve));
       child.stdin.write = line => {
         const event = JSON.parse(line);
-        if (event.id === 1) setImmediate(() => emit({ id: 1, result: {} }));
+        if (event.id === 1) setImmediate(() => {
+          if (scenario.initMs) advance(scenario.initMs);
+          emit({id:1,result:{}});
+        });
         if (event.id === 2) setImmediate(() => {
           if (event.method === 'model/list') {
             assert.equal(event.params.includeHidden, true);
@@ -68,7 +91,10 @@ function boundedCli(t, scenario = {}) {
           emit({ id: 2, result });
         });
       };
-      child.stdin.end = () => close(0);
+      child.stdin.end = () => {
+        if (scenario.configExitMs) advance(scenario.configExitMs);
+        close(0);
+      };
     } else if (args[0] === 'plugin') {
       assert.deepEqual(args, ['plugin', 'list', '--json', '-c', 'features.hooks=false']);
       const index = calls.inventories++;
@@ -92,7 +118,8 @@ function boundedCli(t, scenario = {}) {
       assert.ok(args.includes('read-only') && args.includes('features.hooks=false'));
       assert.ok(args.includes('--json') && args.includes('--ephemeral') && args.includes('--strict-config'));
       child.stdin.end = prompt => setImmediate(() => {
-        assert.match(prompt, /Execute exactly one Gmail get_profile/);
+        const search = scenario.syntheticQueries?.[calls.gmail - 1];
+        assert.match(prompt, search ? /Execute exactly one Gmail search_email_ids/ : /Execute exactly one Gmail get_profile/);
         calls.gmail++;
         advance(scenario.callMs ?? 20_000);
         if (closed) return;
@@ -103,9 +130,9 @@ function boundedCli(t, scenario = {}) {
         }
         for (const event of scenario.preamble || []) emit(event);
         if (scenario.noTool) { emit({ type: 'turn.completed' }); return close(0); }
-        const base = { id: 'fixture', type: 'mcp_tool_call', server: 'codex_apps', tool: scenario.tool || 'gmail.get_profile', arguments: { link_id: scenario.argsLink ?? linkId } };
+        const base = { id: 'fixture', type: 'mcp_tool_call', server: 'codex_apps', tool: scenario.tool || (search ? 'gmail.search_email_ids' : 'gmail.get_profile'), arguments: { link_id: scenario.argsLink ?? linkId, ...(search ? {query:search.q, max_results:search.maxResults} : {}) } };
         emit({ type: 'item.started', item: { ...base, status: 'in_progress', result: null, error: null } });
-        emit({ type: 'item.completed', item: { ...base, status: 'completed', error: null, result: scenario.result ?? { content: [], structured_content: { email: scenario.profileEmail ?? account } } } });
+        emit({ type: 'item.completed', item: { ...base, status: 'completed', error: null, result: scenario.result ?? { content: [], structured_content: search ? {message_ids:[],next_page_token:null} : { email: scenario.profileEmail ?? account } } } });
         emit({ type: 'turn.completed', usage: { input_tokens: 3, cached_input_tokens: 0, output_tokens: 1 } });
         close(0);
       });
@@ -318,4 +345,63 @@ test('a non-invoice batch ignores the Claims model setting',async t=>{
   const calls=boundedCli(t,{setting:model});
   await collectGmailPluginBatch(request);
   assert.deepEqual(calls,{config:2,inventories:2,gmail:1,open:0});
+});
+
+for (const [label, timing, milestones] of [
+  ['initialize', {initMs:61_000}, {configInitialized:false,configReadReturned:false,configLocalTimeout:true}],
+  ['config/read reply', {configMs:61_000}, {configInitialized:true,configReadReturned:false,configLocalTimeout:true}],
+  ['config process exit', {configExitMs:61_000}, {configInitialized:true,configReadReturned:true,configLocalTimeout:true}],
+  ['inventory', {inventoryMs:[121_000]}, {configProcessSucceeded:true,inventoryProcessSucceeded:false,inventoryLocalTimeout:true}],
+]) test('synthetic Claims isolation identifies the incomplete '+label,async t=>{
+  const calls=boundedCli(t,timing);
+  await assert.rejects(collectGmailPluginBatch(request,{allowHeldMessages:true}),error=>{
+    assert.equal(error.code,'metadata_unavailable');assert.equal(error.stage,'isolation_before');
+    assert.equal(error.diagnostics.callInBatch,1);assert.equal(error.diagnostics.isolationSignalAborted,false);
+    for(const [key,value] of Object.entries(milestones))assert.equal(error.diagnostics[key],value,key);
+    return true;
+  });
+  assert.equal(calls.gmail,0);assert.equal(calls.open,0);
+});
+
+test('an enclosing twelve-minute limit can interrupt a later isolation check with both local probes under budget',async t=>{
+  const controller=new AbortController();
+  const queries=['fixture-one','fixture-two','fixture-three'].map(q=>({q,maxResults:2}));
+  const calls=boundedCli(t,{controller,cancelAt:720_000,syntheticQueries:queries,inventoryMs:Array(8).fill(105_000)});
+  await assert.rejects(collectGmailPluginBatch({...request,queries},{signal:controller.signal,allowHeldMessages:true}),error=>{
+    assert.equal(error.code,'timeout_or_cancelled');assert.equal(error.stage,'isolation_before');
+    assert.equal(error.diagnostics.callInBatch,4);assert.equal(error.diagnostics.configProcessSucceeded,true);
+    assert.equal(error.diagnostics.inventoryProcessSucceeded,false);assert.equal(error.diagnostics.inventoryLocalTimeout,false);
+    assert.equal(error.diagnostics.isolationSignalAborted,true);return true;
+  });
+  assert.equal(calls.gmail,3);assert.equal(calls.open,0);
+});
+
+test('normal Claims entry completes a slow verified lot past the old operation and batch deadlines',async t=>{
+  const queries=['fixture-one','fixture-two','fixture-three'].map(q=>({q,maxResults:2}));
+  const workerClock={};
+  const calls=boundedCli(t,{workerClock,syntheticQueries:queries,inventoryMs:Array(8).fill(105_000)});
+  const directory=await mkdtemp(join(tmpdir(),'fh-invoice-budget-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  await writeFile(join(directory,'mail-source-policy.json'),JSON.stringify({schema:2,mode:'plugin',
+    accounts:[{email:account,label:'Fixture',linkId,collections:['invoices']}]}));
+  let applied=0;
+  const runtime=new MailCollectionRuntime({directory, grocery:{},
+    invoicePlan:()=>({incremental:queries[0],repair:{request:queries[1]},history:{request:queries[2]},
+      upgradeMessageIds:[],retryMessageIds:[],heldMessageIds:[]}),
+    collectInvoices:async({source})=>{assert.deepEqual((await source.accounts()).map(a=>a.email),[account]);applied++;}});
+  await runtime.collectInvoices();
+  assert.equal(applied,1);assert.equal(runtime.isBusy(),false);
+  assert.equal(workerClock.elapsed,920_000);
+  assert.deepEqual(calls,{config:8,inventories:8,gmail:4,open:0});
+});
+
+for(const [label,scenario,code] of [
+ ['unverified result',{noTool:true},'invalid_evidence'],
+ ['failed final isolation',{changedAfter:true},'configuration_changed'],
+ ['wrong account',{profileEmail:'other@example.test'},'profile_mismatch'],
+]) test('a '+label+' cannot renew the Claims retrieval budget',async t=>{
+ const calls=boundedCli(t,scenario);let refreshed=0;
+ await assert.rejects(collectGmailPluginBatch(request,{allowHeldMessages:true,
+   signal:new AbortController().signal,onVerifiedInvoiceRead:()=>{refreshed++;}}),e=>e.code===code);
+ assert.equal(refreshed,0);assert.equal(calls.open,0);
 });
