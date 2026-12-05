@@ -25,9 +25,9 @@ export type GmailPluginRunnerOptions = { signal?: AbortSignal;
   invoke?: (call: GmailPluginCall, signal: AbortSignal) => Promise<unknown>;
   download?: (url: string, size: number, signal: AbortSignal) => Promise<Buffer>;
 };
-export type GmailPluginFailureCode = "invalid_evidence" | "profile_mismatch" | "unsupported_attachment" | "unsupported_original_host" | "budget_exceeded" | "timeout_or_cancelled" | "metadata_unavailable" | "configuration_changed" | "runner_unavailable" | "download_failed";
+export type GmailPluginFailureCode = "invalid_evidence" | "profile_mismatch" | "unsupported_attachment" | "unsupported_original_host" | "budget_exceeded" | "timeout_or_cancelled" | "metadata_unavailable" | "configuration_changed" | "runner_unavailable" | "download_failed" | "model_unavailable" | "model_catalog_unavailable" | "invalid_model_setting";
 export class GmailPluginCollectionError extends Error {
-  stage?: "isolation_before" | "tool_evidence" | "isolation_after";
+  stage?: "model_selection" | "isolation_before" | "tool_evidence" | "isolation_after";
   diagnostics?: Record<string, boolean | number>;
   constructor(readonly code: GmailPluginFailureCode) { super(`Gmail plugin collection stopped (${code}); no coverage was advanced.`); }
 }
@@ -90,7 +90,7 @@ export function gmailPluginIsolation(configRead: unknown, inventory: unknown, to
   return { overrides, ...(priorityModel ? { priorityModel } : {}), revision: JSON.stringify({ layers, plugins: revisions.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) }) };
 }
 
-async function runnerMetadata(binary: string, config: boolean, signal: AbortSignal, invoiceBatch: boolean): Promise<unknown> {
+async function runnerMetadata(binary: string, config: boolean, signal: AbortSignal, invoiceBatch: boolean, models?: {cursor: string | null}): Promise<unknown> {
   signal.throwIfAborted();
   const invoiceInventory = invoiceBatch && !config;
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(invoiceInventory ? 120_000 : 60_000)]);
@@ -125,7 +125,7 @@ async function runnerMetadata(binary: string, config: boolean, signal: AbortSign
         while ((end = text.indexOf("\n")) >= 0) {
           const line = text.slice(0, end); text = text.slice(end + 1); if (!line.trim()) continue;
           const event: unknown = JSON.parse(line); check(object(event));
-          if (event.id === 1) { check(!event.error); send({ method: "initialized" }); send({ method: "config/read", id: 2, params: { includeLayers: true } }); }
+          if (event.id === 1) { check(!event.error); send({ method: "initialized" }); send(models ? { method: "model/list", id: 2, params: { includeHidden: true, cursor: models.cursor, limit: 100 } } : { method: "config/read", id: 2, params: { includeLayers: true } }); }
           if (event.id === 2) { check(!event.error && object(event.result) && result === undefined); result = event.result; child.stdin.end(); }
         }
       } catch { stop(); }
@@ -149,8 +149,37 @@ async function discoverIsolation(binary: string, tool: GmailReadTool, signal: Ab
   return gmailPluginIsolation(results[0].value, results[1].value, tool);
 }
 
+/** A local administrator may pin a model for invoice collection only. No automatic substitution. */
+async function selectClaimsModel(binary: string, model: string, signal: AbortSignal): Promise<string> {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
+  let cursor: string | null = null;
+  const seen = new Set<string>();
+  try {
+    check(/^gpt-[a-z0-9][a-z0-9.-]{0,79}$/.test(model), "invalid_model_setting");
+    do {
+      const page = await runnerMetadata(binary, true, deadline, false, {cursor});
+      check(object(page) && Array.isArray(page.data) && page.data.length <= 100
+        && page.data.every(entry => object(entry) && typeof entry.model === "string")
+        && (page.nextCursor === null || (typeof page.nextCursor === "string" && page.nextCursor.length > 0 && page.nextCursor.length <= 4096)), "model_catalog_unavailable");
+      if (page.data.some(entry => entry.model === model)) return model;
+      cursor = page.nextCursor;
+      if (cursor !== null) {
+        check(!seen.has(cursor) && seen.size < 7, "model_catalog_unavailable");
+        seen.add(cursor);
+      }
+    } while (cursor !== null);
+    return fail("model_unavailable");
+  } catch (cause) {
+    const code = cause instanceof GmailPluginCollectionError ? cause.code : undefined;
+    const error = new GmailPluginCollectionError(deadline.aborted ? "timeout_or_cancelled"
+      : code === "invalid_model_setting" || code === "model_unavailable" ? code : "model_catalog_unavailable");
+    error.stage = "model_selection";
+    throw error;
+  }
+}
+
 /** Per-invocation only. No config/auth changes; each model session gets just one read tool. */
-export function gmailPluginArguments(tool: GmailReadTool, isolationOverrides: readonly string[] = []): string[] {
+export function gmailPluginArguments(tool: GmailReadTool, isolationOverrides: readonly string[] = [], claimsModel?: string): string[] {
   check(["get_profile", "search_email_ids", "batch_read_email", "read_attachment"].includes(tool));
   const config = ['approval_policy="never"', "features.apps=true", "features.shell_tool=false", "features.browser_use=false",
     "features.browser_use_external=false", "features.computer_use=false", "features.hooks=false", "features.memories=false",
@@ -160,7 +189,7 @@ export function gmailPluginArguments(tool: GmailReadTool, isolationOverrides: re
     'history.persistence="none"', 'web_search="disabled"',
     `plugins={${disabledPlugins.map(id => `${JSON.stringify(id)}={enabled=false}`).join(",")}}`, ...isolationOverrides];
   return ["exec", "--ephemeral", "--json", "--strict-config", "--skip-git-repo-check", "--sandbox", "read-only", "--cd", tmpdir(),
-    ...config.flatMap(value => ["-c", value]), "-"];
+    ...config.flatMap(value => ["-c", value]), ...(claimsModel ? ["--model", claimsModel] : []), "-"];
 }
 
 /** Internal host provenance, never accepted from a PWA/request payload. */
@@ -267,10 +296,14 @@ export function gmailPluginEventReader(expected: GmailPluginCall, claims?: { pri
   };
 }
 
-export async function invokeGmailPlugin(call: GmailPluginCall, signal: AbortSignal, invoiceBatch = false): Promise<unknown> {
+export function invokeGmailPlugin(call: GmailPluginCall, signal: AbortSignal, invoiceBatch = false): Promise<unknown> {
+  return runGmailTool(call, signal, invoiceBatch);
+}
+
+async function runGmailTool(call: GmailPluginCall, signal: AbortSignal, invoiceBatch: boolean, claimsRun?: { binary: string; model: string }): Promise<unknown> {
   signal.throwIfAborted();
   validateGmailAttachmentEvidence(call);
-  const binary = privateCodexBinary();
+  const binary = claimsRun?.binary ?? privateCodexBinary();
   check(isAbsolute(binary) && (await stat(binary)).isFile());
   const request = structuredClone(call);
   // Invoice collection already has a batch deadline. Give each fresh full inventory
@@ -287,10 +320,10 @@ export async function invokeGmailPlugin(call: GmailPluginCall, signal: AbortSign
     + "Return done ONLY after the actual successful tool call. Otherwise return exactly one failure category: missing_tool, unknown_account, missing_parent_evidence, authorization_required, other_failure. The host consumes the actual tool result, never your final message.";
   isolationSignal.throwIfAborted();
   const deadline = invoiceBatch ? AbortSignal.any([signal, AbortSignal.timeout(120_000)]) : isolationSignal;
-  const reader = gmailPluginEventReader(request, invoiceBatch ? { priorityModel: isolation.priorityModel } : undefined);
+  const reader = gmailPluginEventReader(request, invoiceBatch ? { priorityModel: isolation.priorityModel ? claimsRun?.model ?? isolation.priorityModel : undefined } : undefined);
   const result = await new Promise<unknown>((resolve, reject) => {
     let failed = false, settled = false;
-    const child = spawn(binary, gmailPluginArguments(request.tool, isolation.overrides), { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(binary, gmailPluginArguments(request.tool, isolation.overrides, claimsRun?.model), { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     let stderr = "";
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-16_000); });
@@ -445,7 +478,15 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
     && Array.isArray(plan.queries) && plan.queries.length <= 20 && Array.isArray(plan.messageIds || []) && (plan.messageIds || []).length <= MAX_MESSAGES);
   const ids = new Set(plan.messageIds || []); check(ids.size <= MAX_MESSAGES && [...ids].every(mailId));
   const signal = AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(900_000)]);
-  const invoke = options.invoke ?? ((call: GmailPluginCall, active: AbortSignal) => invokeGmailPlugin(call, active, options.allowHeldMessages === true));
+  const invoiceBatch = options.allowHeldMessages === true;
+  const configuredModel = invoiceBatch ? process.env.FAMILYHUB_CLAIMS_GMAIL_MODEL : undefined;
+  let claimsRun: { binary: string; model: string } | undefined;
+  if (!options.invoke && configuredModel !== undefined) {
+    const binary = privateCodexBinary();
+    check(isAbsolute(binary) && (await stat(binary)).isFile(), "runner_unavailable");
+    claimsRun = { binary, model: await selectClaimsModel(binary, configuredModel, signal) };
+  }
+  const invoke = options.invoke ?? ((call: GmailPluginCall, active: AbortSignal) => runGmailTool(call, active, invoiceBatch, claimsRun));
   const download = options.download || downloadGmailOriginal;
   let calls = 0, evidenceBytes = 0, pageCount = 0;
   const call = async (tool: GmailReadTool, args: Record<string, unknown>, attachmentEvidence?: GmailAttachmentEvidence) => {

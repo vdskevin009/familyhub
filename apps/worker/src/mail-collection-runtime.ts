@@ -17,8 +17,8 @@ export type PluginBatchRunner = (request: PluginRetrievalRequest, options: { sig
 export type PluginOriginalRequest = { account: string; linkId: string; expected: MailAttachmentSource };
 export type PluginOriginalRunner = (request: PluginOriginalRequest, options: { signal: AbortSignal }) => Promise<Buffer>;
 type Domain = "invoices" | "groceries" | "attachment" | "bluecross";
-const failureCodes: readonly GmailPluginFailureCode[] = ["invalid_evidence", "profile_mismatch", "unsupported_attachment", "unsupported_original_host", "budget_exceeded", "timeout_or_cancelled", "metadata_unavailable", "configuration_changed", "runner_unavailable", "download_failed"];
-const failureStages = ["isolation_before", "tool_evidence", "isolation_after"] as const;
+const failureCodes: readonly GmailPluginFailureCode[] = ["invalid_evidence", "profile_mismatch", "unsupported_attachment", "unsupported_original_host", "budget_exceeded", "timeout_or_cancelled", "metadata_unavailable", "configuration_changed", "runner_unavailable", "download_failed", "invalid_model_setting", "model_catalog_unavailable", "model_unavailable"];
+const failureStages = ["model_selection", "isolation_before", "tool_evidence", "isolation_after"] as const;
 const diagnosticFlags = ["invalid", "started", "completed", "turnComplete", "reportedMissingTool", "reportedUnknownAccount", "reportedMissingParent", "reportedAuthorization", "reportedOtherFailure", "claimedDone", "configError", "unknownField", "duplicateKey", "permissionError", "authError", "runnerErrorEvent", "failedTurn", "unrecognizedItem", "disabledHostWarning", "tierNoticeSeen", "fallbackNoticeSeen"] as const;
 export type MailRetrievalFailure = { code: GmailPluginFailureCode; stage?: typeof failureStages[number]; diagnostics?: Record<string, boolean | number> };
 /** Rebuild from a fixed vocabulary at capture, reload and read-back. No message,

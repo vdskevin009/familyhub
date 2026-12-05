@@ -45,12 +45,21 @@ function boundedCli(t, scenario = {}) {
     child.kill = () => close(null);
     function emit(value) { if (!closed) child.stdout.write(JSON.stringify(value) + '\n'); }
     if (args[0] === 'app-server') {
-      calls.config++;
-      configClosed.push(new Promise(resolve => child.once('close', resolve)));
+      configClosed[calls.config] = new Promise(resolve => child.once('close', resolve));
       child.stdin.write = line => {
         const event = JSON.parse(line);
         if (event.id === 1) setImmediate(() => emit({ id: 1, result: {} }));
         if (event.id === 2) setImmediate(() => {
+          if (event.method === 'model/list') {
+            assert.equal(event.params.includeHidden, true);
+            assert.equal(event.params.limit, 100);
+            scenario.catalogRequests.push(event.params.cursor);
+            const page = scenario.pages[scenario.catalogRequests.length - 1];
+            emit({ id: 2, result: page });
+            return;
+          }
+          assert.equal(event.method, 'config/read');
+          calls.config++;
           if (scenario.configMs) advance(scenario.configMs);
           child.stderr.write('Synthetic configuration notice.\n');
           const result = structuredClone(config);
@@ -79,7 +88,9 @@ function boundedCli(t, scenario = {}) {
       }));
     } else {
       assert.equal(args[0], 'exec');
+      assert.deepEqual(args.includes('--model') ? args.slice(args.indexOf('--model'), args.indexOf('--model')+2) : [], scenario.expectedModel ? ['--model',scenario.expectedModel] : []);
       assert.ok(args.includes('read-only') && args.includes('features.hooks=false'));
+      assert.ok(args.includes('--json') && args.includes('--ephemeral') && args.includes('--strict-config'));
       child.stdin.end = prompt => setImmediate(() => {
         assert.match(prompt, /Execute exactly one Gmail get_profile/);
         calls.gmail++;
@@ -93,18 +104,23 @@ function boundedCli(t, scenario = {}) {
         for (const event of scenario.preamble || []) emit(event);
         if (scenario.noTool) { emit({ type: 'turn.completed' }); return close(0); }
         const base = { id: 'fixture', type: 'mcp_tool_call', server: 'codex_apps', tool: scenario.tool || 'gmail.get_profile', arguments: { link_id: scenario.argsLink ?? linkId } };
-        emit({ type: 'item.started', item: { ...base, status: 'in_progress' } });
-        emit({ type: 'item.completed', item: { ...base, status: 'completed', error: null, result: scenario.result ?? { structured_content: { email: scenario.profileEmail ?? account } } } });
-        emit({ type: 'turn.completed' });
+        emit({ type: 'item.started', item: { ...base, status: 'in_progress', result: null, error: null } });
+        emit({ type: 'item.completed', item: { ...base, status: 'completed', error: null, result: scenario.result ?? { content: [], structured_content: { email: scenario.profileEmail ?? account } } } });
+        emit({ type: 'turn.completed', usage: { input_tokens: 3, cached_input_tokens: 0, output_tokens: 1 } });
         close(0);
       });
     }
     return child;
   });
   syncBuiltinESMExports();
+  const oldModel = process.env.FAMILYHUB_CLAIMS_GMAIL_MODEL;
+  if (scenario.setting !== undefined) process.env.FAMILYHUB_CLAIMS_GMAIL_MODEL = scenario.setting;
+  else delete process.env.FAMILYHUB_CLAIMS_GMAIL_MODEL;
   const old = process.env.FAMILYHUB_CODEX_PATH;
   process.env.FAMILYHUB_CODEX_PATH = process.execPath;
   t.after(() => {
+    if (oldModel === undefined) delete process.env.FAMILYHUB_CLAIMS_GMAIL_MODEL;
+    else process.env.FAMILYHUB_CLAIMS_GMAIL_MODEL = oldModel;
     t.mock.restoreAll();
     syncBuiltinESMExports();
     if (old === undefined) delete process.env.FAMILYHUB_CODEX_PATH;
@@ -265,4 +281,41 @@ for (const [name, scenario] of [
   const calls = boundedCli(t, {preamble:[threadStart,tierNotice,fallbackNotice,turnStart], ...scenario});
   await assert.rejects(collectGmailPluginBatch(request, {allowHeldMessages:true}), e => e.stage === 'tool_evidence' && e.code === 'invalid_evidence');
   assert.equal(calls.open,0);
+});
+
+const model = 'gpt-6.1-sol';
+const catalog = {data:[{model}], nextCursor:null};
+
+test('only invoice collection uses the exact explicit model advertised by the same CLI', async t => {
+  const catalogRequests = [];
+  const notice = { ...tierNotice, item:{...tierNotice.item, message:tierText.replace('gpt-fixture',model)} };
+  const calls = boundedCli(t, {setting:model, expectedModel:model, catalogRequests,
+    pages:[{data:[], nextCursor:'page-two'}, catalog], preamble:[threadStart,notice,turnStart]});
+  const batch = await collectGmailPluginBatch(request, {allowHeldMessages:true});
+  assert.equal(batch.account,account);
+  assert.deepEqual(catalogRequests,[null,'page-two']);
+  assert.deepEqual(calls,{config:2,inventories:2,gmail:1,open:0});
+});
+
+for (const [label,setting,pages,code] of [
+  ['absent from complete catalogue',model,[{data:[{model:'gpt-different'}],nextCursor:null}],'model_unavailable'],
+  ['incomplete response',model,[{data:[]}],'model_catalog_unavailable'],
+  ['repeated cursor',model,[{data:[],nextCursor:'same'},{data:[],nextCursor:'same'}],'model_catalog_unavailable'],
+  ['malformed setting','--fixture',[],'invalid_model_setting'],
+]) test('Claims reports model selection separately: '+label, async t => {
+  const calls=boundedCli(t,{setting,pages,catalogRequests:[]});
+  await assert.rejects(collectGmailPluginBatch(request,{allowHeldMessages:true}), e=>e.stage==='model_selection' && e.code===code);
+  assert.deepEqual(calls,{config:0,inventories:0,gmail:0,open:0});
+});
+
+test('advertised model does not excuse missing Gmail tool evidence',async t=>{
+  const calls=boundedCli(t,{setting:model,expectedModel:model,pages:[catalog],catalogRequests:[],noTool:true});
+  await assert.rejects(collectGmailPluginBatch(request,{allowHeldMessages:true}), e=>e.stage==='tool_evidence' && e.code==='invalid_evidence');
+  assert.equal(calls.gmail,1);
+});
+
+test('a non-invoice batch ignores the Claims model setting',async t=>{
+  const calls=boundedCli(t,{setting:model});
+  await collectGmailPluginBatch(request);
+  assert.deepEqual(calls,{config:2,inventories:2,gmail:1,open:0});
 });
