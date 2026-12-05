@@ -46,7 +46,8 @@ export function mergeInvoiceHolds(progress: InvoiceProgress, incoming: readonly 
     if (plan.retryMessageIds.includes(source.messageId)) purposes.add("retry");
     if (!purposes.size) throw new Error("Held source message is outside the prepared invoice plan.");
     const hold: HeldInvoiceMessage = { messageId: source.messageId, attachments: structuredClone(source.attachments), purposes: [...purposes], firstSeen: previous?.firstSeen || at, lastAttempt: at };
-    if (source.preview) hold.preview = { subject: source.preview.subject, sender: source.preview.sender, receivedAt: source.preview.receivedAt };
+    if (source.preview) hold.preview = { subject: source.preview.subject, sender: source.preview.sender, receivedAt: source.preview.receivedAt,
+      ...(source.preview.excerpt ? { excerpt: [...source.preview.excerpt] } : {}) };
     if (previous?.dismissed && heldReviewKey(plan.account, previous) === heldReviewKey(plan.account, hold)) hold.dismissed = true;
     if (previous) holds[holds.indexOf(previous)] = hold; else holds.push(hold);
   }

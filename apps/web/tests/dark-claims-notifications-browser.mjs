@@ -86,7 +86,7 @@ try {
     let invoiceSnapshot = fixture.snapshot;
     let syncRequests = 0, nextSyncCompletes = false;
     const heldReview = {key:'a'.repeat(64), dismissed:false, attachmentCount:1, attachmentTypes:['application/x-fixture'],
-      preview:{subject:'Synthetic review example',sender:'Example desk',receivedAt:'2026-11-12T12:00:00Z'}};
+      preview:{subject:'Synthetic review example',sender:'Example desk',receivedAt:'2026-11-12T12:00:00Z',excerpt:['An example appointment was booked.','Please keep your confirmation.']}};
     const page = await context.newPage();
     page.on('pageerror', err => errors.push(err.message));
     await context.route('**/*', async route => {
@@ -149,6 +149,8 @@ try {
     const summary = page.getByRole('dialog',{name:'Message summary'});
     await summary.getByText('Example desk',{exact:true}).waitFor();
     await summary.getByText('application/x-fixture',{exact:true}).waitFor();
+    await summary.getByText('An example appointment was booked.',{exact:true}).waitFor();
+    assert.equal(await summary.locator('.gmail-excerpt span').count(),2);
     assert.equal(await summary.getByRole('link').count(),0);
     await page.screenshot({path:join(output,`gmail-summary-${width}.png`),animations:'disabled'});
     await summary.getByRole('button',{name:'Not a claim'}).click();
@@ -164,6 +166,13 @@ try {
     assert.equal(syncRequests,2);
     await page.keyboard.press('Escape');
     await page.locator('.expense-card').first().waitFor();
+    invoiceSnapshot = {...invoiceSnapshot,sourceMode:'plugin',heldReview:[{...heldReview,preview:{...heldReview.preview,excerpt:undefined}}],coverage:{since:'2025-06-01',heldMessages:1,complete:false}};
+    await page.reload();
+    await page.getByRole('button',{name:/Gmail.*1 message to review/}).click();
+    await page.getByRole('button',{name:/Synthetic review example/}).click();
+    await page.getByRole('dialog',{name:'Message summary'}).getByText('Preview unavailable',{exact:true}).waitFor();
+    await page.getByText('Example desk',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
     await served(0,true);
     await page.getByRole('button',{name:/Gmail.*Sync interrupted/}).waitFor();
     assert.equal(await page.getByRole('button',{name:/Gmail.*message to review/}).count(),0);

@@ -593,7 +593,7 @@ export async function invoiceSnapshot() {
       return (state.accounts[email]?.heldMessages || []).map(h => ({
         key: heldReviewKey(email, h), dismissed: h.dismissed === true,
         attachmentTypes: [...new Set(h.attachments.map(part => part.mimeType))], attachmentCount: h.attachments.length,
-        ...(h.preview ? { preview: { subject: h.preview.subject, sender: h.preview.sender, receivedAt: h.preview.receivedAt } } : {})
+        ...(h.preview ? { preview: { subject: h.preview.subject, sender: h.preview.sender, receivedAt: h.preview.receivedAt, ...(h.preview.excerpt ? { excerpt: h.preview.excerpt } : {}) } } : {})
       }));
     }),
     coverage: { since: "2025-06-01", heldMessages: invoiceAccounts.reduce((count, account) => count + (state.accounts[account.email.toLowerCase()]?.heldMessages?.length || 0), 0), complete: !mailStatus?.error && invoiceAccounts.length > 0 && invoiceAccounts.every(account => {

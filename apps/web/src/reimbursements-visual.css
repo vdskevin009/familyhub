@@ -158,3 +158,6 @@
   .gmail-source-review { animation: gmail-source-appear .16s ease-out; }
   @keyframes gmail-source-appear { from { opacity: .3; transform: translateY(.35rem); } }
 }
+
+.gmail-excerpt { margin: .2rem 0; border-inline-start: 2px solid currentColor; padding-inline-start: .7rem; }
+.gmail-excerpt span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; }

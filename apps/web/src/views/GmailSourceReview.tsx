@@ -103,11 +103,14 @@ export default function GmailSourceReview({ worker, snapshot, selected, select, 
     {selected ? <>
       <button type="button" className="text-action" onClick={() => { select(""); setFeedback(""); }}>Back to Sources</button>
       <h3 ref={summaryFocus} tabIndex={-1}>{current?.preview?.subject || "Message details"}</h3>
-      {current?.preview ? <dl><dt>From</dt><dd>{current.preview.sender}</dd><dt>Received</dt><dd>{new Date(current.preview.receivedAt).toLocaleString("en-CA")}</dd></dl> : <p>Preview unavailable</p>}
+      {current?.preview ? <dl><dt>From</dt><dd>{current.preview.sender}</dd><dt>Received</dt><dd>{new Date(current.preview.receivedAt).toLocaleString("en-CA")}</dd></dl> : null}
+      {current?.preview?.excerpt?.length ? <blockquote className="gmail-excerpt" aria-label="Message excerpt">
+        {current.preview.excerpt.slice(0, 2).map((line, index) => <span key={index}>{line}</span>)}
+      </blockquote> : <p>Preview unavailable</p>}
       {current ? <>
         <p>{current.attachmentCount} unsupported {current.attachmentCount === 1 ? "attachment" : "attachments"} recorded by the source.</p>
         <p>{current.attachmentTypes.join(" · ")}</p>
-        <p className="privacy-note">Add document unavailable. This message has no verified original available to add.</p>
+        <p className="privacy-note">Add document unavailable. A verified original is required. Claims has no manual document upload.</p>
         <button type="button" className="button secondary" disabled={working || blocked || snapshot.busy} onClick={() => void decide(current)}>{current.dismissed ? "Undo" : "Not a claim"}</button>
       </> : <p>Refresh saved claims to check the current queue.</p>}
     </> : <>

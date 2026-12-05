@@ -295,7 +295,7 @@ export function syncDesjardins(config: WorkerConfig, apply: boolean): Promise<De
 
 export type HeldMessageReview = {
   key: string; dismissed: boolean; attachmentCount: number; attachmentTypes: string[];
-  preview?: { subject: string; sender: string; receivedAt: string };
+  preview?: { subject: string; sender: string; receivedAt: string; excerpt?: string[] };
 };
 export type InvoiceSnapshot = {
   heldReview?: HeldMessageReview[];
