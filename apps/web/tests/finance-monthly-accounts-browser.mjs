@@ -51,6 +51,19 @@ try{
   const help=card.querySelector('.accounts-total-heading button').getBoundingClientRect();
   return {delta:left('.accounts-month-change'),date:left('.accounts-received'),total:total.left,noOverlap:total.right<=help.left};
  });assert(alignment.delta>alignment.total);assert.equal(alignment.total,alignment.date);assert(alignment.noOverlap);
+ if(width<=390) {
+   await view.locator('.accounts-summary').screenshot({path:join(output,'compact-balance-'+width+'.png')});
+   const info=view.getByRole('button',{name:'Balance details'});
+   await info.focus();await page.keyboard.press('Enter');
+   const details=page.getByRole('dialog',{name:'Balance details'});
+   await details.getByText(/Received via Plaid/).waitFor();
+   const method=details.getByText('How it’s calculated',{exact:true});
+   assert.equal(await method.evaluate(el=>el.closest('details').open),false);
+   await method.focus();await page.keyboard.press('Enter');
+   assert.equal(await method.evaluate(el=>el.closest('details').open),true);
+   await details.screenshot({path:join(output,'balance-details-'+width+'.png')});
+   await page.keyboard.press('Escape');await details.waitFor({state:'hidden'});
+ }
  const capture=saved.captures.find(c=>c.origin==='source-capture'&&c.snapshot.collectedAt.startsWith('2026-11'));
  const october=saved.captures.find(c=>c.origin==='source-capture'&&c.snapshot.collectedAt.startsWith('2026-10'));
  const account=capture.snapshot.accounts.find(a=>a.balance?.amountCents===420000 && a.kind==='depository');

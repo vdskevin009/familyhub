@@ -164,3 +164,9 @@
 .contribution-card-footer { flex-wrap:wrap; }
 .contribution-card-footer .contribution-amount-toggle { flex:0 0 auto; max-width:100%; }
 .contribution-card-footer .contribution-open { margin-left:auto; }
+
+.app-sheet.contribution-sheet[open][data-enter=instant] { animation:none; }
+
+@media (min-width:760px) {
+  .contribution-cards { grid-template-columns:repeat(auto-fit,minmax(min(100%,max(275px,calc((100% - 16px)/2))),1fr)); }
+}

@@ -217,6 +217,7 @@ try {
         assert.equal(await page.locator(".finance-journey-disclosure > summary").filter({hasText:"Monthly trends"}).count(),0);
         await selectFinanceFilter(page, "View", "month");
         await selectFinanceFilter(page, "Month", "4");
+        await revealCategory("groceries");
         assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Groceries.*100\.00/s);
         await selectFinanceFilter(page, "View", "custom");
         await fillFinanceFilter(page, "From", "2026-04-01");
@@ -395,8 +396,9 @@ try {
         await page.waitForFunction(() => document.activeElement?.id === "finance-scope-toggle");
         assert.equal(await page.getByLabel("From", { exact: true }).inputValue(), "2026-04-01");
         assert.equal(await page.getByLabel("To", { exact: true }).inputValue(), "2026-09-30");
+        await revealCategory("travel");
         assert.match(await categoryBars.innerText(), /Travel.*124\.50/s);
-        await revealCategory("travel"); await categoryBars.locator('[data-finance-bar="travel"]').click();
+        await categoryBars.locator('[data-finance-bar="travel"]').click();
         const travelSheet = page.getByRole("dialog", { name: "Payments · Travel", exact: true });
         await travelSheet.locator('[data-payment-id="groceries"]').click();
         await sheet.getByLabel("Category", { exact: true }).selectOption("groceries");
@@ -405,6 +407,7 @@ try {
         assert.equal((await finance.read()).decisions.groceries.category, "groceries");
         await page.keyboard.press("Escape");
         assert.equal(await page.locator("dialog[open]").count(), 0);
+        if(!await foodBar.isVisible()) await revealCategory("groceries");
         await foodBar.click(); await foodSheet.waitFor(); await page.keyboard.press("Escape");
         assert.equal(await page.locator("dialog[open]").count(), 0);
         await openFinanceRegister(page);
@@ -416,9 +419,10 @@ try {
         await sheet.getByRole("button", { name: "Save and next", exact: true }).click();
         await sheet.getByText(/2026-08-10/).waitFor();
         assert.equal((await finance.read()).decisions.subscription2.category, "recreation");
-        await revealCategory("recreation"); assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Recreation and sports.*20\.00/s);
         await sheet.getByRole("button", { name: "Save decision", exact: true }).click();
         await sheet.waitFor({ state: "hidden" });
+        await page.getByRole("button",{name:"Back to spending",exact:true}).click();
+        await revealCategory("recreation"); assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Recreation and sports.*20\.00/s);
         await openFinanceRegister(page);
         await page.getByLabel("Search", { exact: true }).fill("");
         // Explicitly classify both sides; show directions separately, never a 1,000 total.

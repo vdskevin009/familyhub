@@ -77,4 +77,8 @@
 .finance-monthly-accounts .accounts-summary > .accounts-month-change {grid-area:1 / 2;justify-self:end;white-space:nowrap;flex-wrap:nowrap;border-radius:100px;padding:.25rem .55rem;background:var(--surface-2,var(--line))}
 .finance-monthly-accounts .accounts-total-heading {grid-area:2 / 2}.finance-monthly-accounts .accounts-summary > .accounts-received {grid-area:2 / 1}
 .balance-sheet details summary{cursor:pointer;padding:.5rem 0}.balance-sheet p{margin:.6rem 0}
-@media(prefers-reduced-motion:no-preference){.balance-sheet[open]{animation:history-up .22s ease-out}}
+@media (prefers-reduced-motion: no-preference) {
+  .app-sheet.balance-sheet[open][data-enter=pointer] { animation: balance-details-enter .22s ease-out; }
+  @keyframes balance-details-enter { from { transform: translateY(18px); } to { transform: translateY(0); } }
+}
+.app-sheet.balance-sheet[open][data-enter=instant] { animation:none; }
