@@ -95,11 +95,6 @@ try {
             const capture=async (screen,name)=>{
                 assert.ok(await screen.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
                 await page.screenshot({path:join(output,`${name}-${width}.png`),animations:"disabled"});
-                if (width===390 && process.env.GITHUB_EVENT_NAME==="pull_request") {
-                    const thumbnail=await page.screenshot({type:"jpeg",quality:42,animations:"disabled"});
-                    const encoded=thumbnail.toString("base64");
-                    for(let offset=0;offset<encoded.length;offset+=2000) console.log("SYNTHETIC_SCREEN "+name+" "+offset+" "+encoded.slice(offset,offset+2000));
-                }
             };
             await capture(payments,"payments");
             await action.focus(); await page.keyboard.press("Enter");
@@ -120,6 +115,8 @@ try {
             const checks=review.getByRole("checkbox");
             for(let i=1;i<await checks.count();i++) await checks.nth(i).uncheck();
             await review.getByText("1 similar selected + original",{exact:true}).waitFor();
+            await capture(review,"review-similar-selection");
+            await review.getByRole("button",{name:"Change selection",exact:true}).scrollIntoViewIfNeeded();
             await capture(review,"review-similar");
             assert.equal(requests.length,0,"opening and selecting cannot write");
             await review.getByRole("button",{name:"Change selection",exact:true}).click();

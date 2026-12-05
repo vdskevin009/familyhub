@@ -35,7 +35,7 @@ export default function PaymentCategorySteps({row,category,scope,review,disabled
     .some(label => label.toLocaleLowerCase("en-CA").includes(search)));
   const original = <div className="payment-original">
     <div><strong>{transactionLabel(row)}</strong><strong>{amount(row)}</strong></div>
-    <small>{row.date} · {row.currency}</small>
+    <small>{row.date} · {row.currency} · Current: {pickerLabel(row.category)}</small>
   </div>;
   if (review) return <section key="similar" className="payment-step">
     <button type="button" ref={back} disabled={disabled} className="payment-text-action" onClick={()=>onReview(false)}><ChevronLeft size={16}/>Change selection</button>
