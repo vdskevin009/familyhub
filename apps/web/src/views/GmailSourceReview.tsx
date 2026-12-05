@@ -8,11 +8,25 @@ export function gmailReviewCount(snapshot: InvoiceSnapshot) {
   return Math.max(0, held - (snapshot.heldReview || []).filter(message => message.dismissed).length);
 }
 
+function requiresSignIn(snapshot: InvoiceSnapshot) {
+  return Object.values(snapshot.progress || {}).some(p => /invalid_grant|authorization expired|reconnect this account/i.test(p.error || ""));
+}
+export function gmailSourceCaption(snapshot: InvoiceSnapshot) {
+  const count = gmailReviewCount(snapshot), parts: string[] = [];
+  if (count) parts.push(count + (count === 1 ? " message to review" : " messages to review"));
+  if (snapshot.busy) parts.push("Sync in progress");
+  else if (requiresSignIn(snapshot)) parts.push("Gmail sign-in required on the PC");
+  else if (snapshot.failure?.code === "unsupported_attachment") parts.push("Sync interrupted · Unsupported attachment");
+  else if (snapshot.failure || snapshot.error || Object.values(snapshot.progress).some(p => p.error)) parts.push("Sync interrupted");
+  return parts.join(" · ") || "Source details";
+}
+
 export function gmailSyncStatus(snapshot: InvoiceSnapshot) {
   if (snapshot.busy) return "Gmail sync in progress.";
-  if (snapshot.setupRequired) return "Check the Gmail source setup on the PC.";
-  if (Object.values(snapshot.progress || {}).some(p => /invalid_grant|authorization expired|reconnect this account/i.test(p.error || "")))
+  if (requiresSignIn(snapshot))
     return "Reconnect Gmail on the PC, then retry sync.";
+  if (snapshot.setupRequired) return "Check the Gmail source setup on the PC.";
+  if (snapshot.failure?.code === "unsupported_attachment") return "Sync interrupted. The Gmail source could not read an attachment.";
   if (snapshot.failure?.code === "metadata_unavailable") return "Sync interrupted. Check the Gmail source connection on the PC, then retry.";
   if (snapshot.error || snapshot.failure || Object.values(snapshot.progress || {}).some(p => p.error)) return "Sync interrupted. Check the Gmail source on the PC.";
   if (snapshot.coverage?.complete === undefined) return "Collection coverage is unverified.";

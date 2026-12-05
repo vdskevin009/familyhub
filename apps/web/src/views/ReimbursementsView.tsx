@@ -8,7 +8,7 @@ import type { HubState } from "../state";
 import type { MatchAssignment, ReconciliationCase, ReimbursementItem, ReimbursementWorkflowStatus, UnmatchedReimbursement } from "../types";
 import { fetchInvoices, fetchBlueCrossStatus, syncBlueCross, fetchDesjardinsStatus, syncDesjardins, manualReconciliationWorkerVersion, setManualMatch, setMatchDecision, setReimbursementWorkflowStatus, setUnmatchedIgnored, testWorker, viewWorkerAttachment, workerVersionAtLeast } from "../worker";
 import type { BlueCrossSyncStatus, BlueCrossSyncResult, DesjardinsSyncStatus, DesjardinsSyncResult } from "../worker";
-import GmailSourceReview, { gmailReviewCount } from "./GmailSourceReview";
+import GmailSourceReview, { gmailSourceCaption } from "./GmailSourceReview";
 import type { InvoiceSnapshot } from "../worker";
 import ReconciliationQueue from "./ReconciliationQueue";
 import { manualMatchExpenseId, manualMatchUnavailableReason } from "../reconciliation-triage";
@@ -584,9 +584,7 @@ export default function ReimbursementsView({ hub }: Props) {
     {refreshError && <div className="claims-refresh-error" role="status"><span>{model.cases.length || model.unmatched.length ? "Showing saved claims" : "Could not refresh claims"}</span><button type="button" className="text-action" onClick={() => void refresh()}>Try again</button></div>}
     {paired && gmailSnapshot && (invoiceNotice || gmailSnapshot.busy || gmailSnapshot.sourceMode === "plugin") &&
       <button type="button" className="gmail-source-row" aria-haspopup="dialog" onClick={() => setSourcesOpen(true)}>
-        <Mail size={18} aria-hidden="true" /><span><strong>Gmail</strong> <small>{gmailSnapshot.busy ? "Sync in progress" :
-          [gmailReviewCount(gmailSnapshot) ? gmailReviewCount(gmailSnapshot) + (gmailReviewCount(gmailSnapshot) === 1 ? " message to review" : " messages to review") : "",
-           gmailSnapshot.failure || gmailSnapshot.error || Object.values(gmailSnapshot.progress).some(p => p.error) ? "Sync interrupted" : ""].filter(Boolean).join(" · ") || "Source details"}</small></span>
+        <Mail size={18} aria-hidden="true" /><span><strong>Gmail</strong> <small>{gmailSourceCaption(gmailSnapshot)}</small></span>
       </button>}
     {error && <Notice error onDismiss={() => setError("")}>{error}</Notice>}
     {workerVersion && !manualActionsAvailable && <div className="banner error" role="status"><AlertTriangle size={17} />PC worker {workerVersion} is outdated for manual reimbursement matching. Update/restart the FamilyHub worker to {manualReconciliationWorkerVersion} or later, then refresh this page.</div>}
