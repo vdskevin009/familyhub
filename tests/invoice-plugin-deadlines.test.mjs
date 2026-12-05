@@ -90,6 +90,7 @@ function boundedCli(t, scenario = {}) {
       assert.equal(args[0], 'exec');
       assert.deepEqual(args.includes('--model') ? args.slice(args.indexOf('--model'), args.indexOf('--model')+2) : [], scenario.expectedModel ? ['--model',scenario.expectedModel] : []);
       assert.ok(args.includes('read-only') && args.includes('features.hooks=false'));
+      assert.ok(args.includes('--json') && args.includes('--ephemeral') && args.includes('--strict-config'));
       child.stdin.end = prompt => setImmediate(() => {
         assert.match(prompt, /Execute exactly one Gmail get_profile/);
         calls.gmail++;
@@ -103,9 +104,9 @@ function boundedCli(t, scenario = {}) {
         for (const event of scenario.preamble || []) emit(event);
         if (scenario.noTool) { emit({ type: 'turn.completed' }); return close(0); }
         const base = { id: 'fixture', type: 'mcp_tool_call', server: 'codex_apps', tool: scenario.tool || 'gmail.get_profile', arguments: { link_id: scenario.argsLink ?? linkId } };
-        emit({ type: 'item.started', item: { ...base, status: 'in_progress' } });
-        emit({ type: 'item.completed', item: { ...base, status: 'completed', error: null, result: scenario.result ?? { structured_content: { email: scenario.profileEmail ?? account } } } });
-        emit({ type: 'turn.completed' });
+        emit({ type: 'item.started', item: { ...base, status: 'in_progress', result: null, error: null } });
+        emit({ type: 'item.completed', item: { ...base, status: 'completed', error: null, result: scenario.result ?? { content: [], structured_content: { email: scenario.profileEmail ?? account } } } });
+        emit({ type: 'turn.completed', usage: { input_tokens: 3, cached_input_tokens: 0, output_tokens: 1 } });
         close(0);
       });
     }
@@ -282,7 +283,7 @@ for (const [name, scenario] of [
   assert.equal(calls.open,0);
 });
 
-const model = 'gpt-claims-fixture';
+const model = 'gpt-6.1-sol';
 const catalog = {data:[{model}], nextCursor:null};
 
 test('only invoice collection uses the exact explicit model advertised by the same CLI', async t => {
