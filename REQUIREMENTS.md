@@ -1,5 +1,9 @@
 # FamilyHub - Canonical Requirements
 
+## Mortgage Overview simulation — FH-MORTGAGE-003 / #236
+
+Testing. When the daily assessment lacks a confirmed comparable gain, Overview may show a separately labelled read-only simulation through current maturity using a sourced comparison rate and the last dated prepayment penalty for the same term. Show the penalty source date and explicit email retrieval date when available. The simulation excludes other fees and incentives, identifies historical/indicative evidence and missing inputs, and cannot produce a decision or notification.
+
 ## FH-FIN-036 — Plaid account import (#336)
 
 **Testing.** The owner can connect selected Canadian institution accounts through Plaid Hosted Link and import their available names, types, currencies and cached current balances into the private Accounts view. Persist encrypted Item credentials on the PC. Retain the reported institution scope, immutable account versions and unknown bank freshness. Store no raw provider identifiers in captures. Individual connection snapshots and the existing financial register remain independently evidenced. The paid-plan transition and production bank authorization remain with the owner. Live acceptance requires a read-back production version for an explicitly authorized institution. [Setup and acceptance](docs/FINANCE-PLAID.md)

@@ -1,3 +1,6 @@
+import { buildMortgageDailyReport } from "../apps/worker/src/mortgage-daily";
+import { confirmedOverviewGain, overviewSimulation } from "../apps/web/src/mortgage-overview-simulation";
+import { emptyMortgage } from "../apps/worker/src/mortgage-model";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { compareMortgage, decisionTermsFor, latestDecisionProfile, rateScenarios, simulateLoan, validateDecisionProfile, validateDecisionTerms, validateRateScenario, type CostEvidence, type DecisionProfile, type DecisionTerms, type LoanInput } from "../apps/worker/src/mortgage-decision";
@@ -242,4 +245,55 @@ test("configured quote age and future private revisions are respected", () => {
   const future=terms();future.recordedAt="2026-01-03T01:00:00Z";
   assert.equal(compareMortgage(profile(),offer(),future,today).netGain,null);
   assert.throws(()=>compareMortgage(profile(),offer(),terms(),today,undefined,{maximumQuoteAgeDays:0}));
+});
+
+test("Overview isolates a signed historical-penalty illustration from the confirmed comparison", () => {
+  const p = profile(), q = offer(), t = terms(), now = Date.parse(today + "T20:00:00Z");
+  p.currentRate = 0; p.paymentAmount = p.principal! / p.remainingMonths!; q.rate = 0;
+  p.penalty = {...charge(750), asOf:"2025-11-15", validUntil:"2025-11-20", emailRetrievedOn:"2025-12-02"};
+  t.validUntil = "2025-12-31"; t.cashback = charge(null); t.fees = charge(null);
+  q.receivedDate = "2025-12-01";
+  const state = {...emptyMortgage(), profiles:[p], quotes:[q], terms:[t]};
+  const original = structuredClone(state);
+  const estimate = overviewSimulation(state,today,now);
+  assert.equal(estimate.difference,-750);
+  assert.equal(estimate.benchmark?.kind,"Historical quote");
+  assert.equal(estimate.penalty?.asOf,"2025-11-15");
+  assert.equal(estimate.retrievedOn,"2025-12-02");
+  assert.deepEqual(state,original);
+  assert.equal(compareMortgage(p,q,t,today).netGain,null);
+  p.penalty.financed = true; q.rate = 3;
+  const financed = overviewSimulation(state,today,now).difference!;
+  p.penalty.financed = false;
+  assert.ok(financed < overviewSimulation(state,today,now).difference!);
+});
+
+test("Overview chooses dated evidence for the same term and refuses ambiguous or future inputs", () => {
+  const p = profile(), q = offer(), now = Date.parse(today + "T20:00:00Z");
+  const earlier = {...p, id:"previous", recordedAt:"2025-12-31T10:00:00Z", penalty:{...charge(800),asOf:"2025-12-15"}};
+  p.penalty = charge(null);
+  const wrongTerm = {...earlier, id:"other-term", maturityDate:"2026-06-01", penalty:{...charge(20),asOf:"2025-12-20"}};
+  const future = {...earlier, id:"future", recordedAt:today+"T23:00:00Z", penalty:charge(1)};
+  const state = {...emptyMortgage(), profiles:[earlier,p,wrongTerm,future], quotes:[q]};
+  assert.equal(overviewSimulation(state,today,now).penalty?.amount,800);
+  assert.equal(overviewSimulation(state,today,now).retrievedOn,undefined);
+  state.profiles.push({...earlier,id:"conflict",penalty:{...earlier.penalty,amount:900}});
+  assert.equal(overviewSimulation(state,today,now).difference,undefined);
+  state.profiles = [earlier,p]; q.receivedDate = "2026-01-02";
+  assert.match(overviewSimulation(state,today,now).missing.join(" "),/comparison rate/);
+  q.receivedDate = today; p.remainingMonths = null;
+  assert.match(overviewSimulation(state,today,now).missing.join(" "),/remaining amortization/);
+});
+
+test("a higher indicative estimate cannot hide a current confirmed comparison", () => {
+  const q = offer(), indicative = {...offer(true),id:"indicative"}, now = new Date(today+"T20:00:00Z");
+  const state = {...emptyMortgage(),quotes:[q,indicative]};
+  const current = {...compareMortgage(profile(),q,terms(),today),validUntil:"2026-02-01"};
+  const other = {...current,offerId:indicative.id,netGain:current.netGain!+5000,confirmed:false};
+  const report = buildMortgageDailyReport({state,now,indicators:[],comparisons:[current,other]});
+  assert.equal(report.netGain,other.netGain);
+  assert.equal(confirmedOverviewGain(state,report,today),current.netGain);
+  assert.equal(confirmedOverviewGain(state,report,"2026-01-02"),null);
+  q.status = "historical";
+  assert.equal(confirmedOverviewGain(state,report,today),null);
 });

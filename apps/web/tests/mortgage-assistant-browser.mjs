@@ -43,13 +43,20 @@ try {
       const copy=structuredClone(state);copy.settings=savedSettings;
       if(mode==="complete"){const future=makeSnapshot(day,"future-capture");future.collectedAt=day+"T21:00:00Z";future.observations=future.observations.map(o=>({...o,rate:8.88,lender:"FUTURE_OBSERVATION"}));copy.snapshots.push(future);copy.reports.push({...structuredClone(state.reports.at(-1)),id:"future-report",generatedAt:day+"T21:00:00Z",summary:"FUTURE_REPORT_SENTINEL",netGain:999999});}
       if(mode==="empty"){copy.reports=[];copy.profiles=[];copy.terms=[];copy.snapshots=[];copy.quotes=[];copy.baselineSnapshotId=null;}
-      if(mode==="stale")copy.reports=[previous];
+      if(mode==="stale" || mode==="no-rate"){
+        copy.profiles=[{...profile,penalty:{...cost(750),asOf:"2026-08-06",validUntil:"2026-08-15",emailRetrievedOn:"2026-09-14"}}];
+        copy.terms=[]; copy.quotes=[];
+        copy.snapshots=mode==="no-rate"?[]:copy.snapshots.filter(s=>s.localDate<day);
+        if(!copy.snapshots.length)copy.baselineSnapshotId=null;
+        copy.reports=mode==="no-rate"?[]:[buildMortgageDailyReport({state:copy,now:new Date("2026-10-22T20:00:00Z"),indicators:[],comparisons:[]})];
+      }
       if(mode==="missing"){copy.profiles=[{...profile,maturityDate:null,penalty:{...profile.penalty,amount:null}}];}
       await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(copy)});
     });
     const app=page.getByRole("region",{name:"Mortgage Assistant",exact:true}),tab=name=>app.getByRole("tab",{name,exact:true});
     await page.goto(base+"?view=mortgage");
     await app.locator(".ma-decision").getByRole("heading",{name:"An opportunity to review",exact:true}).waitFor();
+    assert.equal(await app.getByRole("region",{name:"Historical penalty simulation"}).count(),0);
     assert.doesNotMatch(await app.locator(".ma-decision").innerText(),/FUTURE_REPORT_SENTINEL|999,999/);assert.match(await app.locator(".ma-upcoming").innerText(),/Oct 28/);assert.match(await app.locator(".ma-key-number").innerText(),/Estimated net gain/);assert.ok(!(await app.locator(".ma-key-number strong").innerText()).includes("confirm"));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Today overflow "+width);
     await page.screenshot({path:join(output,"today-"+width+".png")});
@@ -96,7 +103,21 @@ try {
     await tab("Overview").focus();await page.keyboard.press("ArrowRight");assert.equal(await tab("Offers").getAttribute("aria-selected"),"true");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Flow overflow "+width);
     mode="missing";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await tab("Compare").click();await app.getByText("Net gain unavailable",{exact:true}).waitFor();assert.match(await app.innerText(),/Exact current maturity date to confirm|Prepayment penalty/);
-    mode="stale";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await tab("Overview").click();await app.getByRole("heading",{name:"Today’s assessment is pending",exact:true}).waitFor();assert.equal(await app.locator(".ma-key-number strong").innerText(),"To confirm");
+    mode="stale";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await tab("Overview").click();await app.getByRole("heading",{name:"Today’s assessment is pending",exact:true}).waitFor();const illustration=app.getByRole("region",{name:"Historical penalty simulation"});
+    await illustration.getByText(/after penalty, before other fees/).waitFor();
+    assert.match(await illustration.innerText(),/\$750/);assert.match(await illustration.innerText(),/Aug.*6,? 2026/);
+    assert.match(await illustration.innerText(),/Email retrieved Sep.*14,? 2026/);
+    assert.match(await illustration.innerText(),/Public observation.*Fixed.*Oct.*22,? 2026/s);
+    assert.ok(await illustration.locator(".ma-key-number strong").innerText()!=="To confirm");
+    const details=illustration.locator("summary");await details.focus();await page.keyboard.press("Enter");
+    await illustration.getByText(/Penalty source:/).waitFor();assert.match(await illustration.innerText(),/Rate source: Synthetic public observation/);
+    assert.equal(await app.locator(".ma-decision").getByRole("button",{name:"Review offers"}).count(),0);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    await page.screenshot({path:join(output,"historical-penalty-"+width+".png"),animations:"disabled"});
+    mode="no-rate";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();
+    await illustration.getByText(/confirm a sourced, dated comparison rate/).waitFor();
+    assert.equal(await illustration.locator(".ma-key-number").count(),0);
+    assert.equal(writes.length,1,"Overview only reads; the sole write was the explicit settings test");
     mode="empty";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await tab("Activity").click();await app.getByText(/No daily report has been saved/).waitFor();
     mode="error";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await app.getByText("History unavailable. Check the PC and refresh.",{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>localStorage.getItem("mortgage-assistant-sentinel")),"preserved");assert.deepEqual(errors,[]);
