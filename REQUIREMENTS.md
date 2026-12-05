@@ -1140,3 +1140,7 @@ Testing. Keep the shared month rail and Filters, with a stable neutral loading f
 ## Finance review — FH-FIN-040 (Testing, #361)
 
 Accounts shows its total and signed month change to the nearest dollar. Weekly and Monthly separate expenses and identified outgoing savings by period, account and currency. Trends uses the same savings selector and keeps the keyboard day explorer with the chart. Display groups preserve source categories and decisions. The Contributions goal toggle qualifies a remainder calculated from partial evidence. RRSP and TFSA estimates use five consistent, active posted payments to one goal and end at its deadline. Estimated amounts do not advance recorded goal progress. Supersedes the older Weekly contribution shortcuts and single-assumption forecast for these screens.
+
+### FH-FIN-040 mobile review follow-up (#361)
+
+Accounts abbreviates the header total and comparable signed change using the same compact currency format as the balance groups. Account details retain their cents. Balance details distinguishes local receipt time from bank updates. Spending groups expand in place. Recorded savings split by destination and other identified savings. Changes to selected similar transactions require an explicit confirmation using the revision-checked decision writer. Monthly trends keep cumulative point labels separate from month totals. Goal history separates posted transfers from estimates. Disjoint active series need five posted observations each, permit one day of timing variation and never advance actual goal progress.

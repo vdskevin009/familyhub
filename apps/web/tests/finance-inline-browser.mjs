@@ -57,7 +57,7 @@ try {
         });
         await page.goto(base + "?view=finances&tab=expenses"); await page.getByRole("heading", { name: "Where is the money going?", exact: true }).waitFor();
         const filters = await openFinanceFilters(page); await filters.getByLabel("View", { exact: true }).selectOption("custom"); await filters.getByLabel("From", { exact: true }).fill("2026-04-01"); await filters.getByLabel("To", { exact: true }).fill("2026-10-09"); await filters.getByRole("button", { name: "View results" }).click();
-        await page.locator('[data-finance-bar="groceries"]').click();
+        const groceryGroup=page.locator('[data-expense-group]').filter({has:page.locator('[data-finance-bar="groceries"]')}).first(); if(!await groceryGroup.evaluate(el=>el.open)) await groceryGroup.locator("summary").click(); await groceryGroup.locator('[data-finance-bar="groceries"]').click();
         const sheet = page.getByRole("dialog", { name: "Payments · Groceries", exact: true }), toolbar = sheet.locator(".finance-inline-toolbar");
         const row = id => sheet.locator(`[data-inline-payment="${id}"]`), select = id => sheet.locator(`[data-payment-select="${id}"]`);
         await sheet.waitFor(); assert.equal(await sheet.getByLabel("Search this category",{exact:true}).count(), 1);
@@ -142,7 +142,7 @@ try {
         assert.equal(saved.decisions.refund.note, initial.decisions.refund.note); assert.equal(requests.at(-1).allSameName, false);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); assert.equal(await sheet.evaluate(el => el.scrollWidth > el.clientWidth), false);
         await sheet.screenshot({ path: join(output, `inline-${width}.png`) }); await sheet.getByRole("button", { name: "Close category", exact: true }).click();
-        await page.waitForFunction(() => document.activeElement?.hasAttribute("data-finance-bar") && document.activeElement.getClientRects().length > 0);
+        await page.waitForFunction(() => document.activeElement?.matches("[data-finance-bar], [data-expense-group] > summary, .finance-category-total button") && document.activeElement.getClientRects().length > 0);
         assert.deepEqual(errors, []); await context.close(); console.log(`PASS inline batches, partial progress, replay, conflicts, next focus, notes/audit, same-name exclusions and undo at ${width}px`);
     }
 } finally { if (browser) await browser.close(); await new Promise(r => server.close(r)); await rm(temp, { recursive: true, force: true }); }

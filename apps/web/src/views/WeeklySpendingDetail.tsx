@@ -1,4 +1,5 @@
-import type { ReviewRow } from "../finance-review";
+import { ExpenseGroups, SavingsCard } from "./SpendingBreakdown";
+import { savingsComposition, type ReviewRow } from "../finance-review";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { FinanceState } from "../../../worker/src/finance-model";
 import { transactionLabel, type reconcileFinanceRegister } from "../finance-register";
@@ -54,10 +55,11 @@ export default function WeeklySpending({ state, prepared, register, accountId, c
         <h3>Expenses</h3>
         <strong className="weekly-net"><span aria-hidden="true">{week.cents === null ? "Not established" : money(displayedCents(week.cents, progress),currency)}</span><span className="weekly-visually-hidden">{week.cents === null ? "Not established" : money(week.cents,currency)}</span></strong>
         <p className="weekly-comparison">{change || scopeLabel(model,week)}</p>
+        <ExpenseGroups rows={week.included} register={register} currency={currency} />
         <WeekBars model={model} selected={week.to} onSelect={setSelectedDate} progress={progress}/>
         <p className="weekly-caption">{registerReadFailed && !refreshing && model.through ? "Last available register through " + dateLabel(model.through, true) + ". Refresh failed." : useSeed ? "Showing the last saved register while updating." : change ? scopeLabel(model,week) : "Posted spending less refunds · " + model.accountName}</p>
       </div>
-      <section className="surface view-stack" aria-label="Weekly savings"><h3>Savings</h3><strong>{week.savingsCents == null ? "Not established" : money(week.savingsCents,currency)}</strong><small>Identified outgoing transfers · {dateLabel(week.from)} – {dateLabel(week.to)}</small></section>
+      <SavingsCard composition={savingsComposition(prepared,week.from> (state.data?.scope.from ?? "") ? week.from : state.data!.scope.from,week.to,accountId,currency)} currency={currency} label="Weekly savings" period={dateLabel(week.from)+" – "+dateLabel(week.to)} />
       <div className="weekly-controls">
         <button type="button" className="button secondary" aria-haspopup="dialog" onClick={() => setDetail(true)}>Week details</button></div>
       <Sheet open={detail} onClose={close} title="Weekly spending details" resetScrollOnOpen>

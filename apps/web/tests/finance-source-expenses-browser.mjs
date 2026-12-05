@@ -66,7 +66,7 @@ try {
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
   await page.screenshot({path:join(output,'expenses-'+width+'.png'),fullPage:true});
   await selectFinanceFilter(page,'Month','4');
-  const category=page.locator('[data-finance-bar="groceries"]').first();await category.waitFor();
+  const category=page.locator('[data-finance-bar="groceries"]').first();await category.waitFor({state:"attached"});const parent=category.locator("xpath=ancestor::details[1]");if(!await parent.evaluate(el=>el.open))await parent.locator("summary").click();await category.waitFor();
   for(let i=0;i<3;i++){
     await category.focus();await page.keyboard.press('Enter');const dialog=page.getByRole('dialog',{name:/Payments/});await dialog.waitFor();
     for(let j=0;j<4;j++)await page.keyboard.press('Tab');

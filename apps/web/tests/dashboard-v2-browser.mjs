@@ -389,11 +389,13 @@ async function collectDashboard(page, mode, width, height, motion) {
   const originScroll = await page.evaluate(() => window.dashboardOriginScroll);
   await checkWeeklyReload(page, mode);
   await weeks.first().click();
-  await page.getByRole("region",{name:"Weekly savings"}).getByText("$3",{exact:true}).waitFor();
+  await page.getByRole("region",{name:"Weekly savings"}).locator(":scope > strong").filter({hasText:/^\$3$/}).waitFor();
   await page.getByText("$420", { exact: true }).first().waitFor();
   await weeks.last().click();
   assert.equal(await page.getByRole("heading", {name:"Contribution goals",exact:true}).count(), 0);
-  await page.getByRole("region",{name:"Weekly savings"}).getByText("$8.75",{exact:true}).waitFor();
+  await page.getByRole("region",{name:"Weekly savings"}).locator(":scope > strong").filter({hasText:/^\$8\.75$/}).waitFor();
+  assert.equal(await page.getByRole("region",{name:"Weekly savings"}).locator(".savings-strip").count(),1);
+  await page.getByRole("region",{name:"Weekly savings"}).getByText("Other savings",{exact:true}).waitFor();
   const details = page.getByRole("button", { name: "Week details" });
   await details.focus(); await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Weekly spending details" });
@@ -453,7 +455,7 @@ async function collectDashboard(page, mode, width, height, motion) {
   await page.getByRole("navigation", { name: "Finances", exact: true }).getByRole("button", { name: "Spending", exact: true }).click();
   const period = page.getByRole("group", {name: "Spending period"});
   assert.equal(await period.getByRole("button", { name: "Monthly", exact: true }).getAttribute("aria-pressed"), "true");
-  await page.getByRole("region",{name:"Monthly savings"}).getByText("$11.75",{exact:true}).waitFor();
+  await page.getByRole("region",{name:"Monthly savings"}).locator(":scope > strong").filter({hasText:/^\$11\.75$/}).waitFor();
   if(width<=390) await page.locator(".finance-expense-charts").screenshot({path:resolve(output,`monthly-review-${width}-${motion}.png`)});
   await period.getByRole("button", { name: "Weekly", exact: true }).click(); await weeks.first().waitFor();
   assert.equal(await period.getByRole("button", { name: "Weekly", exact: true }).getAttribute("aria-pressed"), "true");

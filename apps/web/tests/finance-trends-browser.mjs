@@ -87,7 +87,8 @@ try {
         releaseRead();
         const monthlyCard = page.getByRole("region",{name:"Monthly summary"});
         await monthlyCard.waitFor();
-        assert.ok(Math.abs((await monthlyCard.boundingBox()).height - reservedChart.height) <= 4, "The loaded summary keeps its reserved height");
+        const loadedHeight = (await monthlyCard.boundingBox()).height;
+        assert.ok(Math.abs(loadedHeight - reservedChart.height) <= 4, `Summary height at ${width}px: loading ${reservedChart.height}, loaded ${loadedHeight}`);
         const filterButton=page.locator('.finance-scope').getByRole('button',{name:'Filters'});
         const filters=page.getByRole('dialog',{name:'Finance filters'});
         const monthControl=filters.getByLabel('Month analysed',{exact:true});
@@ -113,14 +114,14 @@ try {
         const legendZero=await view.locator('.finance-signed-legend > span').nth(1).evaluate(el=>{const rect=el.getBoundingClientRect();return rect.left+rect.width/2;});
         assert(Math.abs(legendZero-axes[0])<1,'The legend labels the actual shared zero');
 
-        const chart = view.getByRole('img',{name:/Observed daily totals/});
+        const chart = view.getByRole('img',{name:/Cumulative expenses and savings/});
         assert(await chart.isVisible(),'Curve is visible without disclosure');
         assert.doesNotMatch(await headline.innerText(), /baseline:|month average/i);
         const dayControl = view.getByRole("slider", {name:"Explore by day"});
         assert.equal(await monthlyCard.getByRole("slider", {name:"Explore by day"}).count(),1);
         assert.ok((await dayControl.boundingBox()).y > (await chart.boundingBox()).y + (await chart.boundingBox()).height, "Day navigation follows the plot");
         assert.equal(await chart.evaluate(svg => getComputedStyle(svg).touchAction), "pan-y pinch-zoom");
-        await monthlyCard.getByText(/Savings · dashed line · \$8\.75/).waitFor();
+        await monthlyCard.locator("[data-month-savings]").filter({hasText:/^\$8\.75$/}).waitFor();
         const location = await chart.boundingBox();
         await page.mouse.move(location.x + 9, location.y + 38);
         await page.mouse.down();
@@ -139,6 +140,10 @@ try {
         await stepNext.click();
         assert.equal(await readout.locator("time").getAttribute("datetime"), "2026-10-08");
         assert.match(await dayControl.getAttribute("aria-valuetext"), /^Oct[.]? 8, expenses \$[\d.]+, savings (Unavailable|\$[\d.]+)$/);
+        await dayControl.focus();await page.keyboard.press("End");
+        const tags=monthlyCard.locator("[data-point-tag]");assert.equal(await tags.count(),2);
+        const boxes=await tags.evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();return {top:r.top,bottom:r.bottom,within:r.left>=p.left-1 && r.right<=p.right+1}}));
+        assert(boxes.every(b=>b.within));assert(boxes[0].bottom<=boxes[1].top || boxes[1].bottom<=boxes[0].top);
         assert.match(await view.locator(".trend-chart-value").innerText(), /^\$[\d.]+$/);
         assert.equal(await chart.locator(".trend-observed-curve").evaluate(el => getComputedStyle(el).animationName), "none");
         if (width <= 390) {
@@ -199,7 +204,7 @@ try {
         assert.equal(await sheet.locator('[aria-label="Spending transactions"] button').count(),2);
         assert.doesNotMatch(await sheet.innerText(),/oct-card-payment|oct-transfer/);
         await sheet.locator('[data-payment-id="oct-food"]').click();
-        const editor=page.getByRole('dialog',{name:/Review transaction/});
+        const editor=page.getByRole('dialog',{name:/Change category/});
         await editor.getByText('Sources and evidence',{exact:true}).click();assert.match(await editor.innerText(),/original.csv.*SHA-256/s);
         await editor.getByRole('button',{name:'Back to category payments',exact:true}).click();await sheet.waitFor();
         await page.goBack();await sheet.waitFor({state:'hidden'});await detail.waitFor();
@@ -230,8 +235,9 @@ try {
         mode='refund';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/-\$20\.00/}).waitFor();assert.match(await headline.innerText(),/Baseline unavailable/);assert.equal(await delta.count(),0);
         await page.getByRole('button',{name:'Spending',exact:true}).click();
         await selectFinanceFilter(page,'Month','10');
-        const refundBar=page.locator('.finance-expense-charts [data-finance-bar="groceries"] .finance-bar-track > span');
-        await refundBar.waitFor();assert.equal(await refundBar.evaluate(el=>parseFloat(el.style.left)),0);assert.equal(await refundBar.evaluate(el=>parseFloat(el.style.width)),50,'A refund extends left from the common zero');
+        const refundGroup=page.locator('[data-expense-group]').filter({has:page.locator('[data-finance-bar="groceries"]')}).first();
+        await refundGroup.locator('summary').click();
+        assert.match(await refundGroup.locator('[data-finance-bar="groceries"]').innerText(),/-\$/);
         assert.match(await page.locator('.finance-category-total').innerText(),/-\$20\.00/);
         await page.getByRole('button',{name:'Trends',exact:true}).click();
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);

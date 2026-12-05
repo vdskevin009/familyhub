@@ -147,7 +147,7 @@ try {
     const show = rrsp.getByRole("button", { name: baseline ? "View RRSP contributions" : "History: view transfers sent", exact: true });
     await show.waitFor();
     assert.equal(await progress.getAttribute("value"), "37.5");
-    if (!baseline) await rrsp.locator(".contribution-amount-toggle").click();
+    if (!baseline) assert.equal(await rrsp.locator(".contribution-amount-toggle").getAttribute("data-mode"),"remaining");
     assert.match(await rrsp.innerText(), baseline ? /\$2,500\.00/ : /\$2,500\b/);
     if (!baseline) assert.equal(await page.getByRole("button", { name: "Refresh", exact: true }).count(), 0, "Contributions does not offer a competing ledger refresh");
     assert.equal(await page.getByRole("button", { name: "Refresh contributions", exact: true }).count(), 1);
@@ -160,7 +160,7 @@ try {
     await dialog.waitFor();
     if (!baseline) {
       assert.equal(await dialog.getAttribute("data-enter"), "instant");
-      assert.equal(await dialog.evaluate(el => getComputedStyle(el).animationName), motion === "reduce" ? "none" : "sheet-enter");
+      assert.equal(await dialog.evaluate(el => getComputedStyle(el).animationName), "none");
     }
     for (const k of ["Tab", "Shift+Tab", "Tab"]) {
       await page.keyboard.press(k);
@@ -174,7 +174,7 @@ try {
     await dialog.waitFor();
     if (!baseline) {
       const appearance = await dialog.evaluate(el => ({ animation: getComputedStyle(el).animationName, duration: parseFloat(getComputedStyle(el).animationDuration) * 1000 }));
-      assert.equal(appearance.animation, motion === "reduce" ? "none" : "sheet-enter");
+      assert.equal(appearance.animation, motion === "reduce" ? "none" : "history-up");
       assert.ok(appearance.duration <= 235);
     }
     if (width === 390) await capture(page, "contributions-details-" + key);

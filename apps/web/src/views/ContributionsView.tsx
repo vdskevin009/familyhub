@@ -20,10 +20,14 @@ const money = (cents: number, currency: string) => new Intl.NumberFormat("en-CA"
 const cardMoney = (cents: number, currency: string) => new Intl.NumberFormat("en-CA", { style: "currency", currency, minimumFractionDigits: cents % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 }).format(cents / 100);
 const date = (day: string) => new Intl.DateTimeFormat("en-CA", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(day + "T12:00:00Z"));
 type RingValue = Pick<ContributionCard, "goalCents" | "beneficiary" | "deadline" | "from" | "currency"> & { cents: number; evaluatedOn: string };
-function GoalRing({ plan, sentCents, cents, evaluatedOn, identifiedOnly = false }: { plan: ContributionCard; sentCents: number; cents: number; evaluatedOn: string; identifiedOnly?: boolean }) {
+function GoalRing({ plan, sentCents, cents, evaluatedOn, additional = 0, reveal = true, identifiedOnly = false }: { plan: ContributionCard; sentCents: number; cents: number; evaluatedOn: string; identifiedOnly?: boolean; additional?: number; reveal?: boolean }) {
   const clamped = Math.min(100, sentCents / plan.goalCents * 100);
   const percent = cents / plan.goalCents * 100;
   const label = Math.round(percent) + "%";
+  const start = Math.min(100, clamped);
+  const extent = Math.min(100 - start, 100 * additional / plan.goalCents);
+  const point = (pct: number) => [60 + 52 * Math.cos(pct*Math.PI/50),60 + 52 * Math.sin(pct*Math.PI/50)].join(" ");
+  const arc = "M " + point(start) + " A 52 52 0 " + (extent > 50 ? "1" : "0") + " 1 " + point(start+Math.min(99.9999,extent));
   const tone = goalVisualState(plan, evaluatedOn);
   const compact = label.length > 9;
   const completed = tone === "reached" && percent >= 100;
@@ -35,6 +39,7 @@ function GoalRing({ plan, sentCents, cents, evaluatedOn, identifiedOnly = false 
         <circle className="contribution-ring-track" cx="60" cy="60" r="52" />
         <circle data-ring-fill={identifiedOnly ? undefined : true} data-identified-fill={identifiedOnly ? true : undefined} className="contribution-ring-fill" cx="60" cy="60" r="52" pathLength="100"
           strokeDashoffset={100 - Math.min(100, percent)} opacity={percent === 0 ? 0 : undefined} />
+        {extent > 0 && cents === sentCents && <path d={arc} className="estimated-ring-arc" data-reveal={reveal} strokeDasharray="3 3" fill="none" />}
       </svg>
       <div className="contribution-ring-centre">
         {completed ? <span className="goal-reached-check" role="img" aria-label="Personal goal reached"><Check strokeWidth={3} /></span> : <span className={compact ? "contribution-ring-number compact" : "contribution-ring-number"}>{label}{identifiedOnly && <span className="sr-only"> of personal goal recorded.</span>}</span>}
@@ -62,8 +67,8 @@ function TransferGoalCard({ plan, previous, evaluatedOn, onOpen }: { plan: Contr
   const { sentCents, status } = goal;
   const remainingCents = goalRemaining(goal, plan.goalCents);
   const estimate = estimateTransfers(plan, evaluatedOn, localToday());
-  const [showRemaining, setShowRemaining] = useState(false);
-  const amountLabel = showRemaining ? (status === "partial" && sentCents !== null ? "Remaining based on observed transfers" : "Remaining") : "Personal goal";
+  const [showRemaining, setShowRemaining] = useState(true);
+  const amountLabel = showRemaining ? "Remaining" : "Personal goal";
   const displayCents = showRemaining ? remainingCents : plan.goalCents;
   const amount = displayCents === null ? "Not established" : money(displayCents, plan.currency);
   const scope = useMemo(() => ({}), [plan.kind, plan.goalCents, plan.deadline, plan.from, plan.beneficiary, plan.currency]);
@@ -81,8 +86,8 @@ function TransferGoalCard({ plan, previous, evaluatedOn, onOpen }: { plan: Contr
         <dd>{sentCents === null ? "Not established" : <span data-goal-amount="" aria-label={money(sentCents, plan.currency)}>{cardMoney(cents, plan.currency)}</span>}</dd>
       </div>
     </dl>
-    {sentCents === null ? <UnconfirmedGoalRing /> : <GoalRing plan={plan} evaluatedOn={evaluatedOn} sentCents={sentCents} cents={cents} identifiedOnly={status !== "complete"} />}
-    {estimate && <TransferEstimate forecast={estimate} currency={plan.currency} />}
+    {sentCents === null ? <UnconfirmedGoalRing /> : <GoalRing plan={plan} evaluatedOn={evaluatedOn} sentCents={sentCents} cents={cents} additional={estimate?.additional} reveal={!sameGoal || previous?.cents !== sentCents} identifiedOnly={status !== "complete"} />}
+
     <footer className="contribution-card-footer">
       <button type="button" className="contribution-amount-toggle" data-mode={showRemaining ? "remaining" : "goal"} onClick={() => setShowRemaining(value => !value)}
         aria-label={`${amountLabel}: ${amount}. Show ${showRemaining ? "personal goal" : "remaining amount"}`}>
@@ -91,53 +96,41 @@ function TransferGoalCard({ plan, previous, evaluatedOn, onOpen }: { plan: Contr
       </button>
       <TransferHistoryButton onOpen={onOpen} />
     </footer>
+    {estimate && remainingCents !== null && <div className="contribution-estimate-line"><span>Remaining after estimate <strong>{cardMoney(Math.max(0,remainingCents-estimate.additional),plan.currency)}</strong></span><small>Estimated additional transfers: {money(estimate.additional, plan.currency)}</small></div>}
   </article>;
 }
 
 function TransferGoalDetails({ plan, evaluatedOn }: { plan: ContributionCard; evaluatedOn: string }) {
   const goal = plan.sourcePersonalGoal;
   const remaining = goalRemaining(goal, plan.goalCents);
+  const [tab,setTab] = useState<"recorded"|"estimated">("recorded");
+  const forecast = estimateTransfers(plan,evaluatedOn,localToday());
   return <div className="contribution-details">
-    <p>Only posted transfers with an identified destination count toward this goal.</p>
+    <details className="goal-evidence"><summary>Coverage information</summary><p>Only posted transfers with an identified destination count toward this goal.</p>
     {goal.status === "partial" && <p>Partial transfer history. The amounts shown are the transfers recorded so far.</p>}
-    <dl className="contribution-detail-summary">
-      <div><dt>Transfers sent</dt><dd>{goal.sentCents === null ? "Not established" : money(goal.sentCents, plan.currency)}</dd></div>
+    {goal.warnings.length>0 && <ul>{[...new Set(goal.warnings.map(transferWarning))].map(w=><li key={w}>{w}</li>)}</ul>}
+    </details><dl className="contribution-detail-summary">
+      <div><dt>Recorded</dt><dd>{goal.sentCents === null ? "Not established" : money(goal.sentCents, plan.currency)}</dd></div>
       <div className="contribution-personal-target"><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
       <div><dt>{goal.status === "partial" && goal.sentCents !== null ? "Remaining based on observed transfers" : "Remaining to send"}</dt><dd>{remaining === null ? "Not established" : money(remaining, plan.currency)}</dd></div>
       {goal.sentCents !== null && <div><dt>{goal.status === "complete" ? "Progress" : "Recorded progress"}</dt><dd>{formattedPercent(goal.sentCents / plan.goalCents * 100)}</dd></div>}
       <div><dt>Deadline</dt><dd><time dateTime={plan.deadline}>{date(plan.deadline)}</time></dd></div>
       <div><dt>Evaluated on</dt><dd><time dateTime={evaluatedOn}>{date(evaluatedOn)}</time></dd></div>
     </dl>
-    <RecordedTransfers goal={goal} currency={plan.currency} />
+    {plan.kind !== "resp" && <div className="history-tabs" role="group" aria-label="Transfer history"><button type="button" aria-pressed={tab==="recorded"} onClick={()=>setTab("recorded")}>Recorded</button><button type="button" aria-pressed={tab==="estimated"} onClick={()=>setTab("estimated")}>Estimated</button></div>}
+    {tab==="recorded" ? <RecordedTransfers goal={goal} currency={plan.currency} showWarnings={false} /> : forecast ? <section className="estimate-schedule"><h3>Estimated additional transfers: {money(forecast.additional,plan.currency)}</h3>{forecast.series.map(series=><section key={series.ids[0]}><h4>{series.cadence} · {money(series.amount,plan.currency)}</h4><ul>{series.future.map(day=><li key={day}><time dateTime={day}>{date(day)}</time><strong>{money(series.amount,plan.currency)}</strong></li>)}</ul></section>)}</section> : <p>No active series established.</p>}
     {plan.weeklyForecast && <details className="contribution-forecast"><summary>Weekly plan assumption</summary><p>{plan.weeklyForecast.count} planned transfers of {money(plan.weeklyForecast.amountCents, plan.currency)}. Recorded progress excludes planned amounts.</p></details>}
   </div>;
 }
 
-function TransferEstimate({forecast, currency}: {forecast: NonNullable<ReturnType<typeof estimateTransfers>>; currency: string}) {
-  const dates = [...forecast.rows.map(row => row.date), ...forecast.future];
-  const start = Date.parse(dates[0]), end = Date.parse(dates[dates.length - 1]);
-  const total = forecast.rows.reduce((sum, row) => sum + row.amountCents, forecast.additional);
-  let running = 0;
-  const points = dates.map((date, index) => {
-    running += forecast.rows[index]?.amountCents ?? forecast.amount;
-    return `${4 + 292 * (Date.parse(date) - start) / (end - start)},${66 - 60 * running / total}`;
-  });
-  return <figure className="contribution-forecast">
-    <figcaption>Estimated additional transfers: {money(forecast.additional, currency)}</figcaption>
-    <svg width="100%" height="72" viewBox="0 0 300 72" role="img" aria-label="Posted transfers in a solid line and estimated transfers in a dashed line">
-      <polyline fill="none" stroke="currentColor" strokeWidth="3" points={points.slice(0, forecast.rows.length).join(" ")} />
-      <polyline fill="none" stroke="var(--green)" strokeWidth="3" strokeDasharray="5 4" points={points.slice(forecast.rows.length - 1).join(" ")} />
-    </svg><small>{forecast.future.length} estimated transfers of {money(forecast.amount, currency)} through {forecast.future.at(-1)}.</small>
-  </figure>;
-}
-
-function RecordedTransfers({ goal, currency }: { goal: SourcePersonalGoal; currency: string }) {
+function RecordedTransfers({ goal, currency, showWarnings = true }: { goal: SourcePersonalGoal; currency: string; showWarnings?:boolean }) {
   const payments = [...goal.payments].sort((a, b) => b.date.localeCompare(a.date));
+  const months = [...new Set(payments.map(p=>p.date.slice(0,7)))];
   return <>
     {payments.length ? <section className="contribution-payments"><h3>Recorded transfers</h3>
-      <ul>{payments.map(row => <li key={row.id}><time dateTime={row.date}>{date(row.date)}</time><strong>{money(row.amountCents, currency)}</strong></li>)}</ul>
+      {months.map((month,i)=><details key={month} open={i===0}><summary>{new Intl.DateTimeFormat("en-CA",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(month+"-01T12:00:00Z"))}</summary><ul>{payments.filter(p=>p.date.startsWith(month)).map(row => <li key={row.id}><time dateTime={row.date}>{date(row.date)}</time><strong>{money(row.amountCents, currency)}</strong></li>)}</ul></details>)}
     </section> : <p>{goal.status === "complete" ? "No eligible transfers were sent during this period." : "The available records do not establish a transfer total."}</p>}
-    {goal.warnings.length > 0 && <section><h3>Source limitations</h3><ul>{[...new Set(goal.warnings.map(transferWarning))].map(w => <li key={w}>{w}</li>)}</ul></section>}
+    {showWarnings && goal.warnings.length > 0 && <section><h3>Source limitations</h3><ul>{[...new Set(goal.warnings.map(transferWarning))].map(w => <li key={w}>{w}</li>)}</ul></section>}
   </>;
 }
 

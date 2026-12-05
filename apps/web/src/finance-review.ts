@@ -4,11 +4,12 @@ import type { ContributionsSnapshot } from "./contributions";
 export type FinanceRow = ReturnType<typeof classifiedRows>[number];
 
 // This projection never changes the transaction register or its saved decisions.
+export type SavingKind = "rrsp" | "tfsa" | "resp" | "other";
 export function reviewRows(state: FinanceState, goals: ContributionsSnapshot | null) {
-  const payments = new Map<string, {date: string; amountCents: number; currency: string}>();
-  for (const plan of [...(goals?.plans ?? []), ...(goals?.tfsaTransfers ? [goals.tfsaTransfers] : []), ...(goals?.unallocatedTransfers ?? [])]) {
+  const payments = new Map<string, {date: string; amountCents: number; currency: string; kind: SavingKind}>();
+  for (const plan of [...(goals?.plans ?? []), ...(goals?.tfsaGoal ? [goals.tfsaGoal] : goals?.tfsaTransfers ? [{...goals.tfsaTransfers,kind:"tfsa" as const}] : []), ...(goals?.unallocatedTransfers ?? [])]) {
     for (const payment of plan.sourcePersonalGoal.payments)
-      payments.set(payment.id, {...payment, currency: plan.currency});
+      payments.set(payment.id, {...payment, currency: plan.currency, kind:plan.kind});
   }
   const bank = new Set(state.data?.accounts.filter(a => ["bank","depository"].includes(a.type)).map(a => a.id));
   return classifiedRows(state).map(row => {
@@ -18,25 +19,29 @@ export function reviewRows(state: FinanceState, goals: ContributionsSnapshot | n
       (row.nature === "investment" || row.nature === "transfer") && bank.has(row.accountId);
     if (row.status === "posted" && row.outflowCents > 0 && !row.duplicateCandidate &&
         (savingsDecision || (paired && (!row.reviewed || row.nature === "transfer" || row.nature === "investment")))) {
-      return {...row, category: "savings-investments" as const, nature: "transfer" as const, identifiedSaving: true};
+      return {...row, category: "savings-investments" as const, nature: "transfer" as const, identifiedSaving: true, savingKind:paired ? payment.kind : "other" as const};
     }
-    if (row.nature === "refund" && !row.reviewed) return {...row, nature: "review" as const, identifiedSaving: false};
-    return {...row, identifiedSaving: false};
+    if (row.nature === "refund" && !row.reviewed) return {...row, nature: "review" as const, identifiedSaving: false, savingKind:"other" as const};
+    return {...row, identifiedSaving: false, savingKind:"other" as const};
   });
 }
 
 export type ReviewRow = ReturnType<typeof reviewRows>[number];
-export function savingsForPeriod(rows: ReviewRow[], from: string, to: string, account: string, currency: string) {
+export function savingsComposition(rows: ReviewRow[], from: string, to: string, account: string, currency: string) {
   const seen = new Set<string>();
+  const parts: Record<SavingKind,number> = {tfsa:0, rrsp:0, resp:0, other:0};
   let cents = 0;
   for (const row of rows) {
     if (!row.identifiedSaving || row.date < from || row.date > to || row.currency !== currency ||
         (account && row.accountId !== account) || seen.has(row.id)) continue;
     seen.add(row.id);
     cents += row.outflowCents;
+    parts[row.savingKind] += row.outflowCents;
   }
-  return seen.size ? cents : null;
+  return {total:seen.size ? cents : null, parts};
 }
+
+export function savingsForPeriod(...scope: Parameters<typeof savingsComposition>) { return savingsComposition(...scope).total; }
 
 const groups: Partial<Record<ExpenseCategory,string>> = {
   groceries: "Food", restaurants: "Food", housing: "Home & Bills", mortgage: "Home & Bills",
