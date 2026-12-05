@@ -77,3 +77,34 @@ test('comparison separates budget room, listing price reduction, fees and realiz
  assert.equal(c.items[1].budgetHeadroomCad,null);assert.equal(c.items[1].monthlyStrataFeeCad.value,null);
  await assert.rejects(s.compare({listingIds:['synthetic-listing','synthetic-listing']}));await assert.rejects(s.compare({listingIds:['synthetic-listing','missing']}));
 });
+
+test('property decisions retain historical choices and clear without losing history', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'fh-property-decisions-'));
+  const store = new PropertyStore(dir);
+  const listingId = fixture().listingId;
+  await store.ingest(fixture());
+  const readCard = async () => (await new PropertyStore(dir).read()).cards[0];
+  assert.equal((await readCard()).followStatus, 'none');
+  for (const [i, followed] of [true, false].entries()) {
+    const historical = {requestId:'old-'+i, listingId, followed, revision:i+1, recordedAt:at};
+    await writeFile(join(dir,'following-'+String(i).repeat(64)+'.json'), JSON.stringify(historical));
+    assert.equal((await readCard()).followStatus, followed ? 'following' : 'not-following');
+  }
+  let revision = 2;
+  for (const followStatus of ['none', 'not-following', 'following', 'none']) {
+    const input = {listingId, followStatus, expectedRevision:revision, requestId:'new-'+revision};
+    await store.setFollowing(input);
+    assert.equal((await store.setFollowing(input)).duplicate, true);
+    const card = await readCard();
+    assert.equal(card.followStatus, followStatus);
+    assert.equal(card.followed, followStatus === 'following');
+    await assert.rejects(store.setFollowing({...input, followStatus:followStatus === 'none' ? 'not-following' : 'none'}), PropertyConflict);
+    revision++;
+  }
+  const invalid = {listingId, expectedRevision:revision, requestId:'invalid'};
+  await assert.rejects(store.setFollowing({...invalid, followStatus:'all'}));
+  await assert.rejects(store.setFollowing({...invalid, followStatus:'none', followed:true}));
+  const state = await store.read();
+  assert.equal(state.followingHistory.length, revision);
+  assert.equal(state.observations.length, 1);
+});

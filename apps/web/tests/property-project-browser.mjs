@@ -16,20 +16,20 @@ server.listen(0, "127.0.0.1"); await once(server, "listening");
 const base = `http://127.0.0.1:${server.address().port}/familyhub/`;
 const browser=await chromium.launch({headless:true, ...(process.platform === 'win32' ? {channel:'chrome'} : {})});
 try {
- for(const width of [390,1100]){
-  const context=await browser.newContext({viewport:{width,height:844}}),page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ for(const width of [320,390,1100]){
+  const context=await browser.newContext({viewport:{width,height:844},colorScheme:width===390?'dark':'light',reducedMotion:'reduce'}),page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>localStorage.setItem('familyhub.worker.v1',JSON.stringify({Endpoint:'https://synthetic-worker.invalid',ApiKey:'synthetic-key'})));
   const at=new Date().toISOString(),fact=value=>({value,sourceUrl:value===null?null:'https://example.com/listing',checkedAt:value===null?null:at,note:'Synthetic evidence'});
-  const card=(id)=>({id,listingId:id,observedAt:at,address:'Adresse fictive '+id,url:'https://example.com/listing',status:'active',statusEvidence:fact('active'),priceCad:fact(1500000),bedrooms:fact(3),lowerLonsdale:fact(true),separateEntrances:fact(id==='a'?true:null),airbnb:{status:'unknown',evidence:[]},followed:false,changes:[]});
+  const card=(id)=>({id,listingId:id,observedAt:at,address:'Adresse fictive '+id,url:'https://example.com/listing',status:'active',statusEvidence:fact('active'),priceCad:fact(1500000),bedrooms:fact(3),lowerLonsdale:fact(true),separateEntrances:fact(id==='a'?true:null),airbnb:{status:'unknown',evidence:[]},followStatus:'none',followed:false,changes:[]});
   const cards=[card('b'),card('a')];let revision=0,mode='ready',writes=0; let releaseInitial; const initialGate=new Promise(resolve=>releaseInitial=resolve);
   await page.route('https://synthetic-worker.invalid/**',async route=>{
    const path=new URL(route.request().url()).pathname;
-   if(path==='/property-project/following'){writes++;const input=route.request().postDataJSON();if(input.expectedRevision!==revision)return route.fulfill({status:409,json:{error:'Conflict'}});cards.find(c=>c.listingId===input.listingId).followed=input.followed;revision++;return route.fulfill({json:{revision}});}
+   if(path==='/property-project/following'){writes++;const input=route.request().postDataJSON();if(input.expectedRevision!==revision)return route.fulfill({status:409,json:{error:'Conflict'}});assert.ok(['none','following','not-following'].includes(input.followStatus));Object.assign(cards.find(c=>c.listingId===input.listingId),{followStatus:input.followStatus,followed:input.followStatus==='following'});revision++;return route.fulfill({json:{revision}});}
    if(path==='/property-project/comparison')return route.fulfill({json:{items:[...cards].reverse().map(c=>({...c,budgetHeadroomCad:200000,askingPriceReductionCad:0}))}});
    if(path==='/property-project'){await initialGate;return route.fulfill({status:mode==='offline'?503:200,json:{cards:mode==='empty'?[]:cards,followingRevision:revision}});}
    return route.fulfill({json:{status:'ok',capabilities:[],items:[],records:[],jobs:[],state:'idle'}});
   });
-  await page.goto(base+'?view=property');await page.getByRole('status',{name:'Loading properties'}).waitFor();
+  await page.goto(base+'?view=projects');await page.getByRole('button',{name:'Property search',exact:true}).click();await page.getByRole('status',{name:'Loading properties'}).waitFor();
   assert.equal(await page.locator('.project-card-loading').count(),2);
   const details=page.locator('.project-search-details');
   assert.ok(!(await details.getByText('Lower Lonsdale',{exact:true}).isVisible()));
@@ -42,12 +42,30 @@ try {
   assert.deepEqual(await page.locator('article.property-card h2').allTextContents(), ['Adresse fictive a','Adresse fictive b']);
   assert.equal(await page.getByText('Illustration · No listing photo',{exact:true}).count(),2);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-  await page.getByRole('button',{name:'Follow Adresse fictive a',exact:true}).click();await page.getByRole('button',{name:'Unfollow Adresse fictive a',exact:true}).waitFor();assert.equal(writes,1);
-  await page.getByRole('button',{name:'Following',exact:true}).click();assert.equal(await page.locator('.property-card').count(),1);await page.getByRole('button',{name:'All',exact:true}).click();
+  const decision=page.getByRole('combobox',{name:'Follow status for Adresse fictive a'});
+  const filter=name=>filters.getByRole('button',{name,exact:true});
+  const choose=async value=>{
+    await decision.selectOption(value);
+    await page.waitForFunction(v=>{const el=document.getElementById('decision-a');return el && !el.disabled && el.value===v;},value);
+  };
+  await filter('None').click();assert.equal(await page.locator('.property-card').count(),2);
+  await decision.focus();assert.ok(await decision.evaluate(el=>el===document.activeElement));
+  await decision.press('End');
+  await page.waitForFunction(()=>!document.getElementById('decision-a'));
+  assert.equal(await filter('None').evaluate(el=>el===document.activeElement),true);
+  await filter('Not following').click();assert.equal(await decision.inputValue(),'not-following');
+  await page.reload();await decision.waitFor();assert.equal(await decision.inputValue(),'not-following');
+  await filter('Following').click();assert.equal(await page.locator('.property-card').count(),0);
+  await filter('All').click();await choose('following');
+  await filter('Following').click();assert.equal(await page.locator('.property-card').count(),1);
+  await filter('All').click();await choose('none');await page.reload();await decision.waitFor();
+  await filter('None').click();assert.equal(await page.locator('.property-card').count(),2);
+  await filter('Not following').click();assert.equal(await page.locator('.property-card').count(),0);
+  await filter('All').click();assert.equal(writes,3);
   await page.getByRole('button',{name:'Adresse fictive a',exact:true}).click();await page.getByRole('dialog').waitFor();assert.ok(await page.getByRole('dialog').getByText('Saved listings show asking prices. Use completed sales to assess the asking price.').isVisible());await page.keyboard.press('Escape');assert.equal(await page.locator('dialog[open]').count(),0);
   await page.getByLabel('Compare this property').nth(0).check();await page.getByLabel('Compare this property').nth(1).check();await page.getByRole('button',{name:'Compare (2/3)',exact:true}).click();await page.getByRole('dialog').waitFor();assert.ok(await page.getByText('Below budget',{exact:true}).isVisible());await page.getByRole('button',{name:'Close',exact:true}).click();
-  await mkdir('output/property-ui',{recursive:true});await page.screenshot({path:`output/property-ui/property-${width}.png`,fullPage:true});
-  mode='offline';await page.getByRole('button',{name:'Refresh properties'}).click();await page.getByRole('alert').waitFor();assert.equal(await page.locator('.property-card').count(),2);assert.equal(writes,1);
+  await mkdir('output/playwright/property-ui',{recursive:true});await page.screenshot({path:`output/playwright/property-ui/property-${width}.png`,fullPage:true});
+  mode='offline';await page.getByRole('button',{name:'Refresh properties'}).click();await page.getByRole('alert').waitFor();assert.equal(await page.locator('.property-card').count(),2);assert.equal(writes,3);
   mode='empty';await page.getByRole('button',{name:'Refresh properties'}).click();await page.getByText('No properties in this selection.').waitFor();assert.equal(await page.locator('.property-card').count(),0);
   await page.getByRole('button',{name:'Projects',exact:true}).first().click();await page.getByRole('button',{name:'Property search',exact:true}).waitFor();
   const projects=page.locator('.project-showcase-card');
