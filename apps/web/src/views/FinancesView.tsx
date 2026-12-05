@@ -181,6 +181,7 @@ export default function FinancesView({
         url.searchParams.set("tab", view);
         url.searchParams.delete("record");
         history.replaceState(history.state, "", url);
+        requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
     }
     const [operationSort, setOperationSort] = useState<"date" | "amount">("date");
     function showOperations() { setOperationsOpen(true); requestAnimationFrame(() => document.getElementById("finance-operations-title")?.focus()); }
@@ -221,14 +222,14 @@ export default function FinancesView({
     function closeCategory() {
         setCategoryPayments(null);
         requestAnimationFrame(() => {
-            // A saved category can move out of the leading five; return to it without focusing a hidden control.
+            // Restoring focus also needs a visible destination when the last payment leaves a category.
             const current = tab === "expenses" ? [...document.querySelectorAll<HTMLButtonElement>(".finance-expense-charts [data-finance-bar]")].find(el => el.dataset.financeBar === categoryPayments) : null;
             if (current) {
                 const disclosure = current.closest<HTMLDetailsElement>(".finance-more-categories");
                 if (disclosure) disclosure.open = true;
                 current.focus();
             } else if (categoryTrigger.current?.isConnected && categoryTrigger.current.getClientRects().length) categoryTrigger.current.focus();
-            else (document.querySelector<HTMLElement>(tab === "trends" ? "#trends-month-title, .trend-months button.selected" : ".finance-expense-charts [data-finance-bar]") ?? document.querySelector<HTMLElement>(".finance-category-total button"))?.focus();
+            else (document.querySelector<HTMLElement>(tab === "trends" ? "#trends-month-title, .trend-months button.selected" : ".finance-expense-charts [data-expense-group] > summary") ?? document.querySelector<HTMLElement>(".finance-category-total button"))?.focus();
         });
     }
     const [bundle, setBundle] = useState<unknown>(null),

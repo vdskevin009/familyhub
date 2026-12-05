@@ -27,7 +27,7 @@ export function SavingsCard({composition,currency,label,period}: {composition:Re
   const kinds = (["tfsa","rrsp","resp","other"] as const).filter(k=>k!=="other"||parts.other>0);
   return <section className="surface view-stack savings-composition" aria-label={label}><h3>Savings</h3>
     <strong>{total===null ? "Not established" : money(total,currency)}</strong><small>Identified outgoing transfers · {period}</small>
-    {total!==null && <><div className="savings-strip" aria-hidden="true">{kinds.map(k=><i key={k} data-kind={k} style={{width:parts[k]/total*100+"%"}}/>)}</div>
+    {total!==null && <><div className="savings-strip" aria-hidden="true">{kinds.map(k=><i key={k} data-kind={k} style={{width:(total > 0 ? parts[k]/total*100 : 0)+"%"}}/>)}</div>
     <dl>{kinds.map(k=><div key={k}><dt><i data-kind={k} aria-hidden="true"/>{k==="other"?"Other savings":k.toUpperCase()}</dt><dd>{money(parts[k],currency)}</dd></div>)}</dl></>}
   </section>;
 }

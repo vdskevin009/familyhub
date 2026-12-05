@@ -153,9 +153,14 @@
 .contribution-payments summary,.goal-evidence summary{cursor:pointer;padding:.6rem 0}
 .contribution-sheet time,.contribution-sheet li strong{white-space:nowrap}
 .estimate-schedule ul{padding:0}.estimate-schedule li{display:flex;justify-content:space-between;gap:.5rem}
-@media(prefers-reduced-motion:no-preference){.estimated-ring-arc[data-reveal=true]{animation:forecast-in .3s ease-out both}.app-sheet.contribution-sheet[open]{animation:history-up .22s ease-out}@keyframes forecast-in{from{opacity:0}to{opacity:1}}@keyframes history-up{from{transform:translateY(18px)}to{transform:translateY(0)}}}
+@media(prefers-reduced-motion:no-preference){.estimated-ring-arc[data-reveal=true]{animation:forecast-in .3s ease-out both}.app-sheet.contribution-sheet[open][data-enter=pointer]{animation:history-up .22s ease-out}@keyframes forecast-in{from{opacity:0}to{opacity:1}}@keyframes history-up{from{transform:translateY(18px)}to{transform:translateY(0)}}}
 @media(prefers-color-scheme:dark){.contributions-view,.contribution-sheet{--estimate-sand:#efcf90;--recorded-blue:#83beed}}
 [data-theme=dark] .contributions-view,[data-theme=dark] .contribution-sheet{--estimate-sand:#efcf90;--recorded-blue:#83beed}
 
 .contribution-card-footer [data-mode=remaining] strong {color:var(--recorded-blue,#3675ae)}
 .contribution-ring-number {color:var(--ink)}
+
+/* In a narrow two-column dashboard card, keep both controls reachable at large text sizes. */
+.contribution-card-footer { flex-wrap:wrap; }
+.contribution-card-footer .contribution-amount-toggle { flex:0 0 auto; max-width:100%; }
+.contribution-card-footer .contribution-open { margin-left:auto; }

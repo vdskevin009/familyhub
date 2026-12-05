@@ -160,7 +160,7 @@ try {
     await dialog.waitFor();
     if (!baseline) {
       assert.equal(await dialog.getAttribute("data-enter"), "instant");
-      assert.equal(await dialog.evaluate(el => getComputedStyle(el).animationName), motion === "reduce" ? "none" : "history-up");
+      assert.equal(await dialog.evaluate(el => getComputedStyle(el).animationName), "none");
     }
     for (const k of ["Tab", "Shift+Tab", "Tab"]) {
       await page.keyboard.press(k);
@@ -174,7 +174,7 @@ try {
     await dialog.waitFor();
     if (!baseline) {
       const appearance = await dialog.evaluate(el => ({ animation: getComputedStyle(el).animationName, duration: parseFloat(getComputedStyle(el).animationDuration) * 1000 }));
-      assert.equal(appearance.animation, motion === "reduce" ? "none" : "sheet-enter");
+      assert.equal(appearance.animation, motion === "reduce" ? "none" : "history-up");
       assert.ok(appearance.duration <= 235);
     }
     if (width === 390) await capture(page, "contributions-details-" + key);

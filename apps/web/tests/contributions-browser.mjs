@@ -311,9 +311,14 @@ try {
     assert.equal(await dialog.locator(".estimate-schedule li").count(),2);
     await page.keyboard.press("Escape");
     for (const [example,count] of [["multi-series",2],["ambiguous-series",1]]) {
-      await reload(example);await show.click();
+      await reload(example); await show.focus(); await page.keyboard.press("Enter");
+      const months=dialog.locator(".contribution-payments details");
+      assert.equal(await months.first().evaluate(el=>el.open),true);
+      assert.equal(await months.nth(1).evaluate(el=>el.open),false);
+      if (example==="multi-series" && width<=390) await dialog.screenshot({path:resolve(output,`history-recorded-${width}-${motion}.png`)});
       await dialog.getByRole("button",{name:"Estimated",exact:true}).click();
       assert.equal(await dialog.locator(".estimate-schedule h4").count(),count);
+      if (example==="multi-series" && width<=390) await dialog.screenshot({path:resolve(output,`history-estimated-${width}-${motion}.png`)});
       await page.keyboard.press("Escape");
     }
     if(width <= 390) await rrsp.screenshot({path:resolve(output,`estimated-rrsp-${width}-${motion}.png`)});

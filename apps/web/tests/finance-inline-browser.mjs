@@ -142,7 +142,7 @@ try {
         assert.equal(saved.decisions.refund.note, initial.decisions.refund.note); assert.equal(requests.at(-1).allSameName, false);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); assert.equal(await sheet.evaluate(el => el.scrollWidth > el.clientWidth), false);
         await sheet.screenshot({ path: join(output, `inline-${width}.png`) }); await sheet.getByRole("button", { name: "Close category", exact: true }).click();
-        await page.waitForFunction(() => document.activeElement?.hasAttribute("data-finance-bar") && document.activeElement.getClientRects().length > 0);
+        await page.waitForFunction(() => document.activeElement?.matches("[data-finance-bar], [data-expense-group] > summary, .finance-category-total button") && document.activeElement.getClientRects().length > 0);
         assert.deepEqual(errors, []); await context.close(); console.log(`PASS inline batches, partial progress, replay, conflicts, next focus, notes/audit, same-name exclusions and undo at ${width}px`);
     }
 } finally { if (browser) await browser.close(); await new Promise(r => server.close(r)); await rm(temp, { recursive: true, force: true }); }
