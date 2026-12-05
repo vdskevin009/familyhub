@@ -424,7 +424,11 @@ try {
         await page.getByRole("button",{name:"Back to spending",exact:true}).click();
         await revealCategory("recreation"); assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Recreation and sports.*20\.00/s);
         await openFinanceRegister(page);
-        await page.getByLabel("Search", { exact: true }).fill("");
+        // Opening Operations schedules focus on its heading. Settle that transition before clearing the merchant filter.
+        await page.waitForFunction(() => document.activeElement?.id === "finance-operations-title");
+        const merchantFilter = page.getByLabel("Search", { exact: true });
+        await merchantFilter.fill("");
+        assert.equal(await merchantFilter.inputValue(), "");
         // Explicitly classify both sides; show directions separately, never a 1,000 total.
         await openFinanceRegister(page);
         await page.getByLabel("Transactions shown", { exact: true }).selectOption("excluded");
