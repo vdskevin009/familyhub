@@ -189,6 +189,8 @@ Testing. Courses exposes only Achats, retaining per-purchase comparisons and ori
 
 ## Gmail plugin migration - FH-MAIL-008
 
+Claims may recognize the exact pre-turn service-tier notice and optional following fallback-metadata notice for its verified priority model. Neither is source evidence. Unknown warnings, missing or mismatched tool results and changed isolation evidence fail the attempt; only fixed diagnostic flags describe rejected events (#309).
+
 Claims collection requires fresh, matching configuration and full plugin inventories before and after each Gmail read. The official plugin inventory may take up to 120 seconds per phase. Configuration remains bounded at 60 seconds, the Gmail action at 120 seconds, and the batch at 15 minutes. Missing or changed evidence and an explicitly partial catalogue reject the batch (#309).
 
 In progress. Replace the requested account's Gmail retrieval through the connected plugin while preserving invoices, Important Mail, emailed Blue Cross tables, groceries, original attachments, history/coverage, source identities, deduplication and manual decisions. A local opt-in runtime now connects account-bound plugin retrieval, immutable plans, existing collector/manual routes and original-byte cache/downloads. Source selection fails closed after activation; default legacy remains only for unselected installations. Synthetic lifecycle/security/browser tests cover stale state, cancellation and no-fallback behavior. No production policy, credential, schedule or deployment has changed. Full orchestration, attachment persistence, source parity, browser fallback and cutover remain pending. See [scope, limits and acceptance gates](docs/GMAIL-PLUGIN-MIGRATION.md).
