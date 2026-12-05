@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const scenarios = {
+  review: 'paired review and undo never release held source coverage or create an invoice',
   calendar: 'fresh invoice metadata resolves an old calendar hold, preserves billing and never invents an invoice',
   progress: 'held invoices preserve verified coverage while new scans progress and bounded retries rotate',
   history: 'a held historical source survives restart and recovers with its original historical purpose',
@@ -90,7 +91,25 @@ if (process.argv[2] !== '--fixture') {
   api.configureInvoiceMailAccess({ accounts: async () => [{ ...account, sourceMode: 'plugin', collections: ['invoices'] }],
     status: () => ({ busy: false, sourceMode: 'plugin' }), attachment: forbidden });
 
-  if (process.argv[3] === 'calendar') {
+  if (process.argv[3] === 'review') {
+    await seed();
+    const original = held('synthetic-held-message');
+    await run(planAt(at), { messages: [original.message], holds: [original.hold], incremental: [original.message.id] });
+    const before = await api.invoiceSnapshot();
+    const [review] = before.heldReview;
+    assert.deepEqual(review.preview, { subject: 'Synthetic receipt', sender: 'billing@example.test', receivedAt: new Date(at*1000).toISOString() });
+    assert.deepEqual(Object.keys(review).sort(), ['key','preview','dismissed','attachmentTypes','attachmentCount'].sort());
+    await assert.rejects(api.setHeldMessageDismissed('0'.repeat(64), true), /changed/);
+    await api.setHeldMessageDismissed(review.key, true);
+    await api.initializeInvoices(true);
+    const excluded = await api.invoiceSnapshot();
+    assert.equal(excluded.heldReview[0].dismissed, true);
+    assert.deepEqual(excluded.coverage, before.coverage);
+    assert.deepEqual(excluded.items, before.items);
+    assert.deepEqual(planAt(at+86400).heldMessageIds, [original.message.id]);
+    await api.setHeldMessageDismissed(review.key, false);
+    assert.deepEqual((await api.invoiceSnapshot()).heldReview, before.heldReview);
+  } else if (process.argv[3] === 'calendar') {
     const id='fixture-event', invite=held(id);
     invite.message.payload.headers=raw(id,'','Appointment confirmation').payload.headers;
     const note=raw(id,'Your appointment is booked.','Appointment confirmation').payload;

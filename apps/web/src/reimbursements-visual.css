@@ -140,3 +140,21 @@
 .claims-review-sheet .reconcile-date-scope { margin:.5rem 0; font-size:.85rem; color:var(--muted); }
 .claims-review-sheet .reconcile-notice-summary p { margin:.25rem 0 0; color:var(--muted); }
 .claims-review-sheet .reconcile-suggested-list > summary { cursor:pointer; padding:.75rem 0; }
+
+.gmail-source-row, .gmail-review-item {
+  display: flex; align-items: center; gap: .65rem; width: 100%; min-height: 44px; text-align: start;
+  border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); color: inherit; padding: .55rem .8rem;
+}
+.gmail-source-row svg { flex: none; color: #2067b7; }
+[data-theme="dark"] .gmail-source-row svg { color: #89bbff; }
+.gmail-source-row small, .gmail-review-item small { display: block; }
+.gmail-source-review { display: grid; gap: .55rem; min-width: 0; }
+.gmail-source-review h3, .gmail-source-review p, .gmail-source-review dl, .gmail-source-review dd { margin: 0; }
+.gmail-source-review dd, .gmail-source-review h3, .gmail-review-item { overflow-wrap: anywhere; }
+.gmail-source-review dt { font-size: .85em; }
+.gmail-review-item { flex-direction: column; align-items: flex-start; gap: .15rem; }
+.gmail-source-review p:empty { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .gmail-source-review { animation: gmail-source-appear .16s ease-out; }
+  @keyframes gmail-source-appear { from { opacity: .3; transform: translateY(.35rem); } }
+}

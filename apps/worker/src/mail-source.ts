@@ -3,7 +3,8 @@ import type { credentials, accessToken, gmail } from "./gmail-client.js";
 export type MailAccount = Readonly<{ email: string; label: string }>;
 export type MailSession = { read<T>(path: string): Promise<T> };
 export type HeldMailOriginal = { attachmentId: string; filename: string; mimeType: string; size: number; reason: "unsupported_attachment" };
-export type HeldMailMessage = { messageId: string; attachments: HeldMailOriginal[]; queries: string[] };
+export type HeldMailPreview = { subject: string; sender: string; receivedAt: string };
+export type HeldMailMessage = { preview?: HeldMailPreview; messageId: string; attachments: HeldMailOriginal[]; queries: string[] };
 /** Exact source evidence exists, but its originals are unavailable through this connector. */
 export class HeldMailSourceError extends Error {
   constructor(readonly messageId: string) { super("Source message is held until its original attachments are available."); }

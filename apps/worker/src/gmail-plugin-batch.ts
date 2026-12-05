@@ -232,6 +232,13 @@ export function createPluginBatchTransport(input: unknown, expectedAccount: stri
     if (attachment) { const data = attachments.get(attachmentKey(attachment[1], attachment[2])); check(data); return structuredClone(data) as T; }
     return fail();
   };
-  return { account: expectedAccount, token, gmail, held: [...held.values()].map(entry => ({ ...structuredClone(entry),
-    queries: [...queries.values()].filter(query => query.pages.some(page => page.messageIds.includes(entry.messageId))).map(query => query.q) })) };
+  return { account: expectedAccount, token, gmail, held: [...held.values()].map(entry => {
+    const parent = messages.get(entry.messageId)!;
+    const header = (name: string) => parent.payload?.headers?.find(h => h.name.toLowerCase() === name)?.value.trim();
+    const subject = header("subject"), sender = header("from");
+    const clean = (value: string | undefined) => value && value.length <= 320 && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(value);
+    return { messageId: entry.messageId, attachments: structuredClone(entry.attachments),
+      ...(subject && sender && clean(subject) && clean(sender) ? { preview: { subject, sender, receivedAt: new Date(Number(parent.internalDate)).toISOString() } } : {}),
+      queries: [...queries.values()].filter(query => query.pages.some(page => page.messageIds.includes(entry.messageId))).map(query => query.q) };
+  }) };
 }

@@ -293,7 +293,12 @@ export function syncDesjardins(config: WorkerConfig, apply: boolean): Promise<De
   return request(config, "/desjardins/sync", { method: "POST", body: JSON.stringify({ apply }) }, 6 * 60_000);
 }
 
+export type HeldMessageReview = {
+  key: string; dismissed: boolean; attachmentCount: number; attachmentTypes: string[];
+  preview?: { subject: string; sender: string; receivedAt: string };
+};
 export type InvoiceSnapshot = {
+  heldReview?: HeldMessageReview[];
   items: ReimbursementItem[]; busy: boolean; setupRequired: boolean; sourceMode?: "plugin" | "legacy"; sourcePolicyWarning?: string;
   reconciliations: ReconciliationCase[]; cleanupSuggestions: CleanupSuggestion[];
   importantMail: ReimbursementItem[];
@@ -334,6 +339,7 @@ export async function fetchInvoices(config: WorkerConfig): Promise<InvoiceSnapsh
     ignoredUnmatchedReimbursements: Array.isArray(raw.ignoredUnmatchedReimbursements) ? raw.ignoredUnmatchedReimbursements : [],
     agentReviews: Array.isArray(raw.agentReviews) ? raw.agentReviews : [],
     ignoredExpenses: Array.isArray(raw.ignoredExpenses) ? raw.ignoredExpenses : [],
+    heldReview: Array.isArray(raw.heldReview) ? raw.heldReview : undefined,
     coverage: raw.coverage,
     failure: typeof raw.failure?.code === "string" ? { code: raw.failure.code } : undefined,
     diagnostics: raw.diagnostics,
@@ -344,6 +350,9 @@ export async function fetchInvoices(config: WorkerConfig): Promise<InvoiceSnapsh
     lastSuccess: raw.lastSuccess,
     error: raw.error
   };
+}
+export function reviewHeldMessage(config: WorkerConfig, key: string, dismissed: boolean): Promise<{ saved: boolean }> {
+  return request(config, "/invoices/held/review", { method: "POST", body: JSON.stringify({ key, dismissed }) });
 }
 export function collectInvoices(config: WorkerConfig): Promise<{ status: string }> {
   return request(config, "/invoices/collect", { method: "POST" });

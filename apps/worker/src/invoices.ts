@@ -2,7 +2,7 @@ import { invoiceMailWithoutCalendar } from "./invoice-calendar.js";
 import type { MailAttachmentSource } from "./mail-attachment-cache.js";
 import type { MailRetrievalFailure } from "./mail-collection-runtime.js";
 import { legacyMailSource, type MailSource, type MailAccount, type HeldMailMessage } from "./mail-source.js";
-import { invoiceHistoryStart, invoiceHistoryVersion, healthReceiptRepairVersion, invoiceWindow, historyWindow, incrementalRequest, repairRequest, historyRequest, needsInvoiceUpgrade, upgradeCandidates, retryCandidates, planInvoiceMail, invoiceHeldMessages, mergeInvoiceHolds, type HeldInvoicePurpose, type InvoiceProgress, type InvoiceMailPlan } from "./mail-collection-plan.js";
+import { invoiceHistoryStart, invoiceHistoryVersion, healthReceiptRepairVersion, invoiceWindow, historyWindow, incrementalRequest, repairRequest, historyRequest, needsInvoiceUpgrade, upgradeCandidates, retryCandidates, planInvoiceMail, heldReviewKey, invoiceHeldMessages, mergeInvoiceHolds, type HeldInvoicePurpose, type InvoiceProgress, type InvoiceMailPlan } from "./mail-collection-plan.js";
 import { validatedNewInsurerPayments } from "./insurer-payment-intake.js";
 import type { LoginReason } from "./portal-login.js";
 import { automaticReplacement, hasManualAuthority, manualReasons, sourceIdentity } from "./ingestion-policy.js";
@@ -552,6 +552,21 @@ export async function initializeInvoices(readOnly = false): Promise<void> {
   }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("Invoice index is unreadable. Restore the index before collecting; it was not overwritten."); }
 }
+export async function setHeldMessageDismissed(key: unknown, dismissed: unknown): Promise<void> {
+  if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key) || typeof dismissed !== "boolean") throw new Error("Invalid message review decision.");
+  const accounts = (await invoiceMailAccess?.accounts() || []).filter(a => a.sourceMode === "plugin" && (!a.collections || a.collections.includes("invoices")));
+  await edit(() => {
+    if (busy || invoiceMailAccess?.status().busy) throw new Error("Wait for the current collection before reviewing a message.");
+    for (const account of accounts) {
+      const email = account.email.toLowerCase();
+      const hold = state.accounts[email]?.heldMessages?.find(h => heldReviewKey(email, h) === key);
+      if (!hold) continue;
+      if (dismissed) hold.dismissed = true; else delete hold.dismissed;
+      return;
+    }
+    throw new Error("The held source has changed. Refresh Claims before reviewing it.");
+  });
+}
 export async function invoiceSnapshot() {
   let accounts: { email: string; label: string; sourceMode?: "legacy" | "plugin"; collections?: ("invoices" | "groceries")[] }[] = [];
   try { accounts = invoiceMailAccess ? await invoiceMailAccess.accounts() : (await credentials()).accounts.map(({ email, label }) => ({ email, label })); } catch { /* Visible setup-required status. */ }
@@ -569,6 +584,14 @@ export async function invoiceSnapshot() {
   const signatures = new Map(reviewTargets(effectiveItems, reconciliation).map(target => [target.key, target.signature]));
   const reviews = state.reviews.filter(item => signatures.get(item.key) === item.signature);
   return { items: displayItems, reconciliations: reconciliation.cases.map(decorateWorkflowCase), ignoredExpenses: ignoredExpenses.map(decorateWorkflowCase), unmatchedReimbursements: reconciliation.unmatched, ignoredUnmatchedReimbursements, diagnostics: reconciliation.diagnostics,
+    heldReview: invoiceAccounts.filter(a => a.sourceMode === "plugin").flatMap(a => {
+      const email = a.email.toLowerCase();
+      return (state.accounts[email]?.heldMessages || []).map(h => ({
+        key: heldReviewKey(email, h), dismissed: h.dismissed === true,
+        attachmentTypes: [...new Set(h.attachments.map(part => part.mimeType))], attachmentCount: h.attachments.length,
+        ...(h.preview ? { preview: { subject: h.preview.subject, sender: h.preview.sender, receivedAt: h.preview.receivedAt } } : {})
+      }));
+    }),
     coverage: { since: "2025-06-01", heldMessages: invoiceAccounts.reduce((count, account) => count + (state.accounts[account.email.toLowerCase()]?.heldMessages?.length || 0), 0), complete: !mailStatus?.error && invoiceAccounts.length > 0 && invoiceAccounts.every(account => {
       const progress = state.accounts[account.email.toLowerCase()];
       return progress?.invoiceHistoryVersion === invoiceHistoryVersion && !progress.invoiceHistoryWindow && !progress.window && !progress.error && !progress.heldMessages?.length;
@@ -578,7 +601,8 @@ export async function invoiceSnapshot() {
     importantMail: effectiveItems.filter(item => item.AttentionLevel && item.AttentionLevel !== "none" && item.Status !== 4)
       .sort((a, b) => attentionRank[b.AttentionLevel] - attentionRank[a.AttentionLevel] || Date.parse(b.ReceivedAt) - Date.parse(a.ReceivedAt)),
     learning: { decisions: state.decisions.filter(item => !item.undoneAt).length, undoable: state.decisions.filter(item => !item.undoneAt).slice(-10).reverse() },
-    busy: busy || !!mailStatus?.busy, sourceMode: mailStatus?.sourceMode || "legacy", accounts, progress: state.accounts,
+    busy: busy || !!mailStatus?.busy, sourceMode: mailStatus?.sourceMode || "legacy", accounts, progress: Object.fromEntries(Object.entries(state.accounts).map(([email, progress]) =>
+      [email, progress.heldMessages ? { ...progress, heldMessages: progress.heldMessages.map(({ preview: _preview, dismissed: _dismissed, ...hold }) => hold) } : progress])),
     lastAttempt: mailStatus?.lastAttempt || state.lastAttempt, lastSuccess: state.lastSuccess,
     error: mailStatus?.error || state.error, failure: mailStatus?.failure, setupRequired: !invoiceAccounts.length,
     continuationReady: !mailStatus?.error && invoiceAccounts.length > 0 && invoiceAccounts.every(account => !state.accounts[account.email.toLowerCase()]?.error)
