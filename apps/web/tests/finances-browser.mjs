@@ -396,7 +396,7 @@ try {
         assert.equal(await page.getByLabel("From", { exact: true }).inputValue(), "2026-04-01");
         assert.equal(await page.getByLabel("To", { exact: true }).inputValue(), "2026-09-30");
         assert.match(await categoryBars.innerText(), /Travel.*124\.50/s);
-        await revealCategory("travel"); await categoryBars.getByRole("button", { name: /^Travel/ }).click();
+        await revealCategory("travel"); await categoryBars.locator('[data-finance-bar="travel"]').click();
         const travelSheet = page.getByRole("dialog", { name: "Payments · Travel", exact: true });
         await travelSheet.locator('[data-payment-id="groceries"]').click();
         await sheet.getByLabel("Category", { exact: true }).selectOption("groceries");

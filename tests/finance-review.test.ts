@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {estimateTransfers,goalRemaining} from "../apps/web/src/contribution-estimate";
-import {expenseGroup,reviewRows,savingsForPeriod} from "../apps/web/src/finance-review";
+import {expenseGroup,reviewRows,savingsComposition,savingsForPeriod} from "../apps/web/src/finance-review";
 import type {ContributionCard} from "../apps/web/src/contributions";
 import type {FinanceState} from "../apps/worker/src/finance-model";
 
@@ -85,4 +85,15 @@ test("two independent rhythms with equal amounts, jitter, and overlapping eviden
   assert.equal(new Set(ids).size,ids.length);
   assert.equal(result?.additional,1750);
   assert.equal(estimateTransfers(base,"2026-03-18","2026-03-18"),null);
+});
+
+test("savings composition counts a tagged contribution once and preserves other savings",()=>{
+  const base={accountId:"funding",date:days[0],currency:"CAD",outflowCents:325,status:"posted",description:"Funding transfer",hints:[],sources:[]};
+  const ids=["rrsp","tfsa","resp","other"];
+  const data={transactions:ids.map(id=>({...base,id})),accounts:[{id:"funding",type:"bank"}]};
+  const decisions={other:{nature:"transfer",category:"savings-investments",note:"",updatedAt:""}};
+  const card=(kind:"rrsp"|"tfsa"|"resp")=>({...plan(),kind,sourcePersonalGoal:{...plan().sourcePersonalGoal,payments:[{id:kind,date:days[0],amountCents:325}],sentCents:325}});
+  const rows=reviewRows({data,decisions} as unknown as FinanceState,{evaluatedOn:days[4],plans:[card("rrsp"),card("resp")],tfsaGoal:card("tfsa")});
+  assert.deepEqual(savingsComposition([...rows,rows[0]],days[0],days[0],"funding","CAD"),{total:1300,parts:{tfsa:325,rrsp:325,resp:325,other:325}});
+  assert.equal(savingsComposition(rows,days[1],days[4],"funding","CAD").total,null);
 });

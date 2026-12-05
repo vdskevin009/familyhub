@@ -108,6 +108,7 @@ function TransferGoalDetails({ plan, evaluatedOn }: { plan: ContributionCard; ev
   return <div className="contribution-details">
     <details className="goal-evidence"><summary>Coverage information</summary><p>Only posted transfers with an identified destination count toward this goal.</p>
     {goal.status === "partial" && <p>Partial transfer history. The amounts shown are the transfers recorded so far.</p>}
+    {goal.warnings.length>0 && <ul>{[...new Set(goal.warnings.map(transferWarning))].map(w=><li key={w}>{w}</li>)}</ul>}
     </details><dl className="contribution-detail-summary">
       <div><dt>Recorded</dt><dd>{goal.sentCents === null ? "Not established" : money(goal.sentCents, plan.currency)}</dd></div>
       <div className="contribution-personal-target"><dt>Personal goal</dt><dd>{money(plan.goalCents, plan.currency)}</dd></div>
@@ -117,19 +118,19 @@ function TransferGoalDetails({ plan, evaluatedOn }: { plan: ContributionCard; ev
       <div><dt>Evaluated on</dt><dd><time dateTime={evaluatedOn}>{date(evaluatedOn)}</time></dd></div>
     </dl>
     {plan.kind !== "resp" && <div className="history-tabs" role="group" aria-label="Transfer history"><button type="button" aria-pressed={tab==="recorded"} onClick={()=>setTab("recorded")}>Recorded</button><button type="button" aria-pressed={tab==="estimated"} onClick={()=>setTab("estimated")}>Estimated</button></div>}
-    {tab==="recorded" ? <RecordedTransfers goal={goal} currency={plan.currency} /> : forecast ? <section className="estimate-schedule"><h3>Estimated additional transfers: {money(forecast.additional,plan.currency)}</h3>{forecast.series.map(series=><section key={series.ids[0]}><h4>{series.cadence} · {money(series.amount,plan.currency)}</h4><ul>{series.future.map(day=><li key={day}><time dateTime={day}>{date(day)}</time><strong>{money(series.amount,plan.currency)}</strong></li>)}</ul></section>)}</section> : <p>No active series established.</p>}
+    {tab==="recorded" ? <RecordedTransfers goal={goal} currency={plan.currency} showWarnings={false} /> : forecast ? <section className="estimate-schedule"><h3>Estimated additional transfers: {money(forecast.additional,plan.currency)}</h3>{forecast.series.map(series=><section key={series.ids[0]}><h4>{series.cadence} · {money(series.amount,plan.currency)}</h4><ul>{series.future.map(day=><li key={day}><time dateTime={day}>{date(day)}</time><strong>{money(series.amount,plan.currency)}</strong></li>)}</ul></section>)}</section> : <p>No active series established.</p>}
     {plan.weeklyForecast && <details className="contribution-forecast"><summary>Weekly plan assumption</summary><p>{plan.weeklyForecast.count} planned transfers of {money(plan.weeklyForecast.amountCents, plan.currency)}. Recorded progress excludes planned amounts.</p></details>}
   </div>;
 }
 
-function RecordedTransfers({ goal, currency }: { goal: SourcePersonalGoal; currency: string }) {
+function RecordedTransfers({ goal, currency, showWarnings = true }: { goal: SourcePersonalGoal; currency: string; showWarnings?:boolean }) {
   const payments = [...goal.payments].sort((a, b) => b.date.localeCompare(a.date));
   const months = [...new Set(payments.map(p=>p.date.slice(0,7)))];
   return <>
     {payments.length ? <section className="contribution-payments"><h3>Recorded transfers</h3>
       {months.map((month,i)=><details key={month} open={i===0}><summary>{new Intl.DateTimeFormat("en-CA",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(month+"-01T12:00:00Z"))}</summary><ul>{payments.filter(p=>p.date.startsWith(month)).map(row => <li key={row.id}><time dateTime={row.date}>{date(row.date)}</time><strong>{money(row.amountCents, currency)}</strong></li>)}</ul></details>)}
     </section> : <p>{goal.status === "complete" ? "No eligible transfers were sent during this period." : "The available records do not establish a transfer total."}</p>}
-    {goal.warnings.length > 0 && <section><h3>Source limitations</h3><ul>{[...new Set(goal.warnings.map(transferWarning))].map(w => <li key={w}>{w}</li>)}</ul></section>}
+    {showWarnings && goal.warnings.length > 0 && <section><h3>Source limitations</h3><ul>{[...new Set(goal.warnings.map(transferWarning))].map(w => <li key={w}>{w}</li>)}</ul></section>}
   </>;
 }
 

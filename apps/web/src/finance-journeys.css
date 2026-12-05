@@ -107,3 +107,10 @@
 .trend-plot-stage [data-point-tag=saving]{color:var(--green)}.trend-explanation .trend-category{padding-block:.3rem}.finance-trends [data-uncategorized=true] .trend-attribution-track span{background:var(--muted)}
 
 .similar-transactions{max-height:17rem;overflow:auto;border:1px solid var(--line)}.similar-transactions label{display:flex;align-items:center;gap:.5rem;min-height:44px}.similar-transactions small{display:block;font-variant-numeric:tabular-nums}
+
+:root[data-theme=dark] .finance-trends{--trend-expense:#82baf0}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .finance-trends{--trend-expense:#82baf0}}
+
+.trend-overview .trend-month-totals > div { grid-template-rows: auto minmax(1.2em,auto); align-content:start; }
+.trend-overview .trend-month-totals :is(.trend-total,[data-month-savings],.trend-placeholder-total) { font-size:clamp(1.2rem,5vw,1.6rem); line-height:1.2; min-height:1.2em; height:1.2em; white-space:nowrap; }
+.trend-overview .trend-curve, .trend-overview .trend-placeholder-chart { margin:0; min-height:calc(var(--trend-plot-height) + 22px); }

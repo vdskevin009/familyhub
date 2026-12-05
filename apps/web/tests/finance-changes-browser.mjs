@@ -188,11 +188,29 @@ try {
         assert.equal(school.decisions.repayment.nature, "repayment");
         assert.deepEqual(school.data, initial.data);
         await page.reload(); await page.getByRole("heading", { name: "Where is the money going?", exact: true }).waitFor();
+        await page.locator('[data-expense-group="Family & Health"] > summary').click();
         await page.getByRole("button", { name: /^Jasmine school/ }).waitFor();
         await open(); assert.equal(await category.inputValue(), "jasmine-school");
         assert.equal(await editor.evaluate(el => el.scrollWidth > el.clientWidth), false);
         await page.keyboard.press("Escape");
         assert.deepEqual(errors, []);
+        // Change one original plus one chosen match through the same reviewed entry point.
+        await open(); await editor.getByLabel("Search categories").fill("Trav");
+        await category.selectOption("travel"); await checkbox.check();
+        const choices=editor.locator(".similar-transactions input:not(:disabled)");
+        const beforeSelection=await finance.read(), firstRequest=requests.length;
+        for(let i=1;i<await choices.count();i++) await choices.nth(i).uncheck();
+        await editor.getByRole("button",{name:"Apply to 2",exact:true}).click();
+        await editor.waitFor({state:"hidden"});
+        const afterSelection=await finance.read(), applied=requests.slice(firstRequest);
+        assert.equal(applied.length,2);
+        assert(applied.every(request=>!request.allSameName));
+        const selectedIds=new Set(applied.map(request=>request.id));
+        assert.equal(selectedIds.size,2);
+        for(const [id,value] of Object.entries(beforeSelection.decisions)) {
+          if(!selectedIds.has(id)) assert.deepEqual(afterSelection.decisions[id],value);
+        }
+        assert.deepEqual(beforeSelection.data,afterSelection.data);
         console.log(`Finance changes ${width}px: bulk Save & Next, amount/category sorting, undo/retry/conflict, compact total and school persistence passed`);
         await context.close();
     }

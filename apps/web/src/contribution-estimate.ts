@@ -34,6 +34,11 @@ function fixedSeries(rows: Payment[], today: number, deadline: number, amount: n
         if (same.length) exact++;
       }
       if (ids.length < 5 || exact <= ids.length / 2 || next > deadline) continue;
+      // Alternating samples of an established weekly rhythm do not establish a second rhythm after it stops.
+      if (interval===14 && [1,2,3,4].filter(i=>{
+        const midway=next-14*i-7;
+        return [midway-1,midway,midway+1].some(d=>byDay.has(d));
+      }).length>=3) continue;
       const future: string[] = [];
       for (let d = next; d <= deadline; d += interval) future.push(isoDay(d));
       candidates.push({cadence: interval === 7 ? "Weekly" : "Every two weeks", amount, ids, exact, future});

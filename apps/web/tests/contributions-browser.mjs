@@ -49,12 +49,21 @@ try {
       if (url.pathname !== "/contributions/progress") return route.fulfill({ json: { items: [], records: [], jobs: [], state: "idle" }, headers });
       requested.push(mode);
       if (releaseRequest) await releaseRequest;
-      const fixture = contributionRingFixture(mode === "cadence" ? "partial" : mode);
+      const fixture = contributionRingFixture(["cadence","multi-series","ambiguous-series"].includes(mode) ? "partial" : mode);
       if (mode === "cadence") {
         fixture.evaluatedOn = "2030-02-01";
         const days = ["2030-01-04","2030-01-11","2030-01-18","2030-01-25","2030-02-01"];
         fixture.plans[0].deadline = "2030-02-16";
         Object.assign(fixture.plans[0].sourcePersonalGoal,{sentCents:4375,payments:days.map((date,i)=>({date,id:"cadence-"+i,amountCents:875}))});
+      }
+      if (mode==="multi-series" || mode==="ambiguous-series") {
+        fixture.evaluatedOn="2030-02-01";
+        const days=["2029-12-07","2029-12-14","2029-12-21","2029-12-28","2030-01-04","2030-01-11","2030-01-18","2030-01-25","2030-02-01",
+                    "2029-12-04","2029-12-19","2030-01-01","2030-01-15","2030-01-30"];
+        if(mode==="ambiguous-series") days.push("2030-01-30");
+        const payments=days.map((date,i)=>({id:"synthetic-rhythm-"+i,date,amountCents:650}));
+        Object.assign(fixture.plans[0],{from:"2029-12-01",deadline:"2030-02-16"});
+        Object.assign(fixture.plans[0].sourcePersonalGoal,{sentCents:days.length*650,payments});
       }
       if (["ready", "increase"].includes(mode)) { fixture.plans[0].from = "2029-05-01"; fixture.plans[1].from = "2030-01-01"; }
       // Simulate an unchanged older worker serving its known French display rationale.
@@ -251,7 +260,7 @@ try {
         await dialog.waitFor();
         assert.doesNotMatch(await dialog.textContent(), /bank receipt|bank has not confirmed|receiving account|receipt by the plan|other contribution records|inferred allocation|forecast weekly|\$1,500\.00/i);
         assert.equal(await dialog.locator(".contribution-payments time").count(), 0);
-        assert.ok((await dialog.locator("summary").allTextContents()).every(label => label === "Weekly plan assumption"));
+        assert.ok((await dialog.locator("summary").allTextContents()).every(label => ["Weekly plan assumption","Coverage information"].includes(label)));
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
       }
@@ -297,10 +306,16 @@ try {
     await remainingToggle.focus();
     assert.match(await remainingToggle.innerText(),/Remaining/);
     assert.match(await remainingToggle.getAttribute("aria-label"),/3,956.25/);
-    assert.equal(await rrsp.locator(".estimated-ring-arc").count(),1);
+    await rrsp.locator(".estimated-ring-arc").waitFor({ state: "visible" });
     await show.click(); await dialog.getByRole("button",{name:"Estimated",exact:true}).click();
     assert.equal(await dialog.locator(".estimate-schedule li").count(),2);
     await page.keyboard.press("Escape");
+    for (const [example,count] of [["multi-series",2],["ambiguous-series",1]]) {
+      await reload(example);await show.click();
+      await dialog.getByRole("button",{name:"Estimated",exact:true}).click();
+      assert.equal(await dialog.locator(".estimate-schedule h4").count(),count);
+      await page.keyboard.press("Escape");
+    }
     if(width <= 390) await rrsp.screenshot({path:resolve(output,`estimated-rrsp-${width}-${motion}.png`)});
     await reload("no-tfsa-observation");
     const tfsa = page.getByRole("article",{name:"TFSA",exact:true});

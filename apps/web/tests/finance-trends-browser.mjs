@@ -87,7 +87,8 @@ try {
         releaseRead();
         const monthlyCard = page.getByRole("region",{name:"Monthly summary"});
         await monthlyCard.waitFor();
-        assert.ok(Math.abs((await monthlyCard.boundingBox()).height - reservedChart.height) <= 4, "The loaded summary keeps its reserved height");
+        const loadedHeight = (await monthlyCard.boundingBox()).height;
+        assert.ok(Math.abs(loadedHeight - reservedChart.height) <= 4, `Summary height at ${width}px: loading ${reservedChart.height}, loaded ${loadedHeight}`);
         const filterButton=page.locator('.finance-scope').getByRole('button',{name:'Filters'});
         const filters=page.getByRole('dialog',{name:'Finance filters'});
         const monthControl=filters.getByLabel('Month analysed',{exact:true});
@@ -120,7 +121,7 @@ try {
         assert.equal(await monthlyCard.getByRole("slider", {name:"Explore by day"}).count(),1);
         assert.ok((await dayControl.boundingBox()).y > (await chart.boundingBox()).y + (await chart.boundingBox()).height, "Day navigation follows the plot");
         assert.equal(await chart.evaluate(svg => getComputedStyle(svg).touchAction), "pan-y pinch-zoom");
-        await monthlyCard.locator("[data-month-savings]").getByText("$8.75",{exact:true}).waitFor();
+        await monthlyCard.locator("[data-month-savings]").filter({hasText:/^\$8\.75$/}).waitFor();
         const location = await chart.boundingBox();
         await page.mouse.move(location.x + 9, location.y + 38);
         await page.mouse.down();
@@ -139,6 +140,10 @@ try {
         await stepNext.click();
         assert.equal(await readout.locator("time").getAttribute("datetime"), "2026-10-08");
         assert.match(await dayControl.getAttribute("aria-valuetext"), /^Oct[.]? 8, expenses \$[\d.]+, savings (Unavailable|\$[\d.]+)$/);
+        await dayControl.focus();await page.keyboard.press("End");
+        const tags=monthlyCard.locator("[data-point-tag]");assert.equal(await tags.count(),2);
+        const boxes=await tags.evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();return {top:r.top,bottom:r.bottom,within:r.left>=p.left-1 && r.right<=p.right+1}}));
+        assert(boxes.every(b=>b.within));assert(boxes[0].bottom<=boxes[1].top || boxes[1].bottom<=boxes[0].top);
         assert.match(await view.locator(".trend-chart-value").innerText(), /^\$[\d.]+$/);
         assert.equal(await chart.locator(".trend-observed-curve").evaluate(el => getComputedStyle(el).animationName), "none");
         if (width <= 390) {
