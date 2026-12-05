@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { get } from "node:https";
 import { isAbsolute } from "node:path";
 import { stat } from "node:fs/promises";
+import { disabledCodeModeWarning } from "./private-codex-isolation.js";
 import { privateCodexBinary } from "./private-codex.js";
 import { createPluginBatchTransport, pluginMessageToRawMail, type PluginBatch } from "./gmail-plugin-batch.js";
 import type { MailAttachmentSource } from "./mail-attachment-cache.js";
@@ -45,7 +46,7 @@ const disabledPlugins = ["codex-app-tools", "browser", "unified-computer-use", "
   .map(name => `${name}@openai-bundled`).concat(["documents", "pdf", "spreadsheets", "presentations", "template-creator"].map(name => `${name}@openai-primary-runtime`));
 
 /** Only names/revisions and explicit deny settings are retained; config values/credentials are never logged. */
-export function gmailPluginIsolation(configRead: unknown, inventory: unknown, tool: GmailReadTool): { overrides: string[]; revision: string } {
+export function gmailPluginIsolation(configRead: unknown, inventory: unknown, tool: GmailReadTool): { overrides: string[]; revision: string; priorityModel?: string } {
   check(object(configRead) && object(configRead.config) && Array.isArray(configRead.layers) && configRead.layers.length > 0
     && object(inventory) && Array.isArray(inventory.installed));
   const config = configRead.config;
@@ -84,7 +85,9 @@ export function gmailPluginIsolation(configRead: unknown, inventory: unknown, to
     check(object(layer) && object(layer.name) && typeof layer.version === "string");
     return [layer.name, layer.version]; // Layer contents are intentionally neither inspected nor retained.
   });
-  return { overrides, revision: JSON.stringify({ layers, plugins: revisions.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) }) };
+  const priorityModel = config.service_tier === "priority" && typeof config.model === "string" && /^gpt-[a-z0-9][a-z0-9.-]{0,79}$/.test(config.model)
+    ? config.model : undefined;
+  return { overrides, ...(priorityModel ? { priorityModel } : {}), revision: JSON.stringify({ layers, plugins: revisions.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) }) };
 }
 
 async function runnerMetadata(binary: string, config: boolean, signal: AbortSignal, invoiceBatch: boolean): Promise<unknown> {
@@ -172,17 +175,49 @@ export function validateGmailAttachmentEvidence(call: GmailPluginCall): void {
 }
 
 /** Streaming JSONL validator. Model prose never becomes evidence. */
-export function gmailPluginEventReader(expected: GmailPluginCall) {
+export function gmailPluginEventReader(expected: GmailPluginCall, claims?: { priorityModel?: string }) {
+  // CLI 0.159.2 emits these nonfatal notices as ErrorItems. Bind both to the same verified priority model.
+  const priorityModel = claims?.priorityModel;
+  const tierNotice = priorityModel && "Configured service tier `priority` is not advertised as supported for model `" + priorityModel + "` and will be omitted from requests.";
+  const fallbackNotice = priorityModel && "Model metadata for `" + priorityModel + "` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.";
   const call = structuredClone(expected); let pending = "", total = 0, started: string | undefined;
   let completed = false, turnComplete = false, result: unknown, invalid = false;
   let eventCount = 0, mcpItems = 0, agentItems = 0;
+  let cleanThreadStart = false, tierNoticeId: string | undefined, fallbackNoticeSeen = false;
+  let runnerErrorEvent = false, failedTurn = false, unrecognizedItem = false, disabledHostWarning = false;
   let reportedMissingTool = false, reportedUnknownAccount = false, reportedMissingParent = false, reportedAuthorization = false, reportedOtherFailure = false, claimedDone = false;
   const accept = (event: unknown) => {
     check(object(event) && typeof event.type === "string");
     eventCount++;
-    if (["error", "turn.failed"].includes(event.type)) fail();
-    if (event.type === "turn.completed") { check(!turnComplete && completed); turnComplete = true; return; }
+    if (event.type === "error") { runnerErrorEvent = true; fail(); }
+    if (event.type === "turn.failed") { failedTurn = true; fail(); }
+    if (eventCount === 1) cleanThreadStart = event.type === "thread.started" && typeof event.thread_id === "string"
+      && event.thread_id.length > 0 && event.thread_id.length <= 128 && Object.keys(event).length === 2;
     const item = event.item;
+    if (claims && !["thread.started", "turn.started", "turn.completed", "item.started", "item.updated", "item.completed"].includes(event.type)) {
+      unrecognizedItem = true; fail();
+    }
+    if (claims && (event.type.startsWith("item.") ? !object(item) : item !== undefined || event.error !== undefined)) {
+      unrecognizedItem = true; fail();
+    }
+    if (cleanThreadStart && tierNotice && (eventCount === 2 || eventCount === 3) && event.type === "item.completed"
+      && Object.keys(event).length === 2 && object(item) && item.type === "error" && typeof item.id === "string"
+      && item.id.length > 0 && item.id.length <= 128 && Object.keys(item).length === 3) {
+      if (eventCount === 2 && item.message === tierNotice) { tierNoticeId = item.id; return; }
+      if (eventCount === 3 && tierNoticeId && item.id !== tierNoticeId && item.message === fallbackNotice) {
+        fallbackNoticeSeen = true; return;
+      }
+    }
+    // The observed one- or two-notice prefix must end with a normal turn. Neither notice is source evidence.
+    if (tierNoticeId && eventCount === (fallbackNoticeSeen ? 4 : 3)) {
+      if (event.type === "turn.started" && Object.keys(event).length === 1) return;
+      if (object(event.item)) {
+        unrecognizedItem = true;
+        disabledHostWarning = event.type === "item.completed" && event.item.type === "error" && event.item.message === disabledCodeModeWarning;
+      }
+      fail();
+    }
+    if (event.type === "turn.completed") { check(!turnComplete && completed); turnComplete = true; return; }
     if (item === undefined) return;
     check(object(item));
     if (item.type === "agent_message") {
@@ -192,7 +227,14 @@ export function gmailPluginEventReader(expected: GmailPluginCall) {
       reportedOtherFailure ||= text === "other_failure"; claimedDone ||= text === "done";
     }
     if (item.type === "mcp_tool_call") mcpItems++;
-    if (item.type !== "mcp_tool_call") { check(["agent_message", "reasoning"].includes(String(item.type))); return; }
+    if (item.type !== "mcp_tool_call") {
+      if (!["agent_message", "reasoning"].includes(String(item.type))) {
+        unrecognizedItem = true;
+        disabledHostWarning = event.type === "item.completed" && item.type === "error" && item.message === disabledCodeModeWarning;
+        fail();
+      }
+      return;
+    }
     check(!turnComplete && item.server === "codex_apps" && item.tool === `gmail.${call.tool}` && typeof item.id === "string"
       && isDeepStrictEqual(item.arguments, call.arguments));
     if (event.type === "item.started") {
@@ -221,6 +263,7 @@ export function gmailPluginEventReader(expected: GmailPluginCall) {
     },
     diagnostics: () => ({ eventCount, mcpItems, agentItems, invalid, started: started !== undefined, completed, turnComplete,
       reportedMissingTool, reportedUnknownAccount, reportedMissingParent, reportedAuthorization, reportedOtherFailure, claimedDone }),
+    rejectedEventFlags: () => ({ runnerErrorEvent, failedTurn, unrecognizedItem, disabledHostWarning, tierNoticeSeen: !!tierNoticeId, fallbackNoticeSeen }),
   };
 }
 
@@ -229,7 +272,7 @@ export async function invokeGmailPlugin(call: GmailPluginCall, signal: AbortSign
   validateGmailAttachmentEvidence(call);
   const binary = privateCodexBinary();
   check(isAbsolute(binary) && (await stat(binary)).isFile());
-  const request = structuredClone(call), reader = gmailPluginEventReader(request);
+  const request = structuredClone(call);
   // Invoice collection already has a batch deadline. Give each fresh full inventory
   // its own bounded phase; other consumers retain their single per-call deadline.
   const isolationSignal = invoiceBatch ? signal : AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
@@ -244,6 +287,7 @@ export async function invokeGmailPlugin(call: GmailPluginCall, signal: AbortSign
     + "Return done ONLY after the actual successful tool call. Otherwise return exactly one failure category: missing_tool, unknown_account, missing_parent_evidence, authorization_required, other_failure. The host consumes the actual tool result, never your final message.";
   isolationSignal.throwIfAborted();
   const deadline = invoiceBatch ? AbortSignal.any([signal, AbortSignal.timeout(120_000)]) : isolationSignal;
+  const reader = gmailPluginEventReader(request, invoiceBatch ? { priorityModel: isolation.priorityModel } : undefined);
   const result = await new Promise<unknown>((resolve, reject) => {
     let failed = false, settled = false;
     const child = spawn(binary, gmailPluginArguments(request.tool, isolation.overrides), { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
@@ -264,7 +308,7 @@ export async function invokeGmailPlugin(call: GmailPluginCall, signal: AbortSign
       if (settled) return; settled = true;
       try { check(!failed && !deadline.aborted); resolve(reader.finish(code)); } catch {
         const error = new GmailPluginCollectionError(deadline.aborted ? "timeout_or_cancelled" : "invalid_evidence");
-        error.stage = "tool_evidence"; error.diagnostics = { ...reader.diagnostics(), exitCode: code ?? -1,
+        error.stage = "tool_evidence"; error.diagnostics = { ...reader.diagnostics(), ...(invoiceBatch ? reader.rejectedEventFlags() : {}), exitCode: code ?? -1,
           configError: /Error loading config|invalid transport|failed to parse.{0,30}config|TOML parse error/i.test(stderr), unknownField: /unknown field|unknown config/i.test(stderr),
           duplicateKey: /duplicate/i.test(stderr), permissionError: /permission denied|access is denied/i.test(stderr),
           authError: /\bunauthorized\b|authentication failed|HTTP[^\n]{0,30}\b(?:401|403)\b|status(?: code)?\s*[=:]\s*(?:401|403)\b/i.test(stderr) }; reject(error);
@@ -275,7 +319,8 @@ export async function invokeGmailPlugin(call: GmailPluginCall, signal: AbortSign
   // Never accept evidence across a settings/plugin inventory revision change.
   try {
     const after = await discoverIsolation(binary, request.tool, isolationSignal, invoiceBatch);
-    check(isolation.revision === after.revision && isDeepStrictEqual(isolation.overrides, after.overrides), "configuration_changed");
+    check(isolation.revision === after.revision && (!invoiceBatch || isolation.priorityModel === after.priorityModel)
+      && isDeepStrictEqual(isolation.overrides, after.overrides), "configuration_changed");
   } catch (error) { const safe = error instanceof GmailPluginCollectionError ? error : new GmailPluginCollectionError("metadata_unavailable"); safe.stage = "isolation_after"; throw safe; }
   return result;
 }
