@@ -314,22 +314,25 @@ export default function ReconciliationQueue({
         {operationMessage && <Notice>{operationMessage}</Notice>}
         {sheet !== "review" && <button type="button" className="text-action" onClick={() => openSheet("review")}>Back to review</button>}
         {sheet === "review" && <div className="claims-reconcile-review">
+          <div className="reconcile-notice-summary">
+            <strong>{current.item.Provider || insurerName(current.item)}</strong>
+            <p>{unmatchedReason(current.result)}</p>
+          </div>
           <button type="button" id="reconcile-open-search" className="button reconcile-search-primary" onClick={() => openSheet("search")}><Search size={17} aria-hidden="true" /> Search invoices</button>
           {paired && <SourcePdfActions item={current.item} paired={paired} savingId={savingId} openPdf={openPdf} label="Preview statement PDF" />}
       <details className="reconcile-review" key={current.item.Id}>
         <summary className="button secondary">Review options</summary>
-        <div className="reconcile-source-actions">
-<div className="reconcile-facts">
+        <div className="reconcile-facts">
         <div><small>Service date</small><strong>{current.item.ServiceDate ? dateLabel(current.item.ServiceDate) : "Unknown"}</strong></div>
         <div><small>Statement</small><strong>{current.item.StatementDate ? dateLabel(current.item.StatementDate) : "—"}</strong></div>
         <div><small>Service</small><strong>{serviceName(current.item)}</strong></div>
         <div><small>Submitted</small><strong>{money(current.item.BilledAmount, current.item.Currency)}</strong></div>
       </div>
 
-      <p className="reconcile-reason">{current.item.NeedsReview && current.item.Reasons?.length ? current.item.Reasons[0] : unmatchedReason(current.result)}</p>
       {!!current.item.Reasons?.length && <div className="reconcile-source-evidence">
         {current.item.Reasons.slice(0, 3).map((reason, reasonIndex) => <span key={reasonIndex}>{reason}</span>)}
       </div>}
+        <div className="reconcile-source-actions">
         {!!current.item.SourceMessageId && current.item.SourceMessageId !== "portal" && <button type="button" className="mini-button subtle" onClick={() => googleBridge.openMessage(current.item.AccountEmail, current.item.InternetMessageId, current.item.SourceMessageId)}>
           <ExternalLink size={14} /> Source email
         </button>}
@@ -353,7 +356,9 @@ export default function ReconciliationQueue({
         <div><strong>No safe candidate surfaced</strong><span>Use Search invoices to broaden the view without creating an automatic match.</span></div>
       </div>}
 
-      {assessment?.Candidates.map((candidate, candidateIndex) => <article className={`reconcile-candidate-card ${candidateIndex === 0 && assessment.Kind === "strong" ? "top" : ""}`}
+      {!!assessment?.Candidates.length && <details className="reconcile-suggested-list">
+        <summary>Review suggested invoices ({assessment.Candidates.length})</summary>
+        {assessment.Candidates.map((candidate, candidateIndex) => <article className={`reconcile-candidate-card ${candidateIndex === 0 && assessment.Kind === "strong" ? "top" : ""}`}
         key={candidate.Case.Id}>
         <div className="reconcile-candidate-heading">
           <div>
@@ -374,6 +379,7 @@ export default function ReconciliationQueue({
             onMatch={() => void onMatch(candidate.Case, current.item.Id).then(saved => { if (saved) setSheet(null); })} />
         </div>
       </article>)}
+      </details>}
     </section>
         </div>}
         {sheet === "search" && <>

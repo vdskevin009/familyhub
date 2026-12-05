@@ -84,7 +84,15 @@ try {
     await Promise.all([page.waitForResponse(r=>r.url().endsWith("/mortgage/settings")),app.getByRole("button",{name:"Save thresholds",exact:true}).click()]);await page.waitForFunction(()=>document.querySelector('.ma-threshold-form input')?.value==="2000");
     assert.deepEqual(writes,[{method:"POST",path:"/mortgage/settings"}]);assert.equal(savedSettings.length,1);assert.equal(savedSettings[0].minimumNetGain,2000);
     mode="no-capability";await app.getByRole("button",{name:"Save thresholds",exact:true}).click();await app.getByText(/The worker does not confirm support for Mortgage Assistant/).waitFor();assert.equal(writes.length,1,"Missing capability sends no POST");assert.equal(await app.getByRole("button",{name:"Save thresholds",exact:true}).isDisabled(),true);mode="complete";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await page.waitForFunction(()=>!document.querySelector('.ma-threshold-form button[type="submit"]')?.disabled);assert.equal(writes.length,1,"Refresh never retries a write");
-    await tab("Offers").click();await app.locator(".mortgage-compact").getByRole("tab",{name:"My offers",exact:true}).click();await app.locator(".mortgage-offer-row").first().click();const quoteDetail=page.getByRole("dialog");assert.match(await quoteDetail.locator(".mortgage-quote-facts").innerText(),/Recorded fees\s+\$500\s+Offer expiry\s+Oct 28/);await page.keyboard.press("Escape");await app.getByRole("tab",{name:"Contacts",exact:true}).click();assert.match(await app.innerText(),/No private contacts saved/);
+    await tab("Offers").click();await app.locator(".mortgage-compact").getByRole("tab",{name:"My offers",exact:true}).click();await app.locator(".mortgage-offer-row").first().click();const quoteDetail=page.getByRole("dialog");
+    const compareAction=quoteDetail.getByRole("button",{name:"Compare through my current term’s maturity",exact:true});
+    await compareAction.scrollIntoViewIfNeeded();
+    assert.ok(await compareAction.evaluate(button=>{
+      const rect=button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
+    }),"The comparison action is reachable above navigation");
+    await page.screenshot({path:join(output,"offer-detail-"+width+".png"),animations:"disabled"});
+    assert.match(await quoteDetail.locator(".mortgage-quote-facts").innerText(),/Recorded fees\s+\$500\s+Offer expiry\s+Oct 28/);await page.keyboard.press("Escape");await app.getByRole("tab",{name:"Contacts",exact:true}).click();assert.match(await app.innerText(),/No private contacts saved/);
     await tab("Overview").focus();await page.keyboard.press("ArrowRight");assert.equal(await tab("Offers").getAttribute("aria-selected"),"true");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Flow overflow "+width);
     mode="missing";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await tab("Compare").click();await app.getByText("Net gain unavailable",{exact:true}).waitFor();assert.match(await app.innerText(),/Exact current maturity date to confirm|Prepayment penalty/);

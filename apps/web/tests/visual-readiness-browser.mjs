@@ -97,12 +97,16 @@ try {
   let nextRefresh;
   await flowPage.route(api + '/invoices', async route => {
     const staged = nextRefresh;
-    if (!staged) return route.fallback();
+    if (!staged) return route.fulfill({json:example});
     nextRefresh = undefined;
     const result = await staged;
     if (result === 'fail') return route.fulfill({ status: 503, json: { error: 'Synthetic refresh unavailable' } });
-    return route.fulfill({ json: fixture.snapshot });
+    return route.fulfill({ json: example });
   });
+  const example=structuredClone(fixture.snapshot);
+  const statement=example.items.find(item=>item.Id===example.unmatchedReimbursements[0].DocumentId);
+  statement.Attachments=[{Id:"synthetic-notice-file",FileName:"sample-statement.pdf",MimeType:"application/pdf",Size:800}];
+  statement.WorkerManaged=true;
   await flowPage.goto(base + '?view=reimbursements');
   const cards = flowPage.locator('.expense-list .claim-compact-card:visible');
   await cards.first().waitFor();
@@ -135,6 +139,8 @@ try {
   await flowPage.getByRole('button',{name:'Review',exact:true}).click();
   const match = flowPage.getByRole('dialog',{name:'Review match',exact:true});
   await match.getByRole('region',{name:'Suggested expense matches'}).waitFor();
+  assert.ok(await match.getByRole('button',{name:'Preview statement PDF',exact:true}).isEnabled());
+  assert.equal(await match.getByRole('button',{name:'Match to this expense',exact:true}).count(),0);
   assert.equal(await match.getByText(/FamilyHub ranks existing evidence/).isVisible(),true);
 
   for (const width of [320,390]) {

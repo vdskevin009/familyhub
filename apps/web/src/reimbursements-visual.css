@@ -138,4 +138,5 @@
 
 .claims-review-sheet .reconcile-search-primary { width:100%; justify-content:center; min-height:44px; }
 .claims-review-sheet .reconcile-date-scope { margin:.5rem 0; font-size:.85rem; color:var(--muted); }
-.claims-review-sheet .reconcile-review .reconcile-facts { flex-basis:100%; }
+.claims-review-sheet .reconcile-notice-summary p { margin:.25rem 0 0; color:var(--muted); }
+.claims-review-sheet .reconcile-suggested-list > summary { cursor:pointer; padding:.75rem 0; }
