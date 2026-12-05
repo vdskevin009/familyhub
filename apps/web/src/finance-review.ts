@@ -59,12 +59,16 @@ const sourceGroups: Record<string, string> = {
   entertainment: "Shopping & Leisure", gifts_donations: "Shopping & Leisure", travel: "Travel",
   services: "Services & Other", financial_fees: "Services & Other", other_category: "Services & Other",
 };
+export function categoryDisplayGroup(category: ExpenseCategory) {
+  return groups[category] ?? (category.endsWith("-school") ? "Family & Health" : "Needs review");
+}
+
 export function expenseGroup(row: FinanceRow, source?: {primary: string | null; confidence: string | null}) {
   if (row.nature === "review" || row.duplicateCandidate) return "Needs review";
   if (!row.reviewed && source) return ["HIGH","VERY_HIGH","MEDIUM"].includes(source.confidence ?? "")
     ? sourceGroups[source.primary?.toLowerCase() ?? ""] ?? "Needs review" : "Needs review";
   if (row.category === "other" && !row.reviewed) return "Needs review";
-  return groups[row.category] ?? (row.category.endsWith("-school") ? "Family & Health" : "Needs review");
+  return categoryDisplayGroup(row.category);
 }
 
 export function categoryDetailLabel(category: ExpenseCategory) {

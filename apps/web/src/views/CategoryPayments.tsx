@@ -96,8 +96,11 @@ export default function CategoryPayments({ category, open, summary, state, accou
         const label = transactionLabel(r);
         return <div className="finance-inline-payment" key={r.id} data-inline-payment={r.id} role="group" aria-label={`${label}, ${r.date}, ${accounts.find(a => a.id === r.accountId)?.name}, ${money(r.outflowCents, r.currency)}`}>
             <label className="finance-payment-choice"><input type="checkbox" data-payment-select={r.id} aria-label={`Select ${label} from ${r.date}`} checked={selected.includes(r.id)} disabled={busy || stale} onChange={e => setSelected(current => e.target.checked ? [...current, r.id] : current.filter(id => id !== r.id))} /><span className="sr-only">Select</span></label>
-            <button className="finance-service" data-payment-id={r.id} disabled={busy || !!Object.keys(drafts).length} onClick={() => { lastRow.current = r.id; onEdit(r.id, ids); }}>
-                <span><strong>{label}</strong><small>{r.date} · {accounts.find(a => a.id === r.accountId)?.name}</small><small>{r.reviewed ? "Confirmed" : "Suggestion"} · View source</small></span><strong>{money(r.outflowCents, r.currency)}</strong>
+            <button type="button" className="finance-service" aria-haspopup="dialog" data-payment-id={r.id} disabled={busy || !!Object.keys(drafts).length} onClick={() => { lastRow.current = r.id; onEdit(r.id, ids); }}>
+                <span className="payment-row-title"><strong>{label}</strong><small>{r.date} · {accounts.find(a => a.id === r.accountId)?.name}</small></span>
+                <strong className="payment-row-amount">{money(r.outflowCents, r.currency)}</strong>
+                <small className="payment-row-state">{r.reviewed ? "Confirmed" : "Suggestion"}</small>
+                <span className="payment-edit-link"><span>Change category</span><span aria-hidden="true">›</span></span>
             </button>
             <div className="finance-payment-edit">
                 <label>Transaction type<select aria-label="Transaction type" disabled={busy || stale} value={d.nature} onChange={e => edit(r.id, { nature: e.target.value as FinanceDecision["nature"] })}>{Object.entries(natures).filter(([key]) => !(key === "expense" && r.outflowCents < 0) && !(key === "refund" && r.outflowCents >= 0)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
