@@ -2,7 +2,7 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile, mkdtemp, mkdir, rm } from "node:fs/promises";
+import { readFile, mkdtemp, mkdir, rm, cp } from "node:fs/promises";
 import { join, resolve, extname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { once } from "node:events";
@@ -23,7 +23,7 @@ let browser;
 try {
     browser = await chromium.launch({ ...(process.env.FAMILYHUB_TEST_BROWSER_CHANNEL ? { channel: process.env.FAMILYHUB_TEST_BROWSER_CHANNEL } : {}), headless: true });
     for (const width of [320, 390, 768, 1440]) {
-        const finance = new FinanceLibrary(join(temp, String(width)));
+        let finance = new FinanceLibrary(join(temp, String(width)));
         let initial = (await finance.import({ bundle: categoryFixture(), apply: true, expectedRevision: "empty" })).state;
         for (const [id, decision] of Object.entries(categoryDecisions)) initial = await finance.decide({ id, decision, expectedRevision: initial.revision });
         const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: "dark", serviceWorkers: "block", reducedMotion: "reduce", hasTouch: width < 500 });
@@ -79,23 +79,82 @@ try {
         await filters.getByLabel("Account", { exact: true }).selectOption("card");
         await filters.getByRole("button", { name: "View results" }).click();
         if (width <= 390) {
+            // Give this workflow its own synthetic ledger so the legacy register scenarios retain their original state.
+            const originalLedger = finance, scenarioDir = join(temp, "payment-review-" + width);
+            await cp(join(temp,String(width)),scenarioDir,{recursive:true});
+            finance = new FinanceLibrary(scenarioDir);
             const group = page.locator('[data-expense-group="Needs review"]');
             await group.locator("summary").click();
-            await group.getByRole("button", { name: /^Uncategorized/ }).click();
-            const payments = page.getByRole("dialog", { name: "Payments · Uncategorized", exact: true });
-            const row = payments.locator('[data-payment-id="a"]');
-            await row.waitFor();
-            assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
-            await payments.screenshot({ path: join(output, `before-payments-${width}.png`) });
-            await row.click();
-            const change = page.getByRole("dialog", { name:"Change category", exact:true });
-            await change.screenshot({ path: join(output, `before-change-${width}.png`) });
-            await change.getByLabel("Category",{exact:true}).selectOption("groceries");
-            await change.getByRole("checkbox",{name:/Review similar transactions/}).check();
-            await change.screenshot({path:join(output,`before-similar-${width}.png`)});
-            await page.keyboard.press("Escape");
+            await group.getByRole("button", {name:/^Uncategorized/}).click();
+            const payments = page.getByRole("dialog", {name:"Payments · Uncategorized",exact:true});
+            const action = payments.getByRole("button",{name:/MAPLE MARKET 01.*Change category/}).first();
+            await action.waitFor();
+            assert.equal(await page.locator("html").getAttribute("data-theme"),"dark");
+            const visibleLabel=action.getByText("Change category",{exact:true});
+            assert.ok(await visibleLabel.isVisible());
+            const capture=async (screen,name)=>{
+                assert.ok(await screen.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+                await page.screenshot({path:join(output,`${name}-${width}.png`),animations:"disabled"});
+                if (width===390 && process.env.GITHUB_EVENT_NAME==="pull_request") {
+                    const thumbnail=await page.screenshot({type:"jpeg",quality:42,animations:"disabled"});
+                    const encoded=thumbnail.toString("base64");
+                    for(let offset=0;offset<encoded.length;offset+=2000) console.log("SYNTHETIC_SCREEN "+name+" "+offset+" "+encoded.slice(offset,offset+2000));
+                }
+            };
+            await capture(payments,"payments");
+            await action.focus(); await page.keyboard.press("Enter");
+            const change=page.getByRole("dialog",{name:"Change category",exact:true});
+            const search=change.getByRole("searchbox",{name:"Search categories"});
+            await search.waitFor();
+            assert.ok(await change.getByRole("button",{name:/Uncategorized Current/}).getAttribute("aria-pressed")==="true");
+            await change.getByRole("button",{name:"Groceries",exact:true}).click();
+            assert.equal(await change.getByRole("button",{name:"Groceries",exact:true}).getAttribute("aria-pressed"),"true");
+            await capture(change,"change-category");
+            await search.fill("travel");
+            await change.getByRole("button",{name:"Travel",exact:true,pressed:false}).waitFor();
+            await search.fill("");
+            const next=change.getByRole("button",{name:"Review similar transactions",exact:true});
+            await next.press("Enter");
+            const review=page.getByRole("dialog",{name:"Review similar transactions",exact:true});
+            await review.getByRole("heading",{name:"Original transaction"}).waitFor();
+            const checks=review.getByRole("checkbox");
+            for(let i=1;i<await checks.count();i++) await checks.nth(i).uncheck();
+            await review.getByText("1 similar selected + original",{exact:true}).waitFor();
+            await capture(review,"review-similar");
+            assert.equal(requests.length,0,"opening and selecting cannot write");
+            await review.getByRole("button",{name:"Change selection",exact:true}).click();
+            await page.waitForFunction(()=>document.activeElement?.textContent==="Review similar transactions");
+            await page.keyboard.press("Escape"); await payments.waitFor();
+            await page.waitForFunction(()=>document.activeElement?.hasAttribute("data-payment-id"));
+            await action.press("Enter");
+            await change.getByRole("button",{name:"Groceries",exact:true}).click();
+            await next.click();
+            await review.getByRole("button",{name:"Save original only",exact:true}).click();
+            await payments.waitFor();
+            assert.equal(requests.length,1); assert.equal(requests[0].id,"a"); assert.equal(requests[0].allSameName,false);
+            await payments.getByText("History and undo",{exact:true}).click();
+            await payments.getByRole("button",{name:"Undo 1 decision(s)",exact:true}).first().click();
+            await action.waitFor(); assert.deepEqual((await finance.read()).decisions,initial.decisions);
+            await action.click(); await change.getByRole("button",{name:"Groceries",exact:true}).click(); await next.click();
+            for(let i=1;i<await checks.count();i++) await checks.nth(i).uncheck();
+            const before=requests.length;
+            await review.getByRole("button",{name:"Apply to 2 transactions",exact:true}).click(); await payments.waitFor();
+            const applied=requests.slice(before);
+            assert.equal(applied.length,2); assert.ok(applied.every(r=>!r.allSameName));
+            const ids=new Set(applied.map(r=>r.id)); assert.ok(ids.has("a")); assert.equal(ids.size,2);
+            const result=await finance.read();
+            assert.deepEqual(result.data,initial.data);
+            for (const row of initial.data.transactions) {
+                if(!ids.has(row.id)) assert.deepEqual(result.decisions[row.id],initial.decisions[row.id]);
+            }
             await payments.getByRole("button",{name:"Close category",exact:true}).click();
-            assert.equal(requests.length,0);
+            finance=originalLedger;
+            requests.length=0;
+            await page.reload(); await page.getByRole("heading",{name:"Where is the money going?",exact:true}).waitFor();
+            const reset=await openFinanceFilters(page);
+            await reset.getByLabel("View",{exact:true}).selectOption("custom");
+            await reset.getByLabel("From",{exact:true}).fill("2026-09-01"); await reset.getByLabel("To",{exact:true}).fill("2026-09-30");
+            await reset.getByLabel("Account",{exact:true}).selectOption("card"); await reset.getByRole("button",{name:"View results"}).click();
         }
         await openFinanceRegister(page);
         const register = page.getByRole("heading", { name: "Transactions", exact: true }).locator("..").locator(".finance-register");

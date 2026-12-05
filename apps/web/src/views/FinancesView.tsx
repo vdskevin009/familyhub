@@ -14,6 +14,7 @@ import { reconcileFinanceRegister, filterFinanceRegister, transactionLabel, tran
 import { useFinanceRegisterBindings } from "../use-finance-register-bindings";
 import {useSourceExpenses} from "../use-source-expenses";
 import { useEffect, useMemo, useRef, useState } from "react";
+import PaymentCategorySteps from "./PaymentCategorySteps";
 import CategoryPayments, { type InlineEntry, type InlineResult } from "./CategoryPayments";
 import { byAmountDescending, sortedExpenseCategories } from "../finance-order";
 import FinanceTrends, { FinanceTrendsSkeleton } from "./FinanceTrends";
@@ -369,9 +370,9 @@ export default function FinancesView({
             setBusy(false);
         }
     }
-    async function saveDecision(next = false) {
+    async function saveDecision(next = false, includeSimilar = allSameName) {
         if (!editing || !state || savingDecision.current || staleDraft) return;
-        if (allSameName && scope && excludedSimilar.some(id=>scope.affected.some(row=>row.id===id))) {
+        if (includeSimilar && scope && excludedSimilar.some(id=>scope.affected.some(row=>row.id===id))) {
             const chosen = scope.affected.filter(row=>row.id===editing || !excludedSimilar.includes(row.id));
             const entries = chosen.sort((a,b)=>Number(b.id===editing)-Number(a.id===editing)).map(row=>({
                 id:row.id,nature:row.id===editing?decision.nature:row.nature,category:decision.category,
@@ -396,7 +397,7 @@ export default function FinancesView({
         // Both Save and Save & Next use the same bulk decision and atomic worker write.
         // Skip the entire explicitly affected group when advancing: otherwise the category
         // drill-down could immediately reopen a row just saved by this bulk operation.
-        const bulkScope = allSameName ? categoryScope(state, editing, decision, classified) : null;
+        const bulkScope = includeSimilar ? categoryScope(state, editing, decision, classified) : null;
         const affectedIds = new Set(bulkScope?.affected.map(row => row.id) ?? [editing]);
         const ids = queue ?? rows.map(row => row.id);
         const currentIndex = ids.indexOf(editing);
@@ -405,7 +406,7 @@ export default function FinancesView({
             : [...ids.slice(currentIndex + 1), ...ids.slice(0, Math.max(currentIndex, 0))];
         try {
             setMessage("");
-            const input = { kind: "decision", id: editing, decision, allSameName, ...(bulkScope ? { expectedCount: bulkScope.affected.length } : {}) };
+            const input = { kind: "decision", id: editing, decision, allSameName: includeSimilar, ...(bulkScope ? { expectedCount: bulkScope.affected.length } : {}) };
             const intent = JSON.stringify(input);
             if (attempt.current?.intent !== intent) attempt.current = { intent, requestId: crypto.randomUUID() };
             const requestId = attempt.current.requestId;
@@ -520,6 +521,9 @@ export default function FinancesView({
             )
             .sort(operationSort === "amount" ? byAmountDescending : (a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id)) ?? [];
     const editRow = classified.find((r) => r.id === editing);
+    const paymentEditor = Boolean(categoryPayments) && (tab === "expenses" || tab === "weekly");
+    const selectedSimilar = scope?.affected.filter(row => row.id !== editing && !excludedSimilar.includes(row.id)).length ?? 0;
+
     function openDecision(id: string, saved = state, queueIds?: string[]) {
         if (!saved) return;
         const row = classifiedRows(saved).find(r => r.id === id);
@@ -592,6 +596,36 @@ export default function FinancesView({
     const observedMonths = new Set(summary?.rows.map(row => row.date.slice(0, 7)));
     const partialMonth = (month: string) => !observedMonths.has(month) ||
         gapsInPeriod(expenseGaps, month + "-01", monthEnd(month)).length > 0;
+    const natureField = editRow && (<label>
+                            Transaction type
+                            <select
+                                aria-label="Transaction type"
+                                disabled={busy || staleDraft}
+                                value={decision.nature}
+                                onChange={(e) =>
+                                    setDecision({
+                                        ...decision,
+                                        nature: e.target.value as Nature,
+                                    })
+                                }
+                            >
+                                {Object.entries(natures).map(([k, v]) => (
+                                    <option
+                                        key={k}
+                                        value={k}
+                                        disabled={
+                                            !decisionCategoryAllowed(decision.category, k) ||
+                                            (k === "refund" &&
+                                                editRow.outflowCents >= 0) ||
+                                            (k === "expense" &&
+                                                editRow.outflowCents < 0)
+                                        }
+                                    >
+                                        {v}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>);
     return (
         <section className={`view-stack finance-view${tab === "expenses" && operationsOpen ? " finance-operations-open" : ""}`}>
             <PageHeader
@@ -1204,16 +1238,31 @@ export default function FinancesView({
             <Sheet
                 open={Boolean(editing)}
                 onClose={() => !busy && setEditing(null)}
-                title="Change category"
+                title={paymentEditor && allSameName ? "Review similar transactions" : "Change category"}
+                className={paymentEditor ? "payment-category-sheet" : undefined}
+                resetScrollOnOpen={paymentEditor}
+                footer={paymentEditor && editRow ? <div className="payment-save-bar">
+                    <small aria-live="polite">{allSameName ? `${selectedSimilar} similar selected + original` : "Applies to this transaction only"}</small>
+                    <button type="button" className="button" disabled={busy || staleDraft} onClick={()=>void saveDecision(false,allSameName)}>
+                        {busy ? "Saving…" : allSameName ? `Apply to ${selectedSimilar+1} ${selectedSimilar ? "transactions" : "transaction"}` : "Save category"}
+                    </button>
+                    {allSameName && <button type="button" className="payment-text-action" disabled={busy || staleDraft} onClick={()=>void saveDecision(false,false)}>Save original only</button>}
+                </div> : undefined}
             >
                 {editRow && (
                     <form
                         className="view-stack finance-decision-form"
                         onSubmit={(e) => {
                             e.preventDefault();
-                            void saveDecision();
+                            if (!paymentEditor) void saveDecision();
                         }}
                     >
+                        {paymentEditor ? <PaymentCategorySteps key={editRow.id} row={editRow} category={decision.category} scope={scope}
+                            review={allSameName} disabled={busy || staleDraft} excluded={excludedSimilar}
+                            onChoose={category=>{if (category!==decision.category) setExcludedSimilar([]);setDecision(previous=>({...previous,category,nature:decisionCategoryAllowed(category,previous.nature) ? previous.nature : "investment"}));}}
+                            onReview={setAllSameName}
+                            onToggle={(id,checked)=>setExcludedSimilar(previous=>checked?previous.filter(key=>key!==id):[...previous,id])}
+                        /> : <>
                         <p>
                             <strong>{transactionLabel(editRow)}</strong>
                             <br />
@@ -1225,36 +1274,7 @@ export default function FinancesView({
                         </p>
                         {editRow.displayDescription && editRow.displayDescription !== editRow.description &&
                             <p className="muted">Categories and name matching use the original description, “{editRow.description}”.</p>}
-                        <label>
-                            Transaction type
-                            <select
-                                aria-label="Transaction type"
-                                disabled={busy || staleDraft}
-                                value={decision.nature}
-                                onChange={(e) =>
-                                    setDecision({
-                                        ...decision,
-                                        nature: e.target.value as Nature,
-                                    })
-                                }
-                            >
-                                {Object.entries(natures).map(([k, v]) => (
-                                    <option
-                                        key={k}
-                                        value={k}
-                                        disabled={
-                                            !decisionCategoryAllowed(decision.category, k) ||
-                                            (k === "refund" &&
-                                                editRow.outflowCents >= 0) ||
-                                            (k === "expense" &&
-                                                editRow.outflowCents < 0)
-                                        }
-                                    >
-                                        {v}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
+                        {natureField}
                         <p>Current category: {expenseCategories[editRow.category]}</p>
                         <label>Search categories<input type="search" value={categoryQuery} disabled={busy || staleDraft} onChange={e=>setCategoryQuery(e.target.value)}/></label>
                         <label>
@@ -1290,6 +1310,13 @@ export default function FinancesView({
                             <details><summary>Scope and safeguards</summary><p className="muted">Only the category is copied to other transactions. Their types, notes and amounts are kept. Transfers and card payments remain excluded from spending. Spaces and letter case are ignored; digits, accents and punctuation must match. Confirmed decisions in this category are kept.</p></details>
                             {scope.incompatible > 0 && <p>{scope.incompatible} {scope.incompatible === 1 ? "transaction excluded" : "transactions excluded"} : this category is incompatible with their transaction type. Other confirmed decisions in this category are kept.</p>}
                         </div>}
+                        </>}
+                        {paymentEditor && !allSameName && <details className="payment-edit-details">
+                            <summary>Transaction details</summary>
+                            {natureField}<p>{editRow.reason}. The amount and source stay unchanged.</p>
+                            {editRow.displayDescription && editRow.displayDescription!==editRow.description && <p>Original description: {editRow.description}</p>}
+                        </details>}
+                        {(!paymentEditor || !allSameName) && <>
                         {decision.category === "savings-investments" && <p className="muted">Excluded from spending. Choose Transfer for a movement between accounts, Investment or contribution for a contribution, or Needs review if unsure. Inflows and outflows stay separate. Returns are not calculated.</p>}
                         {decision.category === "groceries" && <p className="muted">Check the receipt for mixed purchases of food and other items. The merchant suggestion does not establish what was in the purchase.</p>}
                         {decision.category === "pets" && <p className="muted">Pet food, vet care, medication, grooming and insurance. Confirm the purchase type against the receipt, not just the merchant name.</p>}
@@ -1309,7 +1336,8 @@ export default function FinancesView({
                         </label></details>
                         <Sources sources={editRow.sources} />
                         <RegisterProvenance observations={unified.provenance.get(editRow.id) ?? []}/>
-                        <div className="finance-decision-actions">
+                        </>}
+                        {!paymentEditor && <div className="finance-decision-actions">
                             <button className="button" type="submit" disabled={busy || staleDraft} aria-describedby={allSameName ? "finance-bulk-scope" : undefined}>
                                 {busy
                                     ? "Saving…"
@@ -1317,7 +1345,9 @@ export default function FinancesView({
                             </button>
                             <button className="button secondary" type="button" disabled={busy || staleDraft || (allSameName && excludedSimilar.length>0)} aria-describedby={allSameName ? "finance-bulk-scope" : undefined} onClick={() => void saveDecision(true)}>{allSameName ? `Save and next (${scope?.affected.filter(row=>row.id===editing || !excludedSimilar.includes(row.id)).length ?? 1} transactions)` : "Save and next"}</button>
                         </div>
-                        {categoryPayments && <button className="button secondary" type="button" disabled={busy} onClick={() => setEditing(null)}>Back to category payments</button>}
+                        }
+                        {paymentEditor && <details><summary>More actions</summary><button type="button" className="button secondary" disabled={busy || staleDraft || (allSameName && excludedSimilar.length>0)} onClick={()=>void saveDecision(true,allSameName)}>Save and next</button></details>}
+                        {categoryPayments && (!paymentEditor || !allSameName) && <button className="button secondary" type="button" disabled={busy} onClick={() => setEditing(null)}>Back to category payments</button>}
                         {staleDraft && <button className="button secondary" type="button" disabled={busy} onClick={() => void reloadDecision()}>Reload the decision from your PC and replace this draft</button>}
                         {busy && <p role="status">{staleDraft ? "Refreshing from your PC…" : "Saving on your PC…"}</p>}
                         {message && staleDraft && <Notice>{message}</Notice>}
