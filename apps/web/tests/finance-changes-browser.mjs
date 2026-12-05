@@ -26,7 +26,7 @@ try {
         const finance = new FinanceLibrary(join(temp, String(width)));
         let initial = (await finance.import({ bundle: categoryFixture(), apply: true, expectedRevision: "empty" })).state;
         for (const [id, decision] of Object.entries(categoryDecisions)) initial = await finance.decide({ id, decision, expectedRevision: initial.revision });
-        const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", reducedMotion: "reduce", hasTouch: width < 500 });
+        const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: "dark", serviceWorkers: "block", reducedMotion: "reduce", hasTouch: width < 500 });
         const page = await context.newPage(), errors = [], requests = [];
         let mode = "normal", release, gets = 0, failGet = false;
         page.on("pageerror", error => errors.push(error.message)); page.setDefaultTimeout(10000);
@@ -78,6 +78,25 @@ try {
         await filters.getByLabel("To", { exact: true }).fill("2026-09-30");
         await filters.getByLabel("Account", { exact: true }).selectOption("card");
         await filters.getByRole("button", { name: "View results" }).click();
+        if (width <= 390) {
+            const group = page.locator('[data-expense-group="Needs review"]');
+            await group.locator("summary").click();
+            await group.getByRole("button", { name: /^Uncategorized/ }).click();
+            const payments = page.getByRole("dialog", { name: "Payments · Uncategorized", exact: true });
+            const row = payments.locator('[data-payment-id="a"]');
+            await row.waitFor();
+            assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+            await payments.screenshot({ path: join(output, `before-payments-${width}.png`) });
+            await row.click();
+            const change = page.getByRole("dialog", { name:"Change category", exact:true });
+            await change.screenshot({ path: join(output, `before-change-${width}.png`) });
+            await change.getByLabel("Category",{exact:true}).selectOption("groceries");
+            await change.getByRole("checkbox",{name:/Review similar transactions/}).check();
+            await change.screenshot({path:join(output,`before-similar-${width}.png`)});
+            await page.keyboard.press("Escape");
+            await payments.getByRole("button",{name:"Close category",exact:true}).click();
+            assert.equal(requests.length,0);
+        }
         await openFinanceRegister(page);
         const register = page.getByRole("heading", { name: "Transactions", exact: true }).locator("..").locator(".finance-register");
         const editor = page.getByRole("dialog", { name: "Change category", exact: true });
