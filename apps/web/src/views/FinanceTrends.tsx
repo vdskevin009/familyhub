@@ -47,11 +47,11 @@ export function FinanceTrendsSkeleton({ month, placeholderRail = false }: { mont
             <section className="surface view-stack trend-overview">
                 <div className="trend-headline">
                     {month ? <h2>{monthName(month)}</h2> : <i className="trend-placeholder trend-placeholder-heading" />}
-                    <i className="trend-placeholder trend-placeholder-total" />
+                    <div className="trend-month-totals"><div><small>Expenses</small><i className="trend-placeholder trend-placeholder-total" /></div><div><small>Savings</small><i className="trend-placeholder trend-placeholder-total" /></div></div>
                     <i className="trend-placeholder trend-placeholder-delta" />
                 </div>
                 <div className="trend-placeholder trend-placeholder-chart" />
-                <p className="finance-series-key">Expenses · solid line<br/>Savings · dashed line · Loading</p>
+                
             <section className="trend-day-explorer">
                 <div className="trend-scrub-readout"><strong>Explore by day</strong></div>
                 <div className="trend-placeholder trend-placeholder-controls" />
@@ -98,12 +98,21 @@ export function DailyCurve({ trend, currency, month, heading }: {
     const plottedValue = trend.daily.find(day => day.day === current)?.actualCents ?? null;
     const labelAxis = (v: number) => new Intl.NumberFormat("en-CA", {notation:"compact", maximumFractionDigits:1, style:"currency", currency}).format(v / 100);
     const chartLabels = [...new Set([1, Math.ceil(chartDays / 2), chartDays])];
+    const tags = selected ? [
+        {key:"expense",value:selected.actualCents},
+        {key:"saving",value:selected.savingsCents ?? null},
+    ].filter((tag): tag is {key:string;value:number}=>tag.value!==null)
+     .map(tag=>({...tag,top:Math.max(10,Math.min(90,100*y(tag.value)/180))})).sort((a,b)=>a.top-b.top) : [];
+    if (tags.length===2 && tags[1].top-tags[0].top < 22) {
+        const middle = Math.max(22,Math.min(78,(tags[0].top+tags[1].top)/2));
+        tags[0].top=middle-11; tags[1].top=middle+11;
+    }
     const graph = hasPlot ? <figure className="trend-curve">
         <div className="trend-plot">
             <div className="trend-y-labels" aria-hidden="true"><span>{labelAxis(high)}</span><span>{labelAxis((high + low) / 2)}</span><span>{labelAxis(low)}</span></div>
             <div className="trend-plot-stage">
                 <svg viewBox="0 0 360 180" preserveAspectRatio="none" className="trend-scrub-plot" role="img"
-                    aria-label={compact ? "Observed daily totals. Exact values and baseline are available in Daily values." : "Observed daily totals and baseline. Exact values are available in Daily values."}
+                    aria-label={compact ? "Cumulative expenses and savings. Use Explore by day for exact values." : "Observed daily totals and baseline. Exact values are available in Daily values."}
                     onPointerDown={event => {
                         if (!event.isPrimary || event.button !== 0) return;
                         touch.current = {id:event.pointerId, x:event.clientX, y:event.clientY, horizontal:event.pointerType !== "touch"};
@@ -129,19 +138,19 @@ export function DailyCurve({ trend, currency, month, heading }: {
                             const first = segment[0], end = segment.at(-1)!;
                             return <g key={i}>
                                 {compact && segment.length > 1 && <path className="trend-curve-area" d={path(segment) + ` L${end.x},${y(0)} L${first.x},${y(0)} Z`} />}
-                                <path className="trend-curve-stroke" d={path(segment)} fill="none" stroke="var(--green)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+                                <path className="trend-curve-stroke" d={path(segment)} fill="none" stroke={compact ? "var(--trend-expense,#3675ae)" : "var(--green)"} strokeWidth="3" vectorEffect="non-scaling-stroke" />
                                 {(!compact || segment.length === 1) && <circle cx={end.x} cy={end.y} r="4" fill="var(--green)" />}
                             </g>;
                         })}
                     </g>
                     {compact && series("savingsCents").map((segment, index) => <g key={index}>
-                        <path d={path(segment)} fill="none" stroke="var(--ink)" strokeWidth="2.5" strokeDasharray="5 3" />
-                        <circle cx={segment[0].x} cy={segment[0].y} r="2" fill="var(--ink)" />
+                        <path d={path(segment)} fill="none" stroke="var(--green)" strokeWidth="2.5" strokeDasharray="5 3" />
+                        <circle cx={segment[0].x} cy={segment[0].y} r="2" fill="var(--green)" />
                     </g>)}
                     {selected && <><line x1={x(selected.day)} x2={x(selected.day)} y1="6" y2="174" className="trend-crosshair" />
                         {selected.actualCents !== null && <circle cx={x(selected.day)} cy={y(selected.actualCents)} r="5" className="trend-selected-point" />}</>}
                 </svg>
-                {compact && selected && <span aria-hidden="true" className="trend-chart-value" style={{"--trend-point":`${x(selected.day) / width * 100}%`} as CSSProperties}>{money(selected.actualCents,currency)}</span>}
+                {compact && selected && tags.map(tag=><span key={tag.key} aria-hidden="true" data-point-tag={tag.key} className={tag.key==="expense"?"trend-chart-value trend-point-tag":"trend-point-tag"} style={{left:x(selected.day)/width*100+"%",top:tag.top+"%",transform:"translate("+(-x(selected.day)/width*100)+"%, -50%)"}}>{money(tag.value,currency)}</span>)}
             </div>
         </div>
         <div className="trend-x-labels" aria-hidden="true">{chartLabels.map(day => <span key={day}>{day}</span>)}</div>
@@ -164,7 +173,7 @@ export function DailyCurve({ trend, currency, month, heading }: {
         </section>;
     return <>
         {compact ? <section className="surface view-stack trend-overview" aria-label="Monthly summary">{heading}{graph}
-          <p className="finance-series-key">Expenses · solid line<br/>Savings · dashed line · {savings === null ? "Not established" : money(savings,currency)}</p>
+          
           {explorer}</section> : <>{graph}{explorer}</>}
         {trend.daily.length > 0 && <details className="trend-daily-details"><summary>Daily values</summary><table className="trend-table"><caption>Cumulative spending, net of refunds</caption><thead><tr><th>Day</th><th>Observed</th><th>Baseline</th></tr></thead><tbody>{trend.daily.map(d => <tr key={d.day}><th>{d.day}</th><td>{d.actualCents === null && d.day > trend.elapsedDays ? "Month ended" : money(d.actualCents, currency)}</td><td>{money(d.baselineCents, currency)}</td></tr>)}</tbody></table></details>}
     </>;
@@ -201,15 +210,15 @@ export default function FinanceTrends({ state, trend, account, currency, onCateg
         <FinanceImportNotice gaps={importGaps} />
         <div className="trend-overview-stack">
             <DailyCurve key={trend.month + "-" + account + "-" + currency} trend={trend} currency={currency} month={trend.month} heading={
-            <div className="trend-headline"><h2 id="trends-month-title" tabIndex={-1}>{monthName(trend.month)}</h2><TrendAmount cents={trend.actualCents} currency={currency} />
+            <div className="trend-headline"><h2 id="trends-month-title" tabIndex={-1}>{monthName(trend.month)}</h2><div className="trend-month-totals"><div><small>Expenses</small><TrendAmount cents={trend.actualCents} currency={currency} /></div><div><small>Savings</small><strong data-month-savings>{money(trend.daily.find(d=>d.day===trend.elapsedDays)?.savingsCents ?? null,currency)}</strong></div></div>
                 {attribution.available ? <button type="button" ref={trigger} className={`trend-difference ${attribution.displayDifferenceCents!<0?"favorable":attribution.displayDifferenceCents!>0?"higher":"equal"}`} data-trend-delta={attribution.displayDifferenceCents} aria-label={signed(attribution.displayDifferenceCents!) + ", difference from baseline. View details."} aria-haspopup="dialog" aria-expanded={detail} onClick={()=>setDetail(true)}>{signed(attribution.displayDifferenceCents!)} <span aria-hidden="true">›</span></button> : <p className="trend-no-reference">{attribution.unavailableReason==="observed-unavailable" ? "Difference not established: observed amount unavailable." : attribution.unavailableReason==="inconsistent-categories" ? "A breakdown of the difference is not available." : "Baseline unavailable"}</p>}
             </div>} />
         </div>
         <section className="surface view-stack trend-explanation" aria-label="Explanation of the difference"><h2>What explains the difference</h2>
             {attribution.available ? <><p className="finance-signed-legend" aria-hidden="true"><span>Less</span><span>0</span><span>More</span></p><ul>{leaders.map(c=>{
                 const width = Math.abs(c.displayDifferenceCents) / leaderScale * 50;
-                return <li key={c.key}><button type="button" className="trend-category" data-trend-leading={c.key} onClick={()=>c.categoryKeys.length===1 ? onCategory(c.categoryKeys[0] as ExpenseCategory) : setDetail(true)}>
-                    <span className="trend-leading-label"><span>{c.label}</span><strong className={c.displayDifferenceCents<0?"favorable":c.displayDifferenceCents>0?"higher":""}>{signed(c.displayDifferenceCents)}</strong></span>
+                return <li key={c.key}><button type="button" className="trend-category" data-uncategorized={c.key==="other" || /uncategori[sz]ed/i.test(c.label)} data-trend-leading={c.key} onClick={()=>c.categoryKeys.length===1 ? onCategory(c.categoryKeys[0] as ExpenseCategory) : setDetail(true)}>
+                    <span className="trend-leading-label"><span>{c.key==="other"?"Uncategorized":c.label}</span><strong className={c.displayDifferenceCents<0?"favorable":c.displayDifferenceCents>0?"higher":""}>{signed(c.displayDifferenceCents)}</strong></span>
                     <span className="trend-attribution-track" aria-hidden="true"><span className={c.displayDifferenceCents<0?"favorable":c.displayDifferenceCents>0?"higher":""} style={{ left: `${c.displayDifferenceCents < 0 ? 50 - width : 50}%`, width: `${width}%` }} /></span>
                 </button></li>;
             })}</ul></> : <p>No comparable baseline is available. No difference is assumed.</p>}
@@ -220,7 +229,7 @@ export default function FinanceTrends({ state, trend, account, currency, onCateg
                 <strong className={`trend-attribution-total ${attribution.displayDifferenceCents!==null&&attribution.displayDifferenceCents<0?"favorable":"higher"}`}>{attribution.displayDifferenceCents===null ? "Not established" : signed(attribution.displayDifferenceCents)}</strong>
                 <p>{money(trend.actualCents,currency)} observed / {money(trend.baselineCents,currency)} baseline. {trend.referenceIndicative ? "Indicative baseline." : ""}</p>
                 <h3>What changed</h3><p className="trend-axis-legend">Less ← 0 → More</p>
-                <ul className="trend-attribution-list">{attribution.categories.map(c=>{const width=Math.abs(c.displayDifferenceCents)/attribution.scaleCents!*50;return <li key={c.key}><button type="button" data-trend-category={c.key} data-difference-cents={c.displayDifferenceCents} aria-label={`${c.label}: difference ${signed(c.displayDifferenceCents)}. Observed ${money(c.actualCents,currency)}, baseline ${money(c.displayBaselineCents,currency)}. View transactions.`} onClick={()=>onCategory(c.key as ExpenseCategory)}><span><strong>{expenseCategories[c.key as ExpenseCategory] ?? c.label}</strong><small>{money(c.actualCents,currency)} observed</small></span><span><span className="trend-attribution-track" aria-hidden="true"><span className={c.displayDifferenceCents<0?"favorable":"higher"} style={{left:`${c.displayDifferenceCents<0?50-width:50}%`,width:`${width}%`}}/></span><strong className={c.displayDifferenceCents<0?"favorable":"higher"}>{signed(c.displayDifferenceCents)}</strong></span></button></li>;})}</ul>
+                <ul className="trend-attribution-list">{attribution.categories.map(c=>{const width=Math.abs(c.displayDifferenceCents)/attribution.scaleCents!*50;return <li key={c.key}><button type="button" data-uncategorized={c.key==="other"} data-trend-category={c.key} data-difference-cents={c.displayDifferenceCents} aria-label={`${c.label}: difference ${signed(c.displayDifferenceCents)}. Observed ${money(c.actualCents,currency)}, baseline ${money(c.displayBaselineCents,currency)}. View transactions.`} onClick={()=>onCategory(c.key as ExpenseCategory)}><span><strong>{c.key==="other"?"Uncategorized":expenseCategories[c.key as ExpenseCategory] ?? c.label}</strong><small>{money(c.actualCents,currency)} observed</small></span><span><span className="trend-attribution-track" aria-hidden="true"><span className={c.displayDifferenceCents<0?"favorable":"higher"} style={{left:`${c.displayDifferenceCents<0?50-width:50}%`,width:`${width}%`}}/></span><strong className={c.displayDifferenceCents<0?"favorable":"higher"}>{signed(c.displayDifferenceCents)}</strong></span></button></li>;})}</ul>
                 <p>All categories are included. Their displayed differences account for the total. A favourable difference is not guaranteed savings.</p>
                 <button type="button" className="button secondary" onClick={close}>Close difference details</button>
             </div>

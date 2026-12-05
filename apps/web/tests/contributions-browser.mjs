@@ -131,10 +131,10 @@ try {
     assert.ok(order, "Goal amounts sit to the left of the ring");
     assert.equal(await progress.getAttribute("aria-label"), "RRSP: progress toward your personal goal");
     assert.match(await progress.getAttribute("aria-valuetext"), /^37\.5% of goal\./);
-    assert.match(await words(rrsp), /\$1,500\b.+\$4,000\b/);
+    assert.match(await words(rrsp), /\$1,500\b.+\$2,500\b/);
     assert.equal(await page.locator(".contributions-view").getByRole("heading", { name: "Contributions", exact: true }).count(), 0);
     const toggle = rrsp.locator(".contribution-amount-toggle");
-    await toggle.focus(); await page.keyboard.press("Enter");
+    await toggle.focus();
     assert.match(await toggle.innerText(), /Remaining\s+\$2,500\b/);
     assert.equal(await toggle.locator(".contribution-amount-value").evaluate(el => getComputedStyle(el).animationName), motion === "reduce" ? "none" : "contribution-value-in");
     await page.keyboard.press("Space");
@@ -294,9 +294,13 @@ try {
     await reload("cadence");
     await rrsp.getByText("Estimated additional transfers: $17.50").waitFor();
     const remainingToggle = rrsp.locator(".contribution-amount-toggle");
-    await remainingToggle.focus(); await page.keyboard.press("Enter");
-    assert.match(await remainingToggle.innerText(),/Remaining based on observed transfers/);
+    await remainingToggle.focus();
+    assert.match(await remainingToggle.innerText(),/Remaining/);
     assert.match(await remainingToggle.getAttribute("aria-label"),/3,956.25/);
+    assert.equal(await rrsp.locator(".estimated-ring-arc").count(),1);
+    await show.click(); await dialog.getByRole("button",{name:"Estimated",exact:true}).click();
+    assert.equal(await dialog.locator(".estimate-schedule li").count(),2);
+    await page.keyboard.press("Escape");
     if(width <= 390) await rrsp.screenshot({path:resolve(output,`estimated-rrsp-${width}-${motion}.png`)});
     await reload("no-tfsa-observation");
     const tfsa = page.getByRole("article",{name:"TFSA",exact:true});

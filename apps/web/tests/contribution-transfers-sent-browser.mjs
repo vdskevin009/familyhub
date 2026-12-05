@@ -57,9 +57,8 @@ try {
                         await card.locator(".contribution-identified dd").filter({hasText:sent === null ? "Not established" : cardMoney(sent)}).waitFor(); assert.equal(await card.locator(".contribution-identified dd").innerText(), sent === null ? "Not established" : cardMoney(sent));
                         assert.equal(await card.getByRole("progressbar").count(), complete ? 1 : 0);
                         const toggle = card.locator(".contribution-amount-toggle");
-                        await toggle.click();
                         assert.equal(await toggle.locator("strong").innerText(), sent !== null ? cardMoney(Math.max(0, plan.personalGoalCents - sent)) : "Not established");
-                        if (!complete && sent !== null) assert.match(await toggle.innerText(), /based on observed transfers/);
+                        if (!complete && sent !== null) assert.match(await toggle.innerText(), /^Remaining/);
                         await toggle.click();
                         if (mode === "mixed" || mode === "partial-at-goal") {
                             assert.doesNotMatch(await card.innerText(), /Partial transfer history/);
@@ -72,7 +71,7 @@ try {
                         const sheet = page.getByRole("dialog", {name: "Transfers sent", exact: true});
                         await sheet.waitFor();
                         if (mode === "mixed" || mode === "partial-at-goal") {
-                            await sheet.getByText(/Partial transfer history/).waitFor();
+                            await sheet.getByText("Coverage information",{exact:true}).click(); await sheet.getByText(/Partial transfer history/).waitFor();
                             const limitations = sheet.getByRole("list").filter({hasText: /A matching transfer is pending/});
                             assert.equal(await limitations.count(), kind === "rrsp" ? 1 : 0);
                         }

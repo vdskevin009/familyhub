@@ -142,3 +142,17 @@
 @media (forced-colors: active) {
   .contribution-goal-layout .contribution-ring-centre .goal-reached-check { color: Highlight; }
 }
+
+.contribution-card .contribution-ring-fill {stroke:var(--recorded-blue,#3675ae)}
+.estimated-ring-arc {stroke:var(--estimate-sand,#906921);stroke-width:7;stroke-linecap:butt}
+.contribution-estimate-line {grid-column:1/-1;display:grid;gap:.15rem;color:var(--estimate-sand,#795519);font-variant-numeric:tabular-nums}
+.contribution-card-footer .contribution-amount-value {flex-wrap:nowrap;white-space:nowrap}
+.contribution-card-footer .contribution-open {flex:none;margin-inline-start:auto}
+.history-tabs {display:flex;gap:.5rem}.history-tabs button {min-height:44px}.history-tabs button[aria-pressed=true]{font-weight:750}
+.history-tabs button:last-child,.estimate-schedule {color:var(--estimate-sand,#795519)}
+.contribution-payments summary,.goal-evidence summary{cursor:pointer;padding:.6rem 0}
+.contribution-sheet time,.contribution-sheet li strong{white-space:nowrap}
+.estimate-schedule ul{padding:0}.estimate-schedule li{display:flex;justify-content:space-between;gap:.5rem}
+@media(prefers-reduced-motion:no-preference){.estimated-ring-arc[data-reveal=true]{animation:forecast-in .3s ease-out both}.contribution-sheet[open]{animation:history-up .22s ease-out}@keyframes forecast-in{from{opacity:0}to{opacity:1}}@keyframes history-up{from{transform:translateY(18px)}to{transform:translateY(0)}}}
+@media(prefers-color-scheme:dark){.contributions-view,.contribution-sheet{--estimate-sand:#efcf90;--recorded-blue:#83beed}}
+[data-theme=dark] .contributions-view,[data-theme=dark] .contribution-sheet{--estimate-sand:#efcf90;--recorded-blue:#83beed}

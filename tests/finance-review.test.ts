@@ -22,7 +22,7 @@ test("only active regular posted history projects to the deadline", () => {
   assert.equal(goalRemaining({...p.sourcePersonalGoal,sentCents:null},10000),null);
   assert.equal(estimateTransfers({...p,kind:"resp"},"2026-01-31","2026-01-31"),null);
   assert.equal(estimateTransfers(plan(days.slice(1)),"2026-01-31","2026-01-31"),null);
-  assert.equal(estimateTransfers(plan([...days.slice(0,4),"2026-01-29"]),"2026-01-31","2026-01-31"),null);
+  assert.equal(estimateTransfers(plan([...days.slice(0,4),"2026-01-27"]),"2026-01-31","2026-01-31"),null);
   assert.equal(estimateTransfers(p,"2026-01-31","2026-02-08"),null);
   assert.equal(estimateTransfers(p,"2026-01-23","2026-01-23"),null);
   const pending = plan();
@@ -72,4 +72,17 @@ test("a suggested refund stays out of expenses until confirmed", () => {
   state.decisions[refund.id]={nature:"refund",category:"groceries",note:"",updatedAt:"2026-01-31T00:00:00Z"};
   assert.equal(reviewRows(state,null)[0].nature,"refund");
   assert.equal(reviewRows(state,null)[0].outflowCents,-875);
+});
+
+test("two independent rhythms with equal amounts, jitter, and overlapping evidence", () => {
+  const base=plan(["2026-01-02","2026-01-09","2026-01-16","2026-01-23","2026-01-30","2026-02-06","2026-02-13","2026-02-20","2026-02-27","2026-03-06",
+                   "2026-01-06","2026-01-21","2026-02-03","2026-02-17","2026-03-04"]);
+  base.deadline="2026-03-17";
+  const result=estimateTransfers({...base,kind:"tfsa"},"2026-03-12","2026-03-13");
+  assert.deepEqual(result?.future,["2026-03-13","2026-03-17"]);
+  assert.equal(result?.series.length,2);
+  const ids=result!.series.flatMap(s=>s.ids);
+  assert.equal(new Set(ids).size,ids.length);
+  assert.equal(result?.additional,1750);
+  assert.equal(estimateTransfers(base,"2026-03-18","2026-03-18"),null);
 });

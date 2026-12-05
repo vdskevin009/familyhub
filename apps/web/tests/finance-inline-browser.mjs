@@ -57,7 +57,7 @@ try {
         });
         await page.goto(base + "?view=finances&tab=expenses"); await page.getByRole("heading", { name: "Where is the money going?", exact: true }).waitFor();
         const filters = await openFinanceFilters(page); await filters.getByLabel("View", { exact: true }).selectOption("custom"); await filters.getByLabel("From", { exact: true }).fill("2026-04-01"); await filters.getByLabel("To", { exact: true }).fill("2026-10-09"); await filters.getByRole("button", { name: "View results" }).click();
-        await page.locator('[data-finance-bar="groceries"]').click();
+        const groceryGroup=page.locator('[data-expense-group]').filter({has:page.locator('[data-finance-bar="groceries"]')}).first(); if(!await groceryGroup.evaluate(el=>el.open)) await groceryGroup.locator("summary").click(); await groceryGroup.locator('[data-finance-bar="groceries"]').click();
         const sheet = page.getByRole("dialog", { name: "Payments · Groceries", exact: true }), toolbar = sheet.locator(".finance-inline-toolbar");
         const row = id => sheet.locator(`[data-inline-payment="${id}"]`), select = id => sheet.locator(`[data-payment-select="${id}"]`);
         await sheet.waitFor(); assert.equal(await sheet.getByLabel("Search this category",{exact:true}).count(), 1);

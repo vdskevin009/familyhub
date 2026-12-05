@@ -66,7 +66,7 @@ try {
         const total = page.locator(".compact-finance-totals"), box = await total.boundingBox();
         assert.ok(box.height <= 120, `Total too tall: ${box.height}px at ${width}`);
         assert.equal(await total.locator(":scope > div").count(), 1);
-        assert.equal(await total.evaluate(el => el.closest("section")?.querySelector(".finance-bars") !== null), true);
+        assert.equal(await total.evaluate(el => el.closest("section")?.querySelector(".expense-group-list") !== null), true);
         assert.doesNotMatch(await total.innerText(), /unconfirmed suggestions|transactions to review/);
         await total.getByRole("button", { name: /How spending is calculated/ }).click();
         await page.getByRole("dialog", { name: "How spending is calculated", exact: true }).getByText(/unconfirmed suggestions/).waitFor();
@@ -80,7 +80,7 @@ try {
         await filters.getByRole("button", { name: "View results" }).click();
         await openFinanceRegister(page);
         const register = page.getByRole("heading", { name: "Transactions", exact: true }).locator("..").locator(".finance-register");
-        const editor = page.getByRole("dialog", { name: "Review transaction", exact: true });
+        const editor = page.getByRole("dialog", { name: "Change category", exact: true });
         const open = async () => { await openFinanceRegister(page); await register.getByRole("button").filter({ hasText: /MAPLE MARKET 01/ }).first().click(); await editor.waitFor(); };
         // Optional amount order retains the original classification workflow.
         await page.getByLabel("Sort transactions").selectOption("amount");
@@ -90,7 +90,7 @@ try {
         assert.deepEqual(filterOptions.slice(1), alphabetical(filterOptions.slice(1)), "Category filter is alphabetical (French), excluding All");
 
         await open();
-        const checkbox = editor.getByRole("checkbox", { name: /Apply the category/ });
+        const checkbox = editor.getByRole("checkbox", { name: /Review similar transactions/ });
         assert.equal(await checkbox.isChecked(), false);
         const editorOptions = await editor.getByLabel("Category", { exact: true }).locator("option").allTextContents();
         assert.deepEqual(editorOptions, alphabetical(editorOptions), "Editor category names are ascending alphabetical");
@@ -180,7 +180,7 @@ try {
         await editor.waitFor({ state: "hidden" });
         assert.equal((await finance.read()).operations.at(-1).count, 1);
         await open(); await checkbox.check();
-        await editor.getByRole("button", { name: "Save 11 transactions", exact: true }).click();
+        await editor.getByRole("button", { name: "Apply to 11", exact: true }).click();
         await editor.waitFor({ state: "hidden" });
         const school = await finance.read();
         assert.equal(school.decisions.confirmed.category, "jasmine-school");

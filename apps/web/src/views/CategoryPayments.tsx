@@ -12,7 +12,7 @@ import { decisionCategoryAllowed, expenseCategories, natures, type ExpenseCatego
 
 const money = (cents: number, currency: string) => new Intl.NumberFormat("en-CA", { style: "currency", currency }).format(cents / 100);
 type Summary = ReturnType<typeof summarizeSpending>;
-export type InlineEntry = { id: string; nature: FinanceDecision["nature"]; category: ExpenseCategory };
+export type InlineEntry = { id: string; note?: string; nature: FinanceDecision["nature"]; category: ExpenseCategory };
 export type InlineResult = { done: string[]; error?: string; stale?: boolean };
 
 export default function CategoryPayments({ category, open, summary, state, accounts, account, currency, from, to, onClose, onEdit, onSave, onReload, onUndo }: {

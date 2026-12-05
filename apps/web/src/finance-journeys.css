@@ -92,3 +92,18 @@
 .finance-review-groups dd { margin: 0; font-variant-numeric: tabular-nums; }
 .finance-expense-charts:has(.finance-review-groups) { grid-template-columns: minmax(0, 1fr); }
 .contribution-card > .contribution-forecast { grid-column: 1 / -1; min-width: 0; margin: .5rem 0; }
+
+.expense-group-list summary,.expense-group-list li :is(button,span),.savings-composition dl>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.expense-group-list summary{position:relative;list-style:none;cursor:pointer;min-height:44px;border-bottom:1px solid var(--line);font-weight:600}
+.expense-group-list summary::-webkit-details-marker{display:none}.expense-group-list summary i{position:absolute;bottom:0;left:0;height:2px;background:var(--finance-chart,var(--green));transform-origin:left}
+.expense-group-list ul{list-style:none;margin:.25rem 0;padding-left:.8rem}.expense-group-list li button{width:100%;text-align:start;min-height:40px;border:0;background:transparent;color:inherit}
+.savings-composition dl{margin:0}.savings-composition dt i{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;margin-right:.4rem}.savings-composition dd{font-variant-numeric:tabular-nums}
+.savings-strip{display:flex;height:8px;border-radius:5px;overflow:hidden;transform-origin:left}.savings-composition [data-kind=tfsa]{background:#358e74}.savings-composition [data-kind=rrsp]{background:#457eae}.savings-composition [data-kind=resp]{background:#ba9045}.savings-composition [data-kind=other]{background:#888}
+@media(prefers-reduced-motion:no-preference){.expense-group-list summary i,.savings-strip{animation:spending-reveal .26s ease-out}@keyframes spending-reveal{from{transform:scaleX(0)}to{transform:scaleX(1)}}}
+
+.trend-month-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;width:100%;grid-column:1/-1;font-variant-numeric:tabular-nums}
+.trend-month-totals>div{display:grid;gap:2px}.trend-month-totals .trend-total{color:var(--trend-expense,#3675ae)}.trend-month-totals [data-month-savings]{color:var(--green);font-size:clamp(1.2rem,5vw,1.6rem)}
+.trend-plot-stage .trend-point-tag{position:absolute;pointer-events:none;bottom:auto;white-space:nowrap;max-width:100%;border-radius:.3rem;padding:1px 4px;background:var(--surface,#fff);color:var(--trend-expense,#3675ae);font-weight:700;font-size:.72rem;line-height:1.2}
+.trend-plot-stage [data-point-tag=saving]{color:var(--green)}.trend-explanation .trend-category{padding-block:.3rem}.finance-trends [data-uncategorized=true] .trend-attribution-track span{background:var(--muted)}
+
+.similar-transactions{max-height:17rem;overflow:auto;border:1px solid var(--line)}.similar-transactions label{display:flex;align-items:center;gap:.5rem;min-height:44px}.similar-transactions small{display:block;font-variant-numeric:tabular-nums}

@@ -89,7 +89,7 @@ try {
         await sheet.screenshot({ path: join(screenshots, "separated-" + width + ".png") });
         const repayment = sheet.locator('[data-payment-id="fixture-card-repayment"]');
         await repayment.focus(); await page.keyboard.press("Enter");
-        const editor = page.getByRole("dialog", { name: /Review transaction/ });
+        const editor = page.getByRole("dialog", { name: /Change category/ });
         await editor.waitFor();
         assert.equal(await editor.getByLabel("Transaction type", { exact: true }).inputValue(), "repayment");
         await editor.getByText("Sources and evidence", { exact: true }).click();
