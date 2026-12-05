@@ -61,7 +61,7 @@ export default function PaymentCategorySteps({row,category,scope,review,disabled
       if (!options.length) return null;
       const open = Boolean(search) || expanded.has(group);
       return <div key={group} className="payment-group">
-        <button type="button" aria-expanded={open} disabled={!!search} onClick={()=>setExpanded(previous=>{
+        <button type="button" aria-label={`${group} categories`} aria-expanded={open} disabled={!!search} onClick={()=>setExpanded(previous=>{
           const next=new Set(previous); if (next.has(group)) next.delete(group); else next.add(group); return next;
         })}>{group}<ChevronDown size={16} aria-hidden="true"/></button>
         {open && options.map(([key])=><button key={key} type="button" className="payment-choice" aria-pressed={category===key} disabled={disabled}
