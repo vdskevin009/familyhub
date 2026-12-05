@@ -1,3 +1,4 @@
+import { invoiceCalendarLeaf } from "./invoice-calendar.js";
 import { OriginalPreparationRequiredError } from "./attachment-preparation.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -139,7 +140,7 @@ export class MailCollectionRuntime {
     return batch;
   }
   /** Save ALL original leaves, including sources skipped by classification/manual-authority guards. */
-  private async cacheBatch(batch: PluginBatch, signal: AbortSignal) {
+  private async cacheBatch(batch: PluginBatch, signal: AbortSignal, invoiceMode = false) {
     const cache = createMailAttachmentCache(join(this.directory, "mail-attachments"));
     const originals = new Map(batch.attachments.map(a => [JSON.stringify([a.messageId, a.attachmentId]), a]));
     for (const message of batch.messages) {
@@ -148,6 +149,7 @@ export class MailCollectionRuntime {
         signal.throwIfAborted();
         if (part.body?.attachmentId) {
           const original = originals.get(JSON.stringify([message.id, part.body.attachmentId]));
+          if (invoiceMode && !original && part.readAttachmentSupported === false && invoiceCalendarLeaf(part)) return;
           if (!original || typeof part.filename !== "string" || !part.mimeType) throw new Error("Original attachment evidence is incomplete.");
           const expected = { account: batch.account, messageId: message.id, attachmentId: part.body.attachmentId, filename: part.filename, mimeType: part.mimeType, size: original.size };
           await cache.save(expected, { ...expected, bytes: Buffer.from(original.data, "base64url") });
@@ -172,7 +174,7 @@ export class MailCollectionRuntime {
         inputs.push({ account, batch });
       }
       await this.unchanged(policy, signal);
-      for (const input of inputs) await this.cacheBatch(input.batch, signal);
+      for (const input of inputs) await this.cacheBatch(input.batch, signal, true);
       await this.unchanged(policy, signal); applying(); await (this.deps.collectInvoices || collectInvoices)({ source: preparedPluginMailSource(inputs, { allowHeldMessages: true }), plans });
     });
   }

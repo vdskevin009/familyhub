@@ -190,3 +190,18 @@ test('held-source opt-in is invoice-only and never creates partial grocery or ex
  await assert.rejects(f.runtime.importBlueCross(account.email,['abcdef123456'],false));assert.equal(calls[2].options.allowHeldMessages,undefined);assert.equal(f.calls.length,1);
  assert.ok(!(await readdir(f.directory)).includes('mail-attachments'),'No unavailable original is cached');
 });
+
+test('invoice cache stores the other original and requires no invented calendar bytes',async t=>{
+  const f=await setup(t,{runner:async request=>{
+    const result=batch(request,true);
+    result.messages[0].payload.parts.push({filename:'synthetic.ics',mimeType:'text/calendar',
+      headers:[{name:'Content-Type',value:'text/calendar; method=REQUEST'}],readAttachmentSupported:false,
+      body:{size:38,attachmentId:'synthetic-calendar'}});
+    return result;
+  }});
+  await f.runtime.collectInvoices();
+  assert.equal(f.calls.length,1);
+  const bytes=await createMailAttachmentCache(join(f.directory,'mail-attachments')).readSource({...expected,size:Buffer.from('ORIGINAL generic binary\0\u0001').length});
+  assert.ok(bytes?.length);
+  await assert.rejects(f.runtime.collectGroceries());assert.equal(f.calls.length,1);
+});

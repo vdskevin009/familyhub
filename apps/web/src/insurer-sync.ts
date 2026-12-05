@@ -13,7 +13,7 @@ export function invoiceCollectionNotice(snapshot: Pick<InvoiceSnapshot, "progres
   if (heldNotice) return snapshot.failure
     ? `${heldNotice} The latest collection was also interrupted. Check Sources.` : heldNotice;
   if (snapshot.failure?.code === "unsupported_attachment") return "Collection interrupted: the connected source cannot read a Gmail attachment. Check the original document in Gmail. Saved claims remain available.";
-  return snapshot.error || null;
+  return snapshot.error || (snapshot.failure ? "Collection interrupted. Check Sources. Saved claims remain available." : null);
 }
 
 export function insurerSyncMessage(status: BlueCrossSyncStatus | null, result: BlueCrossSyncResult | null, running: boolean): string {

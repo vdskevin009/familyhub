@@ -1,3 +1,4 @@
+import { invoiceCalendarParts } from "./invoice-calendar.js";
 import { spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { tmpdir } from "node:os";
@@ -426,12 +427,14 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
     }
     for (const id of requested) {
       const message = returned.get(id); check(message);
-      batch.messages.push(pluginMessageToRawMail(message));
+      const raw = pluginMessageToRawMail(message);
+      batch.messages.push(raw);
       const originals = references(message, options.allowHeldMessages === true), unavailable = originals.filter(reference => !reference.supported);
-      if (unavailable.length) {
+      const calendar = options.allowHeldMessages ? invoiceCalendarParts(raw) : new Set<string>();
+      if (unavailable.some(reference => !calendar.has(reference.attachmentId))) {
         (batch.heldMessages ||= []).push({ messageId: id, attachments: unavailable.map(reference => ({ attachmentId: reference.attachmentId,
           filename: reference.filename, mimeType: reference.mime, size: reference.size, reason: "unsupported_attachment" })) });
-      } else attachments.push(...originals);
+      } else attachments.push(...originals.filter(reference => reference.supported));
     }
   }
   let totalAttachmentBytes = 0; const attachmentKeys = new Set<string>();
