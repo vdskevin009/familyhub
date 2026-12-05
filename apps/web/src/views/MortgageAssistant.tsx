@@ -1,4 +1,4 @@
-import { overviewSimulation } from "../mortgage-overview-simulation";
+import { confirmedOverviewGain, overviewSimulation } from "../mortgage-overview-simulation";
 import { mortgageEnglish } from "../mortgage-copy";
 import { useEffect, useMemo, useState, type PointerEvent, type ReactNode } from "react";
 import { baselineSnapshot, localDate, productKeys, snapshotOn, referenceDates, type MortgageState, type ProductKey, type Snapshot } from "../../../worker/src/mortgage-model";
@@ -102,10 +102,11 @@ function HistoricalPenaltyIllustration({state,today}:{state:MortgageState;today:
 
 export function MortgageDailyOverview({report,today,onNavigate,state}:{report?:MortgageDailyReport;today:string;onNavigate:(tab:string)=>void;state?:MortgageState}) {
   const current=report?.localDate===today;
+  const gain = state ? confirmedOverviewGain(state,report,today) : current ? report.netGain : null;
   const status=current?report.status:"blocked";
   const heading=!current?"Today’s assessment is pending":status==="opportunity"?"An opportunity to review":status==="blocked"?"Information to confirm":"No alerts require action";
-  return <><article className="ma-decision" data-status={status}><div className="ma-decision-heading"><h2>{heading}</h2><span>{shortDate(today)}</span></div><p>{current?mortgageEnglish(report.summary):report?`The latest report is from ${shortDate(report.localDate)}. Its assessment reflects that date.`:"The report will appear after the first saved daily run."}</p>{!state || (current && report.netGain !== null && report.comparisons.some(c => c.confirmed && c.status === "estimated" && c.netGain === report.netGain && c.validUntil && c.validUntil >= today))
-      ? <div className="ma-key-number"><strong>{current?amount(report.netGain):"To confirm"}</strong><span>Estimated net gain through your current term’s maturity</span></div>
+  return <><article className="ma-decision" data-status={status}><div className="ma-decision-heading"><h2>{heading}</h2><span>{shortDate(today)}</span></div><p>{current?mortgageEnglish(report.summary):report?`The latest report is from ${shortDate(report.localDate)}. Its assessment reflects that date.`:"The report will appear after the first saved daily run."}</p>{!state || gain !== null
+      ? <div className="ma-key-number"><strong>{amount(gain)}</strong><span>Estimated net gain through your current term’s maturity</span></div>
       : <HistoricalPenaltyIllustration state={state} today={today}/>} <div className="ma-next"><strong>Next useful action</strong>{current?mortgageEnglish(report.nextAction):"Review collection status and confirm the loan details."}<button type="button" onClick={() => onNavigate(current && status === "opportunity" ? "offers" : "reports")}>{current && status === "opportunity" ? "Review offers" : "Review activity"}</button></div><div className="ma-freshness"><span>{current?`Today’s report at ${new Intl.DateTimeFormat("en-CA",{hour:"2-digit",minute:"2-digit",timeZone:"America/Vancouver"}).format(new Date(report.generatedAt))}`:"Today’s report is unavailable"}</span><span>{current?({current:"4 products observed",partial:"Partial rates",failed:"Rate collection failed",missing:"No rates for today"} as const)[report.freshness.rates]:"Older rates are not shown as current"}</span></div></article>
     {current&&report.contextSources?.filter(s=>s.key==="policy-calendar"&&s.status==="observed"&&s.date&&s.date>=today).map(s=><p className="ma-upcoming" key={s.key}>Next Bank of Canada decision: <a href={s.sourceUrl} target="_blank" rel="noreferrer">{shortDate(s.date!)}</a>. No rate change is assumed.</p>)}
     {current&&!!report.uncertainties.length&&<details><summary>What remains uncertain ({report.uncertainties.length})</summary><ul>{report.uncertainties.map((u,n)=><li key={n}>{mortgageEnglish(u)}</li>)}</ul></details>}

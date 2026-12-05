@@ -1,4 +1,5 @@
-import { overviewSimulation } from "../apps/web/src/mortgage-overview-simulation";
+import { buildMortgageDailyReport } from "../apps/worker/src/mortgage-daily";
+import { confirmedOverviewGain, overviewSimulation } from "../apps/web/src/mortgage-overview-simulation";
 import { emptyMortgage } from "../apps/worker/src/mortgage-model";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -282,4 +283,17 @@ test("Overview chooses dated evidence for the same term and refuses ambiguous or
   assert.match(overviewSimulation(state,today,now).missing.join(" "),/comparison rate/);
   q.receivedDate = today; p.remainingMonths = null;
   assert.match(overviewSimulation(state,today,now).missing.join(" "),/remaining amortization/);
+});
+
+test("a higher indicative estimate cannot hide a current confirmed comparison", () => {
+  const q = offer(), indicative = {...offer(true),id:"indicative"}, now = new Date(today+"T20:00:00Z");
+  const state = {...emptyMortgage(),quotes:[q,indicative]};
+  const current = {...compareMortgage(profile(),q,terms(),today),validUntil:"2026-02-01"};
+  const other = {...current,offerId:indicative.id,netGain:current.netGain!+5000,confirmed:false};
+  const report = buildMortgageDailyReport({state,now,indicators:[],comparisons:[current,other]});
+  assert.equal(report.netGain,other.netGain);
+  assert.equal(confirmedOverviewGain(state,report,today),current.netGain);
+  assert.equal(confirmedOverviewGain(state,report,"2026-01-02"),null);
+  q.status = "historical";
+  assert.equal(confirmedOverviewGain(state,report,today),null);
 });

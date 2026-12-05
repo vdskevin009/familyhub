@@ -1,4 +1,5 @@
 import { addMonths, simulateLoan, latestDecisionProfile, type CostEvidence, type DecisionProfile } from "../../worker/src/mortgage-decision";
+import type { MortgageDailyReport } from "../../worker/src/mortgage-daily";
 import type { MortgageState, ProductKey } from "../../worker/src/mortgage-model";
 import { visibleQuotes } from "./mortgage-display";
 
@@ -47,6 +48,16 @@ function comparisonRate(state: MortgageState, today: string, now: number, maturi
     .sort((a,b) => b.date.localeCompare(a.date) ||
       Number(a.kind === "Public observation") - Number(b.kind === "Public observation") ||
       a.product.localeCompare(b.product) || a.source.localeCompare(b.source))[0];
+}
+
+/** Only use a still-eligible, confirmed comparison from today's saved assessment. */
+export function confirmedOverviewGain(state: MortgageState, report: MortgageDailyReport | undefined, today: string) {
+  if (!report || report.localDate !== today || report.netGain === null) return null;
+  const liveQuotes = visibleQuotes([...state.quotes, ...(state.offers ?? [])].filter(q => q.receivedDate <= today));
+  const ids = new Set(liveQuotes.filter(q => q.status !== "historical").map(q => q.id));
+  const confirmed = report.comparisons.filter(c => ids.has(c.offerId) && c.confirmed &&
+    c.status === "estimated" && c.netGain !== null && c.validUntil && c.validUntil >= today);
+  return confirmed.length ? Math.max(...confirmed.map(c => c.netGain!)) : null;
 }
 
 /** Read-only illustration. No decision, notification or persistence path consumes this result. */
