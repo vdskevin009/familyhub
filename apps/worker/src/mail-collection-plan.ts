@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import type { Invoice } from "./invoice-model.js";
-import { validHeldOriginal, type HeldMailOriginal, type HeldMailMessage } from "./mail-source.js";
+import { validHeldOriginal, type HeldMailPreview, type HeldMailOriginal, type HeldMailMessage } from "./mail-source.js";
 import { PC_EXPRESS_GMAIL_QUERY } from "./pc-express-mail.js";
 export type MailWindow = { after: number; before: number; page?: string };
 export type HeldInvoicePurpose = "incremental" | "history" | "repair" | "upgrade" | "retry";
-export type HeldInvoiceMessage = { messageId: string; attachments: HeldMailOriginal[]; firstSeen: string; lastAttempt: string; purposes: HeldInvoicePurpose[] };
+export type HeldInvoiceMessage = { preview?: HeldMailPreview; dismissed?: true; messageId: string; attachments: HeldMailOriginal[]; firstSeen: string; lastAttempt: string; purposes: HeldInvoicePurpose[] };
 export type InvoiceProgress = { heldMessages?: HeldInvoiceMessage[]; scannedThrough?: number; historyScannedThrough?: number; transport?: "plugin-batch"; through?: number; window?: MailWindow; error?: string; lastSuccess?: string; healthReceiptRepairVersion?: number; healthReceiptRepairPage?: string; healthReceiptRepairTargetVersion?: number; invoiceHistoryVersion?: number; invoiceHistoryWindow?: MailWindow; invoiceHistoryThrough?: number; invoiceHistoryExamined?: number };
 export const invoiceHistoryStart = Math.floor(Date.parse("2025-06-01T00:00:00-07:00") / 1000) - 1;
 export const invoiceHistoryVersion = 1;
@@ -30,6 +30,11 @@ export function invoiceHeldMessages(progress: InvoiceProgress): readonly HeldInv
   }
   return holds;
 }
+/** An owner decision applies to this immutable source identity and exact held originals. */
+export function heldReviewKey(account: string, hold: Pick<HeldInvoiceMessage, "messageId" | "attachments" | "firstSeen">): string {
+  const originals = hold.attachments.map(a => [a.attachmentId, a.filename, a.mimeType, a.size]).sort((a,b) => String(a[0]).localeCompare(String(b[0]), "en"));
+  return createHash("sha256").update(JSON.stringify([account, hold.messageId, hold.firstSeen, originals])).digest("hex");
+}
 export function mergeInvoiceHolds(progress: InvoiceProgress, incoming: readonly HeldMailMessage[], plan: InvoiceMailPlan, at: string): HeldInvoiceMessage[] {
   const holds = structuredClone([...invoiceHeldMessages(progress)]);
   for (const source of incoming) {
@@ -41,6 +46,9 @@ export function mergeInvoiceHolds(progress: InvoiceProgress, incoming: readonly 
     if (plan.retryMessageIds.includes(source.messageId)) purposes.add("retry");
     if (!purposes.size) throw new Error("Held source message is outside the prepared invoice plan.");
     const hold: HeldInvoiceMessage = { messageId: source.messageId, attachments: structuredClone(source.attachments), purposes: [...purposes], firstSeen: previous?.firstSeen || at, lastAttempt: at };
+    if (source.preview) hold.preview = { subject: source.preview.subject, sender: source.preview.sender, receivedAt: source.preview.receivedAt,
+      ...(source.preview.excerpt ? { excerpt: [...source.preview.excerpt] } : {}) };
+    if (previous?.dismissed && heldReviewKey(plan.account, previous) === heldReviewKey(plan.account, hold)) hold.dismissed = true;
     if (previous) holds[holds.indexOf(previous)] = hold; else holds.push(hold);
   }
   invoiceHeldMessages({ heldMessages: holds }); // Queue overflow or malformed evidence never evicts prior sources.

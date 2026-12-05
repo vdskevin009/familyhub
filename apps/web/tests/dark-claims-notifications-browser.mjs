@@ -84,13 +84,32 @@ try {
     }, { state: fixture.state });
     const external = [], errors = [];
     let invoiceSnapshot = fixture.snapshot;
+    let syncRequests = 0, nextSyncCompletes = false;
+    const heldReview = {key:'a'.repeat(64), dismissed:false, attachmentCount:1, attachmentTypes:['application/x-fixture'],
+      preview:{subject:'Synthetic review example',sender:'Example desk',receivedAt:'2026-11-12T12:00:00Z',excerpt:['An example appointment was booked.','Please keep your confirmation.']}};
     const page = await context.newPage();
     page.on('pageerror', err => errors.push(err.message));
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin === new URL(base).origin) return route.continue();
       if (url.hostname !== 'dark-fixture.invalid') { external.push(url.hostname); return route.abort(); }
-      assert.ok(['GET', 'OPTIONS'].includes(route.request().method()), 'Dark pages must not mutate the paired worker');
+      const cors = { 'access-control-allow-origin':'*', 'access-control-allow-headers':'*', 'access-control-allow-methods':'GET,POST,OPTIONS' };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({status:204,headers:cors});
+      if (route.request().method() === 'POST' && url.pathname === '/invoices/held/review') {
+        const decision = route.request().postDataJSON();
+        assert.equal(decision.key,heldReview.key);
+        invoiceSnapshot = {...invoiceSnapshot,heldReview:[{...heldReview,dismissed:decision.dismissed}]};
+        return route.fulfill({json:{saved:true},headers:cors});
+      }
+      if (route.request().method() === 'POST' && url.pathname === '/invoices/collect') {
+        syncRequests++;
+        invoiceSnapshot = nextSyncCompletes
+          ? {...invoiceSnapshot,lastAttempt:'2026-11-13T13:00:00Z',lastSuccess:'2026-11-13T13:00:01Z',busy:false,
+             failure:undefined,error:undefined,heldReview:[],coverage:{heldMessages:0,complete:true,since:'2025-06-01'}}
+          : {...invoiceSnapshot,lastAttempt:'2026-11-13T12:00:00Z',busy:false,failure:{code:'metadata_unavailable'}};
+        return route.fulfill({status:202,json:{status:'running'},headers:cors});
+      }
+      assert.equal(route.request().method(),'GET','No other writes permitted');
       const payload = url.pathname === '/invoices' ? invoiceSnapshot : url.pathname === '/notifications' ? notificationState : { status: 'ok', version: '2.30.0', state: 'error' };
       await route.fulfill({ json: payload, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
     });
@@ -115,6 +134,7 @@ try {
     // Simulate the three separately evidenced worker responses on the user's Claims route.
     const served = async (held, interrupted) => {
       invoiceSnapshot = {...fixture.snapshot, progress:{}, error:undefined,
+        sourceMode:'plugin',setupRequired:false,busy:false,heldReview:held?[heldReview]:[],
         failure:interrupted ? {code:'metadata_unavailable'} : undefined,
         coverage:{since:'2025-06-01',heldMessages:held,complete:!held && !interrupted}};
       await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/invoices'),page.reload()]);
@@ -122,13 +142,43 @@ try {
       await page.locator('.claims-source-checking').waitFor({state:'hidden'});
     };
     await served(1,true);
-    await page.getByText(/1 Gmail message needs review.*latest collection was also interrupted/i).waitFor();
+    const gmail = page.getByRole('button',{name:/Gmail.*1 message to review.*Sync interrupted/});
+    await gmail.focus(); await gmail.press('Enter');
+    let sheet = page.getByRole('dialog',{name:'Sources & sync'});
+    await sheet.getByRole('button',{name:/Synthetic review example/}).click();
+    const summary = page.getByRole('dialog',{name:'Message summary'});
+    await summary.getByText('Example desk',{exact:true}).waitFor();
+    await summary.getByText('application/x-fixture',{exact:true}).waitFor();
+    await summary.getByText('An example appointment was booked.',{exact:true}).waitFor();
+    assert.equal(await summary.locator('.gmail-excerpt span').count(),2);
+    assert.equal(await summary.getByRole('link').count(),0);
+    await page.screenshot({path:join(output,`gmail-summary-${width}.png`),animations:'disabled'});
+    await summary.getByRole('button',{name:'Not a claim'}).click();
+    await summary.getByRole('button',{name:'Undo'}).click();
+    await summary.getByText('Restored to review.',{exact:true}).waitFor();
+    await summary.getByRole('button',{name:'Back to Sources'}).click();
+    await sheet.getByRole('button',{name:'Retry Gmail sync'}).click();
+    await sheet.getByRole('status').filter({hasText:'Sync interrupted. Check the Gmail source connection on the PC, then retry.'}).waitFor();
+    assert.equal(syncRequests,1);
+    nextSyncCompletes = true;
+    await sheet.getByRole('button',{name:'Retry Gmail sync'}).click();
+    await sheet.getByText('Gmail sync completed.',{exact:true}).waitFor();
+    assert.equal(syncRequests,2);
+    await page.keyboard.press('Escape');
+    await page.locator('.expense-card').first().waitFor();
+    invoiceSnapshot = {...invoiceSnapshot,sourceMode:'plugin',heldReview:[{...heldReview,preview:{...heldReview.preview,excerpt:undefined}}],coverage:{since:'2025-06-01',heldMessages:1,complete:false}};
+    await page.reload();
+    await page.getByRole('button',{name:/Gmail.*1 message to review/}).click();
+    await page.getByRole('button',{name:/Synthetic review example/}).click();
+    await page.getByRole('dialog',{name:'Message summary'}).getByText('Preview unavailable',{exact:true}).waitFor();
+    await page.getByText('Example desk',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
     await served(0,true);
-    await page.getByText('Collection interrupted. Check Sources. Saved claims remain available.',{exact:true}).waitFor();
-    assert.equal(await page.getByText(/Gmail message needs review/i).count(),0);
+    await page.getByRole('button',{name:/Gmail.*Sync interrupted/}).waitFor();
+    assert.equal(await page.getByRole('button',{name:/Gmail.*message to review/}).count(),0);
     await page.screenshot({path:join(output,`claims-interruption-${width}.png`),animations:'disabled'});
     await served(0,false);
-    assert.equal(await page.getByText(/unsupported attachments|Collection interrupted\. Check Sources/i).count(),0);
+    assert.equal(await page.getByRole('button',{name:/Gmail.*Sync interrupted/}).count(),0);
     await page.screenshot({path:join(output,`claims-calendar-resolved-${width}.png`),animations:'disabled'});
     await page.goto(base + '?view=notifications');
     await contrast(page.locator('.notification-card[data-kind="reimbursement"] .notification-category-icon'), 4.5);

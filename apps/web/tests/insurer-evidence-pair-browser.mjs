@@ -127,10 +127,10 @@ try {
   await page.keyboard.press('Escape');
   await page.screenshot({path:join(output,`insurer-pair-${width}.png`),fullPage:true});
   for (const scenario of [
-    {name:'unsupported-attachment',status:{failure:{code:'unsupported_attachment'},error:'PRIVATE_ATTACHMENT_NAME.pdf raw checkpoint',progress:{}},expected:/Collection interrupted: the connected source cannot read a Gmail attachment/},
-    {name:'held-mail',status:{coverage:{since:'2026-08-01',complete:false,heldMessages:2},error:'PRIVATE_MAIL_SOURCE checkpoint',progress:{}},expected:/Partial collection: 2 Gmail messages need review/},
-    {name:'held-mail-interrupted',status:{coverage:{since:'2026-08-01',complete:false,heldMessages:2},failure:{code:'unsupported_attachment'},error:'PRIVATE_ATTACHMENT_NAME.pdf raw checkpoint',progress:{}},expected:/2 Gmail messages need review.*The latest collection was also interrupted/},
-    {name:'persisted-held-mail',status:{coverage:{since:'2026-08-01',complete:false,heldMessages:2},progress:{}},expected:/Partial collection: 2 Gmail messages need review/},
+    {name:'unsupported-attachment',status:{failure:{code:'unsupported_attachment'},error:'PRIVATE_ATTACHMENT_NAME.pdf raw checkpoint',progress:{}},expected:/Sync interrupted · Unsupported attachment/},
+    {name:'held-mail',status:{coverage:{since:'2026-08-01',complete:false,heldMessages:2},error:'PRIVATE_MAIL_SOURCE checkpoint',progress:{}},expected:/2 messages to review/},
+    {name:'held-mail-interrupted',status:{coverage:{since:'2026-08-01',complete:false,heldMessages:2},failure:{code:'unsupported_attachment'},error:'PRIVATE_ATTACHMENT_NAME.pdf raw checkpoint',progress:{}},expected:/2 messages to review.*Sync interrupted · Unsupported attachment/},
+    {name:'persisted-held-mail',status:{coverage:{since:'2026-08-01',complete:false,heldMessages:2},progress:{}},expected:/2 messages to review/},
   ]) {
     invoiceStatus={...scenario.status,lastSuccess:'2026-08-01T12:00:00Z'};
     await page.reload();
@@ -146,7 +146,7 @@ try {
   await page.reload();
   const pendingCoverage=await openCoverageDetails(page,/Blue Cross: results to review/);
   await pendingCoverage.getByText(/Collected insurer records still need review and Apply/).waitFor();
-  assert.equal(await page.getByText(/Partial collection/).count(),0,'Resolved held source count clears the mail warning');
+  assert.equal(await page.getByText(/messages? to review|Sync interrupted · Unsupported attachment/).filter({hasNotText:/insurer/i}).count(),0,'Resolved held source count clears the mail warning');
   assert.equal(posts.length,3);
   for (const state of ['legacy-layout','history-error','interrupted-signin']) {
     const lastSuccess='2026-08-01T12:00:00Z';
