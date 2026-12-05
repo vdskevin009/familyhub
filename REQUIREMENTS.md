@@ -1,5 +1,7 @@
 # FamilyHub - Canonical Requirements
 
+**FH-NOTIF-001/002 and FH-VEHICLE-001 — New vehicle alert cost basis (Testing, #361).** The actionable new-vehicle notice must use the documented pre-tax cost including mandatory fees for both the budget and the comparison with three independent local asking prices. Require dated price and fee evidence per listing, including explicit evidence for zero extra fees. Suppress the notice when the budget is exceeded or the evidence cannot establish the comparison. Preserve the existing listing identity, notification preferences and delivery limits.
+
 ## FH-FIN-036 — Plaid account import (#336)
 
 **Testing.** The owner can connect selected Canadian institution accounts through Plaid Hosted Link and import their available names, types, currencies and cached current balances into the private Accounts view. Persist encrypted Item credentials on the PC. Retain the reported institution scope, immutable account versions and unknown bank freshness. Store no raw provider identifiers in captures. Individual connection snapshots and the existing financial register remain independently evidenced. The paid-plan transition and production bank authorization remain with the owner. Live acceptance requires a read-back production version for an explicitly authorized institution. [Setup and acceptance](docs/FINANCE-PLAID.md)
