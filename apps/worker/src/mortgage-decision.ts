@@ -4,6 +4,8 @@ import { localDate, validateQuote, type Quote } from "./mortgage-model.js";
 export type CostEvidence = {
   amount: number | null; source: string | null; asOf: string | null;
   validUntil: string | null; financed: boolean;
+  /** Explicit source metadata, distinct from the date the profile was saved. */
+  emailRetrievedOn?: string;
 };
 export type DecisionProfile = {
   schema: 1; id: string; recordedAt: string; source: string;
@@ -58,7 +60,7 @@ const list = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 30 &
 const invalid = (): never => { throw new Error("Invalid mortgage decision evidence; existing evidence preserved"); };
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const days = (a: string, b: string) => (Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / dayMs;
-function addMonths(day: string, months: number): string {
+export function addMonths(day: string, months: number): string {
   const source = new Date(day + "T12:00:00Z"), d = new Date(source);
   d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + months);
   d.setUTCDate(Math.min(source.getUTCDate(), new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
