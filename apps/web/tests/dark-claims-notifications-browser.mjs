@@ -83,6 +83,7 @@ try {
       localStorage.setItem('familyhub.worker.v1', JSON.stringify({ Endpoint: 'https://dark-fixture.invalid', ApiKey: 'synthetic-only' }));
     }, { state: fixture.state });
     const external = [], errors = [];
+    let invoiceSnapshot = fixture.snapshot;
     const page = await context.newPage();
     page.on('pageerror', err => errors.push(err.message));
     await context.route('**/*', async route => {
@@ -90,7 +91,7 @@ try {
       if (url.origin === new URL(base).origin) return route.continue();
       if (url.hostname !== 'dark-fixture.invalid') { external.push(url.hostname); return route.abort(); }
       assert.ok(['GET', 'OPTIONS'].includes(route.request().method()), 'Dark pages must not mutate the paired worker');
-      const payload = url.pathname === '/invoices' ? fixture.snapshot : url.pathname === '/notifications' ? notificationState : { status: 'ok', version: '2.30.0', state: 'error' };
+      const payload = url.pathname === '/invoices' ? invoiceSnapshot : url.pathname === '/notifications' ? notificationState : { status: 'ok', version: '2.30.0', state: 'error' };
       await route.fulfill({ json: payload, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
     });
 
@@ -111,6 +112,24 @@ try {
     await page.screenshot({ path: join(output, `claims-${width}.png`), animations: 'disabled' });
     await keyboardDialog(page, page.getByRole('button', { name: 'Filters', exact: true }), join(output, `claim-filters-${width}.png`));
 
+    // Simulate the three separately evidenced worker responses on the user's Claims route.
+    const served = async (held, interrupted) => {
+      invoiceSnapshot = {...fixture.snapshot, progress:{}, error:undefined,
+        failure:interrupted ? {code:'metadata_unavailable'} : undefined,
+        coverage:{since:'2025-06-01',heldMessages:held,complete:!held && !interrupted}};
+      await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/invoices'),page.reload()]);
+      await page.locator('.expense-card').first().waitFor();
+      await page.locator('.claims-source-checking').waitFor({state:'hidden'});
+    };
+    await served(1,true);
+    await page.getByText(/1 Gmail message needs review.*latest collection was also interrupted/i).waitFor();
+    await served(0,true);
+    await page.getByText('Collection interrupted. Check Sources. Saved claims remain available.',{exact:true}).waitFor();
+    assert.equal(await page.getByText(/Gmail message needs review/i).count(),0);
+    await page.screenshot({path:join(output,`claims-interruption-${width}.png`),animations:'disabled'});
+    await served(0,false);
+    assert.equal(await page.getByText(/unsupported attachments|Collection interrupted\. Check Sources/i).count(),0);
+    await page.screenshot({path:join(output,`claims-calendar-resolved-${width}.png`),animations:'disabled'});
     await page.goto(base + '?view=notifications');
     await contrast(page.locator('.notification-card[data-kind="reimbursement"] .notification-category-icon'), 4.5);
     await contrast(page.locator('.notification-card h2').first(), 4.5);

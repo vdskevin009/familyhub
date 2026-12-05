@@ -278,8 +278,8 @@ test('mutable caller plan cannot change a request after execution starts',async(
 
 test('invoice opt-in holds the complete unsupported message and retrieves only independent supported originals',async()=>{
  const held=withAttachment();held.id='held1';
- held.payload.parts.push({mime_type:'application/ics',filename:'event.ics',headers:[],read_attachment_supported:false,
-   body:{size:631,content:null,base64_url_content:null,attachment_id:'calendar1'},parts:[]});
+ held.payload.parts.push({mime_type:'application/octet-stream',filename:'data.bin',headers:[],read_attachment_supported:false,
+   body:{size:41,content:null,base64_url_content:null,attachment_id:'calendar1'},parts:[]});
  const calls=[],downloads=[];
  const b=await realCollect({account,linkId,queries:[],messageIds:['held1','message1']},{allowHeldMessages:true,
   invoke:async call=>{calls.push(call);if(call.tool==='get_profile')return{email:account};
@@ -287,7 +287,7 @@ test('invoice opt-in holds the complete unsupported message and retrieves only i
    validateGmailAttachmentEvidence(call);assert.equal(call.arguments.message_id,'message1');return attachment();},
   download:async(url,size)=>{downloads.push([url,size]);return Buffer.from('%PDF-123');}});
  assert.deepEqual(b.messages.map(m=>m.id),['held1','message1']);
- assert.deepEqual(b.heldMessages,[{messageId:'held1',attachments:[{attachmentId:'calendar1',filename:'event.ics',mimeType:'application/ics',size:631,reason:'unsupported_attachment'}]}]);
+ assert.deepEqual(b.heldMessages,[{messageId:'held1',attachments:[{attachmentId:'calendar1',filename:'data.bin',mimeType:'application/octet-stream',size:41,reason:'unsupported_attachment'}]}]);
  assert.deepEqual(b.attachments.map(a=>a.messageId),['message1']);assert.equal(downloads.length,1);
  assert.deepEqual(calls.map(c=>c.tool),['get_profile','batch_read_email','read_attachment']);
  const {createPluginBatchTransport}=await import('../apps/worker/dist/gmail-plugin-batch.js');
@@ -313,4 +313,28 @@ test('exact zero-size unsupported original remains held without fabricating empt
  const b=await realCollect({account,linkId,queries:[],messageIds:['message1']},{allowHeldMessages:true,invoke:async call=>{
   if(call.tool==='get_profile')return{email:account};assert.equal(call.tool,'batch_read_email');return{responses:[held]};},download:async()=>{throw Error('No download');}});
  assert.equal(b.heldMessages[0].attachments[0].size,0);assert.deepEqual(b.attachments,[]);
+});
+
+test('invoice retrieval uses supported PDF and image originals alongside a verified calendar leaf', async () => {
+  for (const [mime,filename] of [['application/pdf','sample.pdf'],['image/png','sample.png']]) {
+    const parent=withAttachment(), sibling=parent.payload.parts[1], calls=[];
+    sibling.mime_type=mime; sibling.filename=filename;
+    parent.payload.parts.push({mime_type:'application/ics',filename:'sample.ics',headers:[],
+      read_attachment_supported:false,body:{size:37,attachment_id:'invite-part'},parts:[]});
+    const result=await realCollect({account,linkId,queries:[],messageIds:[parent.id]}, {allowHeldMessages:true,
+      invoke:async call=>{
+        calls.push(call.tool);
+        if(call.tool==='get_profile') return {email:account};
+        if(call.tool==='batch_read_email') return {responses:[parent]};
+        validateGmailAttachmentEvidence(call);
+        assert.equal(call.arguments.attachment_id,'attachment1');
+        return {...attachment(),filename,mime_type:mime,file_uri:{...attachment().file_uri,file_name:filename,mime_type:mime}};
+      }, download:async()=>Buffer.from('12345678')});
+    assert.equal(result.heldMessages,undefined); assert.deepEqual(result.attachments.map(a=>a.attachmentId),['attachment1']);
+    assert.deepEqual(calls,['get_profile','batch_read_email','read_attachment']);
+    const {createPluginBatchTransport}=await import('../apps/worker/dist/gmail-plugin-batch.js');
+    assert.throws(()=>createPluginBatchTransport(result,account));
+    const session=createPluginBatchTransport(result,account,{allowHeldMessages:true});
+    await assert.rejects(session.gmail(session.token,'messages/message1/attachments/invite-part'));
+  }
 });

@@ -1,3 +1,4 @@
+import { invoiceMailWithoutCalendar } from "./invoice-calendar.js";
 import type { MailAttachmentSource } from "./mail-attachment-cache.js";
 import type { MailRetrievalFailure } from "./mail-collection-runtime.js";
 import { legacyMailSource, type MailSource, type MailAccount, type HeldMailMessage } from "./mail-source.js";
@@ -925,7 +926,9 @@ export async function collectInvoices(overrides: Partial<CollectionDependencies>
             if (historical && existing?.HistoricalCandidate && !repairKnownExpense) return;
             if (existing && !needsUpgrade && !repairKnownExpense && (!retry || existing.ClassificationSource !== "unavailable")
               && (!repair || existing.Category === 0 && existing.DocumentRole === "expense" && existing.Status !== 4)) return;
-            const normalized = normalizeMail(heldRaw || await callGmail<RawMail>(token, `messages/${encodeURIComponent(id)}?format=full`));
+            const raw = heldRaw || await callGmail<RawMail>(token, `messages/${encodeURIComponent(id)}?format=full`);
+            const normalized = invoiceMailWithoutCalendar(raw, normalizeMail(raw));
+            if (!normalized) return;
             if (normalized.blueCrossExport) {
               await edit(() => { mergeBlueCross(blueCrossInvoices(normalized, key, account.label)); });
               return;
