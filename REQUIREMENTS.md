@@ -1144,3 +1144,8 @@ Accounts shows its total and signed month change to the nearest dollar. Weekly a
 ### FH-FIN-040 mobile review follow-up (#361)
 
 Accounts abbreviates the header total and comparable signed change using the same compact currency format as the balance groups. Account details retain their cents. Balance details distinguishes local receipt time from bank updates. Spending groups expand in place. Recorded savings split by destination and other identified savings. Changes to selected similar transactions require an explicit confirmation using the revision-checked decision writer. Monthly trends keep cumulative point labels separate from month totals. Goal history separates posted transfers from estimates. Disjoint active series need five posted observations each, permit one day of timing variation and never advance actual goal progress.
+
+### Claims and Mortgage mobile review (#361, #236)
+
+- FH-UX-011: Review match gives invoice search priority by provider, service or invoice reference. The date window is a separate control. Preview only an available original when paired. Matching, ignoring and restoring an ignored item each require an explicit action.
+- FH-MORTGAGE-008: Overview shows the dated loan and maturity with one actionable next step. Personal offers and contacts stay together, with quote terms in a drawer. Market owns public rate details and dated observations, preserving observation gaps. Compare uses documented net costs at current maturity. Activity shows deadlines, recorded follow-up states, reports and existing settings.

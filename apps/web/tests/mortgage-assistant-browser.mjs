@@ -32,7 +32,7 @@ const contextSources=unavailableMortgageContext();contextSources[0]={...contextS
 state.reports=[previous,buildMortgageDailyReport({state,now,previous:[previous],indicators,contextSources,comparisons})];
 const browser=await chromium.launch({headless:true,channel:process.env.FAMILYHUB_TEST_BROWSER_CHANNEL||undefined,args:["--no-sandbox"]}),report=[];
 try {
-  for(const width of [320,360,384,412,768]) {
+  for(const width of [320,360,384,390,412,768]) {
     const context=await browser.newContext({viewport:{width,height:900},timezoneId:"America/Vancouver",serviceWorkers:"block",reducedMotion:"reduce"}),page=await context.newPage(),errors=[],writes=[];
     await page.clock.setFixedTime(now);page.on("pageerror",e=>errors.push(e.message));
     await page.addInitScript(()=>{localStorage.setItem("familyhub.worker.v1",JSON.stringify({Endpoint:"https://synthetic-mortgage.invalid",ApiKey:"synthetic-key"}));localStorage.setItem("mortgage-assistant-sentinel","preserved");});
@@ -54,7 +54,11 @@ try {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Today overflow "+width);
     await page.screenshot({path:join(output,"today-"+width+".png")});
     assert.match(await app.locator(".ma-current").innerText(),/Current mortgage.*Balance as of/is);
-    await app.getByRole("button",{name:"View chart",exact:true}).click();
+    assert.equal(await app.locator(".ma-main-panel button:visible").count(),1);
+    await app.getByRole("button",{name:"Review offers",exact:true}).click();
+    assert.equal(await tab("Offers").getAttribute("aria-selected"),"true");
+    assert.equal(await tab("Public rates").count(),0);
+    await tab("Market").click();
     assert.equal(await tab("Market").getAttribute("aria-selected"),"true");
     assert.equal(await app.locator(".ma-series [aria-pressed=true]").count(),2);
     assert.equal(await app.locator('[data-rate-series="fixed-3"]').count(),2,"Failed date breaks observed line");

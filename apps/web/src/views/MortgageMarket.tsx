@@ -5,7 +5,11 @@ import { percent, cad, productLabel } from "../mortgage-display";
 export default function MortgageMarket({state,today,product,onCompare}:{state:MortgageState;today:string;product:ProductKey;onCompare?:()=>void}) {
   const [period,setPeriod]=useState(0), dates=referenceDates(today), reference=dates[period], observation=observationOn(state,today,product), delta=change(state,today,reference.date,product), snapshot=snapshotOn(state,today),a=currentAssumptions(state),months=product.endsWith("3")?36:60;
   const old=a?mortgageScenario(a.principal,a.currentRate,a.remainingMonths,months):null,offer=a&&observation?.status==="observed"?mortgageScenario(a.principal,observation.rate!,a.remainingMonths,months,product.startsWith("variable")?"monthly":"semiannual"):null;
+  const lastAttempt=state.snapshots.filter(entry=>entry.localDate<=today && Date.parse(entry.collectedAt)<=Date.now()).sort((a,b)=>b.collectedAt.localeCompare(a.collectedAt))[0];
   return <section className="mortgage-market" aria-label="Public market">
+    {snapshot?.status==="failed" ? <p role="status">Collection failed: {snapshot.error}</p>
+      : snapshot?.status==="partial" ? <p role="status">Partial collection: some products are unavailable.</p>
+      : !snapshot && <p role="status">{lastAttempt ? "No collection for today. Latest attempt: "+lastAttempt.localDate+"." : "No history saved."}</p>}
     <div className="mortgage-market-rate"><small>Ratehub · {productLabel(product)}</small><strong>{percent(observation?.rate)}</strong><span>{observation?.lender || observation?.reason || "No dated observation today"}</span><small>{today} · filtered public rate</small></div>
     <p className="mortgage-eligibility">Confirm personal eligibility and early transfer. No personal approval or incentive is assumed.</p>
     <h2>Rate history</h2><div className="mortgage-periods" role="group" aria-label="Comparison period">{dates.map((d,i)=><button type="button" key={d.label} aria-pressed={period===i} onClick={()=>setPeriod(i)}>{mortgageEnglish(d.label)}</button>)}</div>
