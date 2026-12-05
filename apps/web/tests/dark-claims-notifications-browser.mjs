@@ -84,7 +84,7 @@ try {
     }, { state: fixture.state });
     const external = [], errors = [];
     let invoiceSnapshot = fixture.snapshot;
-    let syncRequests = 0;
+    let syncRequests = 0, nextSyncCompletes = false;
     const heldReview = {key:'a'.repeat(64), dismissed:false, attachmentCount:1, attachmentTypes:['application/x-fixture'],
       preview:{subject:'Synthetic review example',sender:'Example desk',receivedAt:'2026-11-12T12:00:00Z'}};
     const page = await context.newPage();
@@ -103,7 +103,10 @@ try {
       }
       if (route.request().method() === 'POST' && url.pathname === '/invoices/collect') {
         syncRequests++;
-        invoiceSnapshot = {...invoiceSnapshot,lastAttempt:'2026-11-13T12:00:00Z',busy:false,failure:{code:'metadata_unavailable'}};
+        invoiceSnapshot = nextSyncCompletes
+          ? {...invoiceSnapshot,lastAttempt:'2026-11-13T13:00:00Z',lastSuccess:'2026-11-13T13:00:01Z',busy:false,
+             failure:undefined,error:undefined,heldReview:[],coverage:{heldMessages:0,complete:true,since:'2025-06-01'}}
+          : {...invoiceSnapshot,lastAttempt:'2026-11-13T12:00:00Z',busy:false,failure:{code:'metadata_unavailable'}};
         return route.fulfill({status:202,json:{status:'running'},headers:cors});
       }
       assert.equal(route.request().method(),'GET','No other writes permitted');
@@ -155,6 +158,10 @@ try {
     await sheet.getByRole('button',{name:'Retry Gmail sync'}).click();
     await sheet.getByRole('status').filter({hasText:'Sync interrupted. Check the Gmail source connection on the PC, then retry.'}).waitFor();
     assert.equal(syncRequests,1);
+    nextSyncCompletes = true;
+    await sheet.getByRole('button',{name:'Retry Gmail sync'}).click();
+    await sheet.getByText('Gmail sync completed.',{exact:true}).waitFor();
+    assert.equal(syncRequests,2);
     await page.keyboard.press('Escape');
     await page.locator('.expense-card').first().waitFor();
     await served(0,true);

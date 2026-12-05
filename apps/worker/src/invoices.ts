@@ -509,11 +509,15 @@ function syncReconciliationIssues(): boolean {
   return true;
 }
 
-function edit(action: () => void | Promise<void>): Promise<void> {
+function edit(action: () => void | Promise<void>, scope: "claims" | "held-review" = "claims"): Promise<void> {
   const next = mutation.then(async () => {
     const before = structuredClone(state);
     try {
       await action();
+      if (scope === "held-review") {
+        await atomicJson(statePath, state);
+        return;
+      }
       syncIngestionMetadata();
       // A later exact duplicate or insurer source of an ignored case inherits the choice.
       const cases = buildReconciliationSnapshot(activeReconciliationItems(), state.matchDecisions).cases;
@@ -565,7 +569,7 @@ export async function setHeldMessageDismissed(key: unknown, dismissed: unknown):
       return;
     }
     throw new Error("The held source has changed. Refresh Claims before reviewing it.");
-  });
+  }, "held-review");
 }
 export async function invoiceSnapshot() {
   let accounts: { email: string; label: string; sourceMode?: "legacy" | "plugin"; collections?: ("invoices" | "groceries")[] }[] = [];

@@ -531,7 +531,7 @@ export default function ReimbursementsView({ hub }: Props) {
     {paired && !linkedRecord && coveragePanel}
     <Sheet open={sourcesOpen} onClose={closeSources} title={messageKey ? "Message summary" : "Sources & sync"} className="claims-review-sheet" description={messageKey ? undefined : "Review source status and saved records."}>
       <div className="source-tools">
-      {sourcesOpen && paired && gmailSnapshot && <GmailSourceReview key={hub.worker.Endpoint + hub.worker.ApiKey}
+      {sourcesOpen && paired && gmailSnapshot && <GmailSourceReview key={hub.worker.Endpoint}
         worker={hub.worker} snapshot={gmailSnapshot} selected={messageKey} select={setMessageKey}
         updated={next => { setGmailSnapshot(next); setInvoiceNotice(invoiceCollectionNotice(next)); }}
         refreshClaims={() => refresh(true)} blocked={busy || pending.length > 0 || blueCrossBusy || desjardinsBusy || portalBusy} />}

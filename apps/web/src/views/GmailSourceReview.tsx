@@ -15,7 +15,8 @@ export function gmailSyncStatus(snapshot: InvoiceSnapshot) {
     return "Reconnect Gmail on the PC, then retry sync.";
   if (snapshot.failure?.code === "metadata_unavailable") return "Sync interrupted. Check the Gmail source connection on the PC, then retry.";
   if (snapshot.error || snapshot.failure || Object.values(snapshot.progress || {}).some(p => p.error)) return "Sync interrupted. Check the Gmail source on the PC.";
-  if (!snapshot.coverage?.complete) return "Collection is partial. Saved claims remain available.";
+  if (snapshot.coverage?.complete === undefined) return "Collection coverage is unverified.";
+  if (!snapshot.coverage.complete) return "Collection is partial. Saved claims remain available.";
   return snapshot.lastSuccess ? "Last complete sync: " + new Date(snapshot.lastSuccess).toLocaleString("en-CA") : "No completed sync verified.";
 }
 
@@ -50,26 +51,26 @@ export default function GmailSourceReview({ worker, snapshot, selected, select, 
     finally { locked.current = false; if (mounted.current) setWorking(false); }
   }
   async function retry() {
-    if (locked.current || snapshot.busy || blocked || snapshot.setupRequired) return;
+    if (locked.current || snapshot.sourceMode !== "plugin" || snapshot.busy || blocked || snapshot.setupRequired) return;
     locked.current = true; setWorking(true); setFeedback("Requesting Gmail sync…");
     try {
       const before = await fetchInvoices(worker);
       if (!mounted.current) return;
       updated(before);
+      if (before.sourceMode !== "plugin" || before.setupRequired) { setFeedback("Verify the configured Gmail source on the PC."); return; }
       if (before.busy) { setFeedback("A sync is already running."); return; }
       await collectInvoices(worker);
       if (!mounted.current) return;
       setFeedback("Sync requested. Waiting for the PC result…");
-      let observedBusy = false;
       for (let i = 0; i < 40; i++) {
         await new Promise(resolve => setTimeout(resolve, 1500));
         if (!mounted.current) return;
         const next = await fetchInvoices(worker);
         if (!mounted.current) return;
         updated(next);
-        if (next.busy) { observedBusy = true; setFeedback("Gmail sync in progress."); continue; }
-        if (next.lastAttempt && (next.lastAttempt !== before.lastAttempt || observedBusy)) {
-          const confirmed = next.coverage?.complete && !next.error && !next.failure && next.lastSuccess &&
+        if (next.busy) { setFeedback("Gmail sync in progress."); continue; }
+        if (next.lastAttempt && next.lastAttempt !== before.lastAttempt) {
+          const confirmed = next.coverage?.complete && !next.error && !next.failure && !Object.values(next.progress).some(p => p.error) && next.lastSuccess &&
             next.lastSuccess !== before.lastSuccess && Date.parse(next.lastSuccess) >= Date.parse(next.lastAttempt);
           setFeedback(confirmed ? "Gmail sync completed." : next.coverage?.complete && !next.failure && !next.error ? "Latest completion is unverified. Refresh saved claims." : gmailSyncStatus(next));
           await refreshClaims();
@@ -102,7 +103,7 @@ export default function GmailSourceReview({ worker, snapshot, selected, select, 
       {count === 0 && <p>No messages awaiting review.</p>}
       {(!snapshot.heldReview || (count ?? 0) > snapshot.heldReview.filter(m => !m.dismissed).length) && count !== 0 && <p>Preview unavailable</p>}
       <h3>Gmail sync</h3><p>{gmailSyncStatus(snapshot)}</p>
-      <button type="button" className="button secondary" disabled={working || blocked || snapshot.setupRequired || snapshot.busy} onClick={() => void retry()}>Retry Gmail sync</button>
+      <button type="button" className="button secondary" disabled={working || blocked || snapshot.sourceMode !== "plugin" || snapshot.setupRequired || snapshot.busy} onClick={() => void retry()}>Retry Gmail sync</button>
     </>}
     <p role="status">{feedback}</p>
   </section>;
