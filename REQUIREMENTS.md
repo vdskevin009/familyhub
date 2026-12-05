@@ -104,6 +104,8 @@ See `docs/BLUECROSS-HISTORY-CLASSIFICATION.md` for evidence and remaining gates.
 
 ## FH-PROPERTY-001 - Sourced property project shortlist
 
+[#386](https://github.com/vdskevin009/familyhub/issues/386). Each house has one owner decision: None, Following or Not following. All is a list filter. New listings start at None. Explicit historical decisions survive refresh. Only Following qualifies for followed-property notices.
+
 **FH-PROJECT-BROWSE-001 / FH-PROPERTY-001 / FH-VEHICLE-001 - Testing, #361.** Projects adds illustrated Groceries and Mortgage covers. Property and vehicle cards sort current dated offers by a 0–100 value-and-fit decision score. A separate evidence-coverage indicator and score dialog distinguish strengths, drawbacks, unverified inputs and supporting facts. Missing evidence is neutral and cannot increase confidence; stale or inactive prices are unscored, hard criteria mismatches cap the score. This is not an appraisal. Property market comparisons require the existing qualified closed-sale worksheet. Vehicle price comparisons require documented mandatory fees and at least three matching current local asks; taxes are not included. Legacy records without new optional fields remain valid and unknown. No source data or collection schedule changes.
 
 

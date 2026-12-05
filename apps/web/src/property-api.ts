@@ -1,24 +1,38 @@
 import { observedChangeAt, parseProjectSync, type ProjectSync } from './project-sync';
 import type {WorkerConfig} from './types';
 import {workerRequestHeaders} from './worker-transport';
-import {validateProperty,propertyCard} from '../../worker/src/property-model';
-export type PropertyCard=ReturnType<typeof propertyCard>&{materialUpdatedAt:string|null;followed:boolean;changes:{field:string;before:unknown;after:unknown;observedAt:string;sourceUrl:string}[]};
+import {validateProperty,propertyCard,isPropertyFollowStatus,type PropertyFollowStatus} from '../../worker/src/property-model';
+export type PropertyCard=ReturnType<typeof propertyCard>&{materialUpdatedAt:string|null;followed:boolean;followStatus:PropertyFollowStatus;canClearDecision:boolean;changes:{field:string;before:unknown;after:unknown;observedAt:string;sourceUrl:string}[]};
 export type PropertySnapshot={cards:PropertyCard[];followingRevision:number;sync:ProjectSync};
 function endpoint(config:WorkerConfig){if(!config.Endpoint||!config.ApiKey)throw Error('Pair your PC in Settings to load property listings.');return config.Endpoint.replace(/\/$/,'')+'/property-project';}
 export function parsePropertySnapshot(value:unknown):PropertySnapshot {
- const s=value as {cards?:unknown;followingRevision?:unknown;sync?:unknown};
+ const s=value as {cards?:unknown;followingRevision?:unknown;followingHistory?:unknown;sync?:unknown};
  if(!s||!Array.isArray(s.cards)||!Number.isSafeInteger(s.followingRevision)||Number(s.followingRevision)<0)throw Error('Invalid property response.');
+ // Older workers expose explicit decisions in the journal, but default every untouched card to false.
+ const legacy = new Map<string, boolean>();
+ if (Array.isArray(s.followingHistory)) {
+   for (const decision of s.followingHistory) {
+     if (decision && typeof decision.listingId === 'string' && typeof decision.followed === 'boolean') {
+       legacy.set(decision.listingId, decision.followed);
+     }
+   }
+ }
  const cards=s.cards.map(raw=>{
   const p=validateProperty(raw);if(typeof raw.followed!=='boolean'||!Array.isArray(raw.changes))throw Error('Invalid tracking response.');
+  const canClearDecision = raw.followStatus !== undefined;
+  const followStatus: PropertyFollowStatus = canClearDecision ? raw.followStatus : raw.followed ? 'following' : legacy.get(p.listingId) === false ? 'not-following' : 'none';
+  if (!isPropertyFollowStatus(followStatus) || raw.followed !== (followStatus === 'following')) throw Error('Invalid property decision.');
   const changes=raw.changes.filter((c:unknown):c is PropertyCard['changes'][number]=>{if(!c||typeof c!=='object')return false;const x=c as PropertyCard['changes'][number];try{return ['priceCad','status'].includes(x.field)&&Number.isFinite(Date.parse(x.observedAt))&&new URL(x.sourceUrl).protocol==='https:';}catch{return false;}});
-  return {...propertyCard(p),materialUpdatedAt:observedChangeAt(raw.materialUpdatedAt,p.observedAt),followed:raw.followed,changes};
+  return {...propertyCard(p),materialUpdatedAt:observedChangeAt(raw.materialUpdatedAt,p.observedAt),followed:raw.followed,followStatus,canClearDecision,changes};
  });
  if(new Set(cards.map(c=>c.listingId)).size!==cards.length)throw Error('Duplicate entries in property response.');
  return {cards,followingRevision:Number(s.followingRevision),sync:parseProjectSync(s.sync)};
 }
 export async function fetchProperties(config:WorkerConfig,signal?:AbortSignal){const r=await fetch(endpoint(config),{headers:workerRequestHeaders(config,false),cache:'no-store',signal:signal??AbortSignal.timeout(12000)});if(!r.ok)throw Error(r.status===404?'Update the PC service to load properties.':'Properties unavailable. Check the PC and try again.');return parsePropertySnapshot(await r.json());}
-export async function followProperty(config:WorkerConfig,listingId:string,followed:boolean,expectedRevision:number,requestId:string){
- const r=await fetch(endpoint(config)+'/following',{method:'POST',headers:workerRequestHeaders(config),body:JSON.stringify({listingId,followed,expectedRevision,requestId}),signal:AbortSignal.timeout(15000)});
+export async function followProperty(config:WorkerConfig,card:PropertyCard,followStatus:PropertyFollowStatus,expectedRevision:number,requestId:string){
+ if (!card.canClearDecision && followStatus === 'none') throw Error('Update the PC service to clear a property decision.');
+ const decision = card.canClearDecision ? {followStatus} : {followed: followStatus === 'following'};
+ const r=await fetch(endpoint(config)+'/following',{method:'POST',headers:workerRequestHeaders(config),body:JSON.stringify({listingId:card.listingId,...decision,expectedRevision,requestId}),signal:AbortSignal.timeout(15000)});
  if(!r.ok)throw Error(r.status===409?'Following status changed. Refresh before retrying.':'Following status not confirmed. Refresh before retrying.');
  // Never optimistically report a stored change: the caller independently reloads.
 }

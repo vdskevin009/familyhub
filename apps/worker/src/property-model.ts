@@ -1,3 +1,9 @@
+export type PropertyFollowStatus = 'none' | 'following' | 'not-following';
+
+export function isPropertyFollowStatus(value: unknown): value is PropertyFollowStatus {
+  return value === 'none' || value === 'following' || value === 'not-following';
+}
+
 export type Evidence<T> = { value: T | null; sourceUrl: string | null; checkedAt: string | null; note: string };
 export type ListedOn = { value: string; sourceUrl: string; checkedAt: string };
 export type PropertyObservation = {
