@@ -1,3 +1,4 @@
+import { ProjectRanking } from "../apps/worker/src/project-ranking.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkMaterialDates, checkMaterialEvidence } from './project-listing-dates.mjs';
@@ -107,4 +108,21 @@ test('property decisions retain historical choices and clear without losing hist
   const state = await store.read();
   assert.equal(state.followingHistory.length, revision);
   assert.equal(state.observations.length, 1);
+});
+
+test("manual order is explicit, revision-guarded and independent of listing evidence", async()=>{
+  const dir=await mkdtemp(join(tmpdir(),"fh-ranking-"));
+  const ranking=new ProjectRanking(dir), known=new Set(["a","b"]);
+  assert.deepEqual(await ranking.read(),{revision:0,ids:[]});
+  await ranking.save({expectedRevision:0,ids:["b","a"]},known);
+  assert.deepEqual(await new ProjectRanking(dir).read(),{revision:1,ids:["b","a"]});
+  await assert.rejects(ranking.save({expectedRevision:0,ids:["a"]},known));
+  await assert.rejects(ranking.save({expectedRevision:1,ids:["c"]},known));
+  await assert.rejects(ranking.save({expectedRevision:1,ids:["a","a"]},known));
+  assert.deepEqual(await ranking.read(),{revision:1,ids:["b","a"]});
+});
+test("a separate entrance is not evidence of an entrance count",()=>{
+  assert.equal(propertyCard(fixture()).entranceCount,undefined);
+  assert.equal(propertyCard({...fixture(),entranceCount:fact(2)}).entranceCount?.value,2);
+  assert.throws(()=>validateProperty({...fixture(),entranceCount:fact(1.5)}));
 });

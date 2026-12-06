@@ -13,6 +13,7 @@ export type PropertyObservation = {
   primaryPhoto?: { url: string; sourceUrl: string; attribution: string; checkedAt: string } | null;
   statusEvidence: Evidence<string>;
   monthlyStrataFeeCad?: Evidence<number>;
+  entranceCount?: Evidence<number>;
   livingAreaSqFt?: Evidence<number>;
   condition?: Evidence<"good" | "needs-work">;
   priceCad: Evidence<number>; bedrooms: Evidence<number>; lowerLonsdale: Evidence<boolean>;
@@ -53,11 +54,12 @@ export function validateProperty(input: unknown): PropertyObservation {
   if (!p.airbnb || !['unknown','conditional','prohibited'].includes(p.airbnb.status) || !Array.isArray(p.airbnb.evidence) || p.airbnb.evidence.length > 20 || p.airbnb.evidence.some(e => !url(e.url) || !date(e.checkedAt) || Date.parse(e.checkedAt) > Date.parse(p.observedAt) || !text(e.note)) || p.airbnb.status !== 'unknown' && p.airbnb.evidence.length === 0) throw Error('Airbnb assessment requires evidence; no blanket permission');
   if (p.primaryPhoto != null && (!url(p.primaryPhoto.url) || !url(p.primaryPhoto.sourceUrl) || !text(p.primaryPhoto.attribution,300) || !date(p.primaryPhoto.checkedAt) || Date.parse(p.primaryPhoto.checkedAt)>Date.parse(p.observedAt))) throw Error("Invalid attributed listing photo");
   if(p.monthlyStrataFeeCad!==undefined && !evidence(p.monthlyStrataFeeCad,"number",p.observedAt)) throw Error("Strata fees require dated source evidence");
+  if (p.entranceCount !== undefined && (!evidence(p.entranceCount, "number", p.observedAt) || (p.entranceCount.value !== null && !Number.isSafeInteger(p.entranceCount.value)))) throw Error("Entrance count requires a dated source and whole number");
   if(p.livingAreaSqFt!==undefined && (!evidence(p.livingAreaSqFt,"number",p.observedAt) || p.livingAreaSqFt.value === 0)) throw Error("Living area requires dated source evidence");
   if(p.condition!==undefined && (!evidence(p.condition,"string",p.observedAt) || ![null,"good","needs-work"].includes(p.condition.value))) throw Error("Condition requires dated source evidence");
   // Whitelist the payload: never persist arbitrary imported private context.
   const fact = <T>(e: Evidence<T>): Evidence<T> => ({value:e.value,sourceUrl:e.sourceUrl,checkedAt:e.checkedAt,note:e.note});
-  return {...listingPublication(p.listedOn,p.url,p.observedAt),...(p.livingAreaSqFt ? {livingAreaSqFt:fact(p.livingAreaSqFt)} : {}),...(p.condition ? {condition:fact(p.condition)} : {}),id:p.id,listingId:p.listingId,observedAt:p.observedAt,address:p.address,url:p.url,status:p.status,statusEvidence:fact(p.statusEvidence),primaryPhoto:p.primaryPhoto == null ? null : {url:p.primaryPhoto.url,sourceUrl:p.primaryPhoto.sourceUrl,attribution:p.primaryPhoto.attribution,checkedAt:p.primaryPhoto.checkedAt},monthlyStrataFeeCad:p.monthlyStrataFeeCad===undefined?{value:null,sourceUrl:null,checkedAt:null,note:"Not collected"}:fact(p.monthlyStrataFeeCad),priceCad:fact(p.priceCad),bedrooms:fact(p.bedrooms),lowerLonsdale:fact(p.lowerLonsdale),separateEntrances:fact(p.separateEntrances),airbnb:{status:p.airbnb.status,evidence:p.airbnb.evidence.map(e=>({url:e.url,checkedAt:e.checkedAt,note:e.note}))}};
+  return {...listingPublication(p.listedOn,p.url,p.observedAt),...(p.entranceCount ? {entranceCount:fact(p.entranceCount)} : {}),...(p.livingAreaSqFt ? {livingAreaSqFt:fact(p.livingAreaSqFt)} : {}),...(p.condition ? {condition:fact(p.condition)} : {}),id:p.id,listingId:p.listingId,observedAt:p.observedAt,address:p.address,url:p.url,status:p.status,statusEvidence:fact(p.statusEvidence),primaryPhoto:p.primaryPhoto == null ? null : {url:p.primaryPhoto.url,sourceUrl:p.primaryPhoto.sourceUrl,attribution:p.primaryPhoto.attribution,checkedAt:p.primaryPhoto.checkedAt},monthlyStrataFeeCad:p.monthlyStrataFeeCad===undefined?{value:null,sourceUrl:null,checkedAt:null,note:"Not collected"}:fact(p.monthlyStrataFeeCad),priceCad:fact(p.priceCad),bedrooms:fact(p.bedrooms),lowerLonsdale:fact(p.lowerLonsdale),separateEntrances:fact(p.separateEntrances),airbnb:{status:p.airbnb.status,evidence:p.airbnb.evidence.map(e=>({url:e.url,checkedAt:e.checkedAt,note:e.note}))}};
 }
 export function propertyCard(input: unknown, now = new Date()) {
   const p = validateProperty(input);

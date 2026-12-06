@@ -2,7 +2,7 @@ import { observedChangeAt, parseProjectSync, type ProjectSync } from './project-
 import type {WorkerConfig} from './types';
 import {workerRequestHeaders} from './worker-transport';
 import {validateVehicle,vehicleCard} from '../../worker/src/vehicle-model';
-export type VehicleCard=ReturnType<typeof vehicleCard>&{materialUpdatedAt:string|null;followed:boolean;changes:{field:string;before:unknown;after:unknown;observedAt:string;sourceUrl:string}[]};
+export type VehicleCard=ReturnType<typeof vehicleCard>&{firstObservedAt?:string|null;materialUpdatedAt:string|null;followed:boolean;changes:{field:string;before:unknown;after:unknown;observedAt:string;sourceUrl:string}[]};
 export type VehicleSnapshot={cards:VehicleCard[];followingRevision:number;sync:ProjectSync};
 function endpoint(config:WorkerConfig){if(!config.Endpoint||!config.ApiKey)throw Error('Pair your PC in Settings to load vehicles.');return config.Endpoint.replace(/\/$/,'')+'/vehicle-project';}
 export function parseVehicleSnapshot(value:unknown):VehicleSnapshot {
@@ -11,7 +11,7 @@ export function parseVehicleSnapshot(value:unknown):VehicleSnapshot {
  const cards=s.cards.map(raw=>{
   const p=validateVehicle(raw);if(typeof raw.followed!=='boolean'||!Array.isArray(raw.changes))throw Error('Invalid tracking response.');
   const changes=raw.changes.filter((c:unknown):c is VehicleCard['changes'][number]=>{if(!c||typeof c!=='object')return false;const x=c as VehicleCard['changes'][number];try{return ['priceCad','status'].includes(x.field)&&Number.isFinite(Date.parse(x.observedAt))&&new URL(x.sourceUrl).protocol==='https:';}catch{return false;}});
-  return {...vehicleCard(p),materialUpdatedAt:observedChangeAt(raw.materialUpdatedAt,p.observedAt),followed:raw.followed,changes};
+  return {...vehicleCard(p),firstObservedAt:observedChangeAt(raw.firstObservedAt,p.observedAt),materialUpdatedAt:observedChangeAt(raw.materialUpdatedAt,p.observedAt),followed:raw.followed,changes};
  });
  if(new Set(cards.map(c=>c.listingId)).size!==cards.length)throw Error('Duplicate entries in vehicle response.');
  return {cards,followingRevision:Number(s.followingRevision),sync:parseProjectSync(s.sync)};

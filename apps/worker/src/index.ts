@@ -1,4 +1,5 @@
 import { ProjectSyncRuns, ProjectRunConflict } from "./project-sync.js";
+import { ProjectRanking, RankingConflict } from "./project-ranking.js";
 import { VehicleStore, VehicleConflict, validateVehicle } from "./vehicle-project.js";
 import { PropertyStore, PropertyConflict, validateProperty } from "./property-project.js";
 import { FINANCE_REGISTER_CAPABILITY, readFinanceRegisterBindings } from "./finance-register-bindings.js";
@@ -105,6 +106,7 @@ const savingsDirectory = join(stateDir, "savings");
 const savingsLibrary = new SavingsLibrary(join(savingsDirectory, "household-contracts.json"));
 const vehicleStore = new VehicleStore(join(stateDir, "vehicle-project", "evidence"));
 const propertyStore = new PropertyStore(join(stateDir, "property-project", "evidence"));
+const rankings = { "property-project": new ProjectRanking(join(stateDir, "property-project")), "vehicle-project": new ProjectRanking(join(stateDir, "vehicle-project")) };
 const vehicleSync = new ProjectSyncRuns("vehicle", join(stateDir,"vehicle-project","sync-runs"), vehicleStore, validateVehicle);
 const propertySync = new ProjectSyncRuns("property", join(stateDir,"property-project","sync-runs"), propertyStore, validateProperty);
 const mortgageStore = new MortgageStore(join(stateDir, "mortgage", "evidence"));
@@ -375,6 +377,16 @@ const server = createServer(async (request, response) => {
 
   const parts = pathParts(request.url);
   try {
+    if ((parts[0] === "vehicle-project" || parts[0] === "property-project") && parts.length === 2 && parts[1] === "personal-ranking") {
+      const ranking = rankings[parts[0]];
+      if (request.method === "GET") { json(response, 200, await ranking.read(), origin); return; }
+      if (request.method === "POST") {
+        const store = parts[0] === "vehicle-project" ? vehicleStore : propertyStore;
+        const input = await readJson(request, 360_000);
+        const known = new Set((await store.read()).cards.map(card => card.listingId));
+        json(response, 200, await ranking.save(input, known), origin); return;
+      }
+    }
     if (parts[0] === "vehicle-project") {
       if (parts[1] === "sync-runs") {
         if (parts.length === 2 && request.method === "POST") { json(response,200,await vehicleSync.apply(await readJson(request,3_250_000)),origin);return; }
@@ -876,7 +888,7 @@ const server = createServer(async (request, response) => {
   } catch (error) {
     const grocery = parts[0] === "groceries";
     const sourceInventory = parts[0] === "finance" && parts[1] === "source-inventory";
-    json(response, error instanceof ProjectRunConflict || error instanceof VehicleConflict || error instanceof PropertyConflict || error instanceof MortgageConflict || error instanceof SavingsConflict || error instanceof FinanceConflict || error instanceof SourceExpensesConflict || error instanceof SourceInventoryConflict || error instanceof AccountCapturesConflict || error instanceof NotificationConflict || error instanceof OpportunityActionsConflict || error instanceof GroceryConflict ? 409 : 400, { error: parts[0] === "finance" && ["account-captures", "account-history"].includes(parts[1]) && !(error instanceof AccountCapturesError) ? "Account snapshots unavailable. Saved data is preserved." : parts[0] === "finance" && parts[1] === "source-expenses" && !(error instanceof SourceExpensesError) ? "Source expenses unavailable. Saved data is preserved." : sourceInventory && !(error instanceof SourceInventoryError) ? "Source inventory unavailable. Saved data is preserved." : grocery && !(error instanceof GroceryError) ? "Grocery action unavailable. Saved data is preserved. Refresh before trying again." : error instanceof Error ? error.message : "Request failed." }, origin);
+    json(response, error instanceof RankingConflict || error instanceof ProjectRunConflict || error instanceof VehicleConflict || error instanceof PropertyConflict || error instanceof MortgageConflict || error instanceof SavingsConflict || error instanceof FinanceConflict || error instanceof SourceExpensesConflict || error instanceof SourceInventoryConflict || error instanceof AccountCapturesConflict || error instanceof NotificationConflict || error instanceof OpportunityActionsConflict || error instanceof GroceryConflict ? 409 : 400, { error: parts[0] === "finance" && ["account-captures", "account-history"].includes(parts[1]) && !(error instanceof AccountCapturesError) ? "Account snapshots unavailable. Saved data is preserved." : parts[0] === "finance" && parts[1] === "source-expenses" && !(error instanceof SourceExpensesError) ? "Source expenses unavailable. Saved data is preserved." : sourceInventory && !(error instanceof SourceInventoryError) ? "Source inventory unavailable. Saved data is preserved." : grocery && !(error instanceof GroceryError) ? "Grocery action unavailable. Saved data is preserved. Refresh before trying again." : error instanceof Error ? error.message : "Request failed." }, origin);
   }
 });
 

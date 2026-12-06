@@ -4,7 +4,7 @@ import type { reconcileFinanceRegister } from "../finance-register";
 import { money } from "../ui/format-money";
 
 type Register = ReturnType<typeof reconcileFinanceRegister>;
-export function ExpenseGroups({rows,register,currency,onCategory}: {rows: FinanceRow[]; register: Register; currency:string; onCategory?:(category:ExpenseCategory)=>void}) {
+export function ExpenseGroups({rows,register,currency,onCategory}: {rows: FinanceRow[]; register: Register; currency:string; onCategory?:(category:ExpenseCategory,group:string)=>void}) {
   const groups = new Map<string,{cents:number;categories:Map<ExpenseCategory,number>}>();
   for (const row of rows) {
     const source = register.provenance.get(row.id)?.filter(entry=>!entry.row.pending).at(-1)?.row.category;
@@ -18,7 +18,7 @@ export function ExpenseGroups({rows,register,currency,onCategory}: {rows: Financ
   const max = Math.max(1,...ordered.map(([,g])=>Math.abs(g.cents)));
   return <div className="expense-group-list">{ordered.map(([label,g])=><details key={label} className="finance-more-categories" data-expense-group={label}>
     <summary><span>{label}</span><strong>{money(g.cents,currency)}</strong><i aria-hidden="true" style={{width:Math.abs(g.cents)/max*100+"%"}}/></summary>
-    <ul>{[...g.categories].sort((a,b)=>b[1]-a[1]).map(([key,cents])=><li key={key}>{onCategory ? <button type="button" data-finance-bar={key} onClick={()=>onCategory(key)}>{categoryDetailLabel(key)} <strong>{new Intl.NumberFormat("en-CA",{style:"currency",currency}).format(cents/100)}</strong></button> : <span>{categoryDetailLabel(key)} <strong>{money(cents,currency)}</strong></span>}</li>)}</ul>
+    <ul>{[...g.categories].sort((a,b)=>b[1]-a[1]).map(([key,cents])=><li key={key}>{onCategory ? <button type="button" data-finance-bar={key} onClick={()=>onCategory(key,label)}>{categoryDetailLabel(key)} <strong>{new Intl.NumberFormat("en-CA",{style:"currency",currency}).format(cents/100)}</strong></button> : <span>{categoryDetailLabel(key)} <strong>{money(cents,currency)}</strong></span>}</li>)}</ul>
   </details>)}</div>;
 }
 

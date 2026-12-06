@@ -80,7 +80,7 @@ try {
         const tabs = await page.locator(".finance-tabs button").evaluateAll(els => els.map(el => el.getBoundingClientRect().top));
         assert(tabs.every(top => Math.abs(top - tabs[0]) < 2), "Tabs remain on one line");
         assert.equal(await page.locator(".bottom-nav button").count(), 5);
-        assert.deepEqual(await page.locator(".finance-spending-period").getByRole("button").allTextContents(), ["Monthly","Weekly"]);
+        assert.deepEqual(await page.locator(".finance-spending-period").getByRole("button").allTextContents(), ["Yearly","Monthly","Weekly"]);
         const periodTabs = await page.locator(".finance-spending-period").evaluate(el=>{
             const row=el.getBoundingClientRect(), parent=el.parentElement.getBoundingClientRect(), tabs=[...el.querySelectorAll("button")].map(button=>button.getBoundingClientRect().width);
             return {left:Math.abs(row.left-parent.left),right:Math.abs(row.right-parent.right),equal:Math.abs(tabs[0]-tabs[1])<1};
@@ -110,7 +110,9 @@ try {
             await page.keyboard.press("Escape"); await page.waitForFunction(() => document.activeElement?.textContent?.startsWith("Filters"));
         }
         await click(filters); await filterDialog.getByLabel("View", { exact: true }).selectOption("year"); await filterDialog.getByRole("button", { name: "View results" }).click();
-        assert.match(await page.locator('.finance-scope [aria-current="date"]').getAttribute('aria-label'), /2026/);
+        assert.equal(await page.getByRole("button",{name:"Yearly",exact:true}).getAttribute("aria-pressed"),"true");
+        await page.getByRole("button",{name:"Previous year",exact:true}).waitFor();
+        await page.getByRole("region",{name:"Yearly savings"}).waitFor();
         await click(filters); await filterDialog.getByLabel("View", { exact: true }).selectOption("month"); await filterDialog.getByLabel("Month", { exact: true }).selectOption("9"); await filterDialog.getByRole("button", { name: "View results" }).click();
         assert.equal(await page.locator(".finance-totals").first().innerText(), total);
         const info = page.getByRole("button", { name: "Information: How spending is calculated", exact: true });

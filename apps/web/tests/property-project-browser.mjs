@@ -22,8 +22,13 @@ try {
   const at=new Date().toISOString(),fact=value=>({value,sourceUrl:value===null?null:'https://example.com/listing',checkedAt:value===null?null:at,note:'Synthetic evidence'});
   const card=(id)=>({id,listingId:id,observedAt:at,address:'Adresse fictive '+id,url:'https://example.com/listing',status:'active',statusEvidence:fact('active'),priceCad:fact(1500000),bedrooms:fact(3),lowerLonsdale:fact(true),separateEntrances:fact(id==='a'?true:null),airbnb:{status:'unknown',evidence:[]},followStatus:'none',followed:false,changes:[]});
   const cards=[card('b'),card('a')];let revision=0,mode='ready',writes=0; let releaseInitial; const initialGate=new Promise(resolve=>releaseInitial=resolve);
+  let ranking={revision:0,ids:[]};
   await page.route('https://synthetic-worker.invalid/**',async route=>{
    const path=new URL(route.request().url()).pathname;
+   if(path==='/property-project/personal-ranking'){
+     if(route.request().method()==='POST'){const input=route.request().postDataJSON();assert.equal(input.expectedRevision,ranking.revision);ranking={ids:input.ids,revision:ranking.revision+1};}
+     return route.fulfill({json:ranking});
+   }
    if(path==='/property-project/following'){writes++;const input=route.request().postDataJSON();if(input.expectedRevision!==revision)return route.fulfill({status:409,json:{error:'Conflict'}});assert.ok(['none','following','not-following'].includes(input.followStatus));Object.assign(cards.find(c=>c.listingId===input.listingId),{followStatus:input.followStatus,followed:input.followStatus==='following'});revision++;return route.fulfill({json:{revision}});}
    if(path==='/property-project/comparison')return route.fulfill({json:{items:[...cards].reverse().map(c=>({...c,budgetHeadroomCad:200000,askingPriceReductionCad:0}))}});
    if(path==='/property-project'){await initialGate;return route.fulfill({status:mode==='offline'?503:200,json:{cards:mode==='empty'?[]:cards,followingRevision:revision}});}
@@ -36,9 +41,9 @@ try {
   await details.getByText('Search details',{exact:true}).click(); assert.ok(await details.getByText('Lower Lonsdale',{exact:true}).isVisible());
   await details.getByText('Search details',{exact:true}).click();
   const filters=page.getByRole('navigation',{name:'Followed properties'}), bounds=await filters.boundingBox();
-  const all=await filters.getByRole('button',{name:'All',exact:true}).boundingBox(), last=await filters.getByRole('button',{name:'Not following',exact:true}).boundingBox();
+  const all=await filters.getByRole('button',{name:'Following',exact:true}).boundingBox(), last=await filters.getByRole('button',{name:'Not following',exact:true}).boundingBox();
   assert.ok(Math.abs(all.width-last.width)<=1 && Math.abs(last.x+last.width-bounds.x-bounds.width)<=1);
-  releaseInitial();await page.locator('article.property-card').first().waitFor();assert.equal(await page.locator('article.property-card').count(),2);assert.equal(writes,0);
+  releaseInitial();await page.getByText('No followed properties.').waitFor();assert.equal(await filters.getByRole('button',{name:'Following',exact:true}).getAttribute('aria-pressed'),'true');await filters.getByRole('button',{name:'New',exact:true}).click();await page.locator('article.property-card').first().waitFor();assert.equal(await page.locator('article.property-card').count(),2);assert.equal(writes,0);
   assert.deepEqual(await page.locator('article.property-card h2').allTextContents(), ['Adresse fictive a','Adresse fictive b']);
   assert.equal(await page.getByText('Illustration · No listing photo',{exact:true}).count(),2);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
@@ -46,24 +51,35 @@ try {
   const filter=name=>filters.getByRole('button',{name,exact:true});
   const choose=async value=>{
     await decision.selectOption(value);
-    await page.waitForFunction(v=>{const el=document.getElementById('decision-a');return el && !el.disabled && el.value===v;},value);
+    await page.waitForFunction(v=>{return !document.getElementById('decision-a') && !document.querySelector('[aria-label="Refresh properties"]').disabled;},value);
   };
-  await filter('None').click();assert.equal(await page.locator('.property-card').count(),2);
+  await filter('New').click();assert.equal(await page.locator('.property-card').count(),2);
   await decision.focus();assert.ok(await decision.evaluate(el=>el===document.activeElement));
   await decision.press('End');
   await page.waitForFunction(()=>!document.getElementById('decision-a'));
-  assert.equal(await filter('None').evaluate(el=>el===document.activeElement),true);
+  assert.equal(await filter('New').evaluate(el=>el===document.activeElement),true);
   await filter('Not following').click();assert.equal(await decision.inputValue(),'not-following');
-  await page.reload();await decision.waitFor();assert.equal(await decision.inputValue(),'not-following');
+  await page.reload();await filter('Not following').click();await decision.waitFor();assert.equal(await decision.inputValue(),'not-following');
   await filter('Following').click();assert.equal(await page.locator('.property-card').count(),0);
-  await filter('All').click();await choose('following');
+  await filter('Not following').click();await choose('following');
   await filter('Following').click();assert.equal(await page.locator('.property-card').count(),1);
-  await filter('All').click();await choose('none');await page.reload();await decision.waitFor();
-  await filter('None').click();assert.equal(await page.locator('.property-card').count(),2);
+  await choose('none');await page.reload();await filter('New').click();await decision.waitFor();
+  await filter('New').click();assert.equal(await page.locator('.property-card').count(),2);
   await filter('Not following').click();assert.equal(await page.locator('.property-card').count(),0);
-  await filter('All').click();assert.equal(writes,3);
-  await page.getByRole('button',{name:'Adresse fictive a',exact:true}).click();await page.getByRole('dialog').waitFor();assert.ok(await page.getByRole('dialog').getByText('Saved listings show asking prices. Use completed sales to assess the asking price.').isVisible());await page.keyboard.press('Escape');assert.equal(await page.locator('dialog[open]').count(),0);
+  await filter('New').click();assert.equal(writes,3);
+  await page.getByRole('button',{name:'Adresse fictive a',exact:true}).click();await page.getByRole('dialog').waitFor();await page.getByText('About asking prices',{exact:true}).click();assert.ok(await page.getByRole('dialog').getByText('Saved listings show asking prices. Use completed sales to assess the asking price.').isVisible());await page.keyboard.press('Escape');assert.equal(await page.locator('dialog[open]').count(),0);
   await page.getByLabel('Compare this property').nth(0).check();await page.getByLabel('Compare this property').nth(1).check();await page.getByRole('button',{name:'Compare (2/3)',exact:true}).click();await page.getByRole('dialog').waitFor();assert.ok(await page.getByText('Below budget',{exact:true}).isVisible());await page.getByRole('button',{name:'Close',exact:true}).click();
+  await page.getByRole('button',{name:'Personal ranking',exact:true}).click();
+  const editor=page.getByRole('dialog',{name:'Personal ranking'});
+  await editor.getByLabel('Add a listing').selectOption('a');
+  await editor.getByLabel('Add a listing').selectOption('b');
+  await editor.getByRole('button',{name:/Move up .* b$/}).focus();
+  await page.keyboard.press('Enter');await editor.getByRole('button',{name:'Save personal ranking'}).click();
+  await editor.waitFor({state:'hidden'});assert.deepEqual(ranking.ids,['b','a']);
+  await page.reload();await page.getByRole('button',{name:'New',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('.property-card h2')?.textContent.endsWith(' b'));
+  await page.getByLabel('Order by').selectOption('entrances');
+  assert.equal(await page.locator('.property-key-facts').first().getByText('Unknown',{exact:true}).count(),2);
   await mkdir('output/playwright/property-ui',{recursive:true});await page.screenshot({path:`output/playwright/property-ui/property-${width}.png`,fullPage:true});
   mode='offline';await page.getByRole('button',{name:'Refresh properties'}).click();await page.getByRole('alert').waitFor();assert.equal(await page.locator('.property-card').count(),2);assert.equal(writes,3);
   mode='empty';await page.getByRole('button',{name:'Refresh properties'}).click();await page.getByText('No properties in this selection.').waitFor();assert.equal(await page.locator('.property-card').count(),0);
