@@ -44,5 +44,5 @@ export function DeviceDeliveryCheck({snapshot,permission,version}:{snapshot:Noti
     else if(!device?.enabled)message='A local subscription exists, but there is no matching active PC registration. Check and re-enable this device.';
     else message='This subscription matches an active registration on the PC. Receipt on this phone still needs confirmation.';
   }
-  return <div role="status"><p>{message}</p>{device?.lastDelivery?.confirmedAt&&<p>Last confirmed receipt on this device: {new Date(device.lastDelivery.confirmedAt).toLocaleString('en-CA')}.</p>}</div>;
+  return <div role="status"><p>{message}</p>{snapshot && (!snapshot.preferences.mortgage || !snapshot.projectPricePushEnabled) && <p>Disabled project alerts: {[!snapshot.preferences.mortgage && "Mortgage", !snapshot.projectPricePushEnabled && "followed listing prices"].filter(Boolean).join(", ")}. Review your category preferences below.</p>}<p>The lock screen shows “FamilyHub · An update is available”. Android may attribute notifications to Chrome depending on how FamilyHub was installed. Provider acceptance is recorded separately from confirmation on this phone.</p>{device?.lastDelivery?.confirmedAt&&<p>Last confirmed receipt on this device: {new Date(device.lastDelivery.confirmedAt).toLocaleString('en-CA')}.</p>}</div>;
 }

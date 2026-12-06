@@ -113,3 +113,41 @@ test("future report cannot establish present material delivery eligibility",()=>
   const candidates=notificationCandidates({mortgage:[first,future]},date("2026-10-23T16:00:00Z")).candidates;
   assert.equal(candidates.length,1);assert.equal(candidates[0].pushEligible,false);
 });
+
+test("project notifications share Vancouver day and quiet-hour boundaries on older and current ICU",async()=>{
+  const {vancouverDay, vancouverHour}=await import("../apps/worker/dist/vancouver-clock.js");
+  for(const [instant,day,hour] of [
+    ["2026-12-01T06:59:59Z","2026-11-30",23],["2026-12-01T07:00:00Z","2026-12-01",0],
+    ["2026-12-01T14:59:59Z","2026-12-01",7],["2026-12-01T15:00:00Z","2026-12-01",8],
+    ["2025-12-01T15:00:00Z","2025-12-01",7]
+  ]) {assert.equal(vancouverDay(date(instant)),day);assert.equal(vancouverHour(date(instant)),hour);}
+});
+
+test("two material project events share one daily slot without consuming the other alert",()=>sandbox(async path=>{
+  const calls=[], t=await setup(path,async(_subscription,id)=>{calls.push(id);return "accepted";});
+  const first=daily("2026-10-23T15:00:00Z",0);
+  await t.library.scan({mortgage:[first]},[],date(first.generatedAt));
+  const report=daily("2026-10-23T16:00:00Z",3000,[first]);
+  const secondOffer="synthetic-second-offer";
+  report.signals.push({...report.signals[0],id:"gain:"+secondOffer,offerId:secondOffer});
+  report.comparisons.push({...report.comparisons[0],offerId:secondOffer});
+  let result=await t.library.scan({mortgage:[first,report]},[],date(report.generatedAt));
+  const pending=result.events.find(e=>e.pushState==="pending");
+  assert.ok(pending?.projectAlert);assert.equal(calls.length,1);
+  const delivered=result.events.find(e=>e.id===calls[0]);
+  result=await t.library.mutate({action:"read",id:delivered.id,expectedRevision:result.revision});
+  const restarted=await setup(path,async(_sub,id)=>{calls.push(id);return "accepted";},t.fixture);
+  result=await restarted.library.mutate({action:"undo-read",id:delivered.id,expectedRevision:result.revision});
+  assert.equal(result.events.find(e=>e.id===delivered.id).readAt,undefined);
+  assert.equal(result.events.find(e=>e.id===delivered.id).decision,undefined);
+  const later={...report,generatedAt:"2026-10-24T15:00:00Z",localDate:"2026-10-24"};
+  await restarted.library.scan({mortgage:[first,report,later]},[],date(later.generatedAt));
+  assert.deepEqual(calls,[delivered.id,pending.id]);
+}));
+
+test("unchanged reports cannot extend a material alert past the original evidence window",()=>{
+ const first=daily("2026-10-23T15:00:00Z",0),material=daily("2026-10-23T16:00:00Z",3000,[first]);
+ const next=daily("2026-10-24T17:00:00Z",3000,[first,material]);
+ const candidate=notificationCandidates({mortgage:[first,material,next]},date(next.generatedAt)).candidates.find(c=>c.projectAlert);
+ assert.equal(candidate.expiresAt,"2026-10-24T16:00:00.000Z");
+});

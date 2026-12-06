@@ -31,6 +31,8 @@ test("mortgage notifications localize generated report copy without changing the
   assert.equal(event.groupKey, "mortgage:gain:synthetic-offer");
   assert.equal(event.evidenceKey, signal.evidenceFingerprint);
   assert.equal(event.sourceDate, now.toISOString());
+  assert.equal(event.pushEligible, false, "legacy summary without a supported comparison stays in history");
+  assert.equal(event.projectAlert, undefined);
   assert.equal(event.title, "Confirmed offer to review");
   assert.match(event.detail, /^Documented validity through 2026-10-25\. Verify the terms and decide before 2026-10-25\./);
   assert.ok(event.detail.endsWith(signal.uncertainties[0]));

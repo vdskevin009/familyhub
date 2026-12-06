@@ -44,12 +44,20 @@ try {
       if(mode==="complete"){const future=makeSnapshot(day,"future-capture");future.collectedAt=day+"T21:00:00Z";future.observations=future.observations.map(o=>({...o,rate:8.88,lender:"FUTURE_OBSERVATION"}));copy.snapshots.push(future);copy.reports.push({...structuredClone(state.reports.at(-1)),id:"future-report",generatedAt:day+"T21:00:00Z",summary:"FUTURE_REPORT_SENTINEL",netGain:999999});}
       if(mode==="empty"){copy.reports=[];copy.profiles=[];copy.terms=[];copy.snapshots=[];copy.quotes=[];copy.baselineSnapshotId=null;}
       if(mode==="stale")copy.reports=[previous];
+      if(mode==="old-penalty")copy.profiles=[{...profile,penalty:{...profile.penalty,asOf:"2026-09-01",validUntil:"2026-09-10"}}];
       if(mode==="missing"){copy.profiles=[{...profile,maturityDate:null,penalty:{...profile.penalty,amount:null}}];}
       await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(copy)});
     });
     const app=page.getByRole("region",{name:"Mortgage Assistant",exact:true}),tab=name=>app.getByRole("tab",{name,exact:true});
     await page.goto(base+"?view=mortgage");
     await app.locator(".ma-decision").getByRole("heading",{name:"An opportunity to review",exact:true}).waitFor();
+    const outlook = app.getByRole("region",{name:"Mortgage Outlook"});
+    await outlook.getByRole("heading",{name:/Review offer|Act before/}).waitFor();
+    await outlook.getByText("Three rate scenarios").click();
+    for (const title of ["Rates rise","Rates hold","Rates fall"]) await outlook.getByText(title,{exact:true}).waitFor();
+    assert.equal(await outlook.getByText(/estimated net gain$/).count(),3);
+    await outlook.getByLabel("Variable-rate change").selectOption("50");
+    await outlook.getByText("Three rate scenarios").click();
     assert.doesNotMatch(await app.locator(".ma-decision").innerText(),/FUTURE_REPORT_SENTINEL|999,999/);assert.match(await app.locator(".ma-upcoming").innerText(),/Oct 28/);assert.match(await app.locator(".ma-key-number").innerText(),/Estimated net gain/);assert.ok(!(await app.locator(".ma-key-number strong").innerText()).includes("confirm"));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Today overflow "+width);
     await page.screenshot({path:join(output,"today-"+width+".png")});
@@ -95,6 +103,9 @@ try {
     assert.match(await quoteDetail.locator(".mortgage-quote-facts").innerText(),/Recorded fees\s+\$500\s+Offer expiry\s+Oct 28/);await page.keyboard.press("Escape");await app.getByRole("tab",{name:"Contacts",exact:true}).click();assert.match(await app.innerText(),/No private contacts saved/);
     await tab("Overview").focus();await page.keyboard.press("ArrowRight");assert.equal(await tab("Offers").getAttribute("aria-selected"),"true");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Flow overflow "+width);
+    mode="old-penalty";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await tab("Overview").click();
+    await outlook.getByRole("heading",{name:"Wait",exact:true}).waitFor();
+    await outlook.getByText(/Request an updated penalty quote/).waitFor();
     mode="missing";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await tab("Compare").click();await app.getByText("Net gain unavailable",{exact:true}).waitFor();assert.match(await app.innerText(),/Exact current maturity date to confirm|Prepayment penalty/);
     mode="stale";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await tab("Overview").click();await app.getByRole("heading",{name:"Today’s assessment is pending",exact:true}).waitFor();assert.equal(await app.locator(".ma-key-number strong").innerText(),"To confirm");
     mode="empty";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await tab("Activity").click();await app.getByText(/No daily report has been saved/).waitFor();

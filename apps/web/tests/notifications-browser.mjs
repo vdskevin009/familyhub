@@ -190,6 +190,30 @@ try {
       await settings.getByText(/blocked in browser settings/).waitFor(); assert.equal(await settings.getByRole("button", { name: "Enable on this device", exact: true }).isDisabled(), true); assert.deepEqual(await page.evaluate(() => window.__notificationCalls), []); await page.keyboard.press("Escape");
       emptyHistory = true; await open(); await page.getByText("No updates available", { exact: true }).waitFor(); assert.equal(await page.locator(".notification-card").count(), 0); await noOverflow();
     }
+    emptyHistory = false; configured = true;
+    const before = await lib.read();
+    await lib.mutate({action:"project-price-push",enabled:true,expectedRevision:before.revision},projectNow);
+    const lower = {...propertyProof,observations:[...propertyProof.observations,...projectEvidence("property",1100000,"2026-11-23T15:00:00Z").observations]};
+    await lib.scan({projects:{property:lower}},[],projectNow);
+    await page.clock.setFixedTime(projectNow);
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.goto(base+"?view=today");
+    const projects=page.getByRole("region",{name:"Project alerts"});
+    const card=projects.getByRole("button",{name:/Property Search/});
+    await card.focus();await page.keyboard.press("Enter");
+    const detail=page.getByRole("dialog");
+    await detail.getByRole("button",{name:"Mark as read"}).click();
+    await projects.getByRole("button",{name:"Undo"}).click();
+    await card.waitFor();await noOverflow();
+    await page.screenshot({path:join(output,"today-project-"+width+".png")});
+    const coverage=await page.evaluate(async()=>{
+      const img=new Image();img.src=new URL("notification-badge.png",document.baseURI).href;await img.decode();
+      const canvas=document.createElement("canvas");canvas.width=img.width;canvas.height=img.height;
+      const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0);const data=ctx.getImageData(0,0,img.width,img.height).data;
+      let solid=0,clear=0;for(let i=0;i<data.length;i+=4){if(data[i+3]===0)clear++;if(data[i+3]===255&&data[i]===255&&data[i+1]===255&&data[i+2]===255)solid++;}
+      return {solid,clear};
+    });
+    assert.ok(coverage.solid>100 && coverage.clear>1000);
     await page.evaluate(() => localStorage.removeItem("familyhub.worker.v1")); await context.close(); assert.deepEqual(errors, []); assert.deepEqual(external, []); assert.ok(posts >= 7);
     console.log(`PASS notification history, preferences, enrollment lifecycle and source links at ${width}px`);
   }

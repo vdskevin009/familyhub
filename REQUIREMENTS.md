@@ -1,5 +1,12 @@
 # FamilyHub - Canonical Requirements
 
+## Today project alerts and Mortgage Outlook (#170, #236)
+
+FH-NOTIF-001/002 and the Mortgage daily decision share a durable project event across Today, history and private push. New eligible followed-property decreases and material dated mortgage decisions honour category settings, device consent, quiet hours and the existing daily budget. Reading an event is reversible and independent of the project action. Older history is never enrolled for push on upgrade. The Android notification uses a monochrome transparent badge and a generic lock-screen message. Physical receipt requires device confirmation.
+
+Mortgage Outlook compares a common maturity under rising, stable and falling contractual variable-rate assumptions. Historical costs and public rates alone cannot establish a switching decision. Unknown costs stay unknown.
+
+
 ## Spending periods and project shortlists (#361)
 
 **Testing.** Claims and Today share the source-status control. Yearly, monthly and weekly Spending use the selected period and currency. Needs review keeps single and similar-transaction editing. Property Search opens on Following. New denotes an undecided listing. Cards show known beds, living area and an explicitly sourced entrance count. Both project catalogues support a private, manually edited ranking independent of follow decisions, observed facts and deal scores. Unknown values sort last. An older worker can display listings but cannot save a personal ranking.

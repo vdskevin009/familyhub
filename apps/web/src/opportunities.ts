@@ -28,6 +28,7 @@ export type OpportunityInputs = {
 export type OpportunityContext = { kind: "insurance-renewal"; recordId: string; dueDate: string };
 export type OpportunityDecision = { opportunityId: string; evidenceVersion: string; state: "seen" | "snoozed" | "dismissed" | "resolved"; at: string; snoozedUntil?: string; reason?: string; context?: OpportunityContext };
 export type Opportunity = {
+  genericMortgageReview?: true;
   id: string; evidenceVersion: string; domain: "claims" | "insurance" | "subscriptions" | "finances" | "groceries" | "mortgage" | "system";
   title: string; description: string; actionLabel: string; target: { view: AppView; recordId?: string; tab?: string; jobId?: string; offerIndex?: number };
   benefit: { kind: "recoverable" | "potential" | "time" | "unknown"; amount: number | null; currency: "CAD"; period: "once" | "month" | "year" | "first-year" | null; label: string };
@@ -264,7 +265,7 @@ export async function buildOpportunityFeed(input: OpportunityInputs, now = new D
   }
   if (available(input.mortgage)) {
     const state = input.mortgage.data, latest = [...state.snapshots].sort((a, b) => a.collectedAt.localeCompare(b.collectedAt)).at(-1);
-    add({ ...base("mortgage", input.mortgage, 3), key: "mortgage-evidence", version: [latest?.status, state.assumptions.map(a => [a.principal, a.currentRate, a.remainingMonths, a.currentMaturity]), state.quotes.map(q => [q.id, q.rate, q.receivedDate]), state.offers?.map(q => [q.id, q.rate, q.receivedDate])], sourceDate: latest?.collectedAt ?? null, freshness: freshness(latest?.collectedAt ?? null, now, 3),
+    add({ ...base("mortgage", input.mortgage, 3), genericMortgageReview: true, key: "mortgage-evidence", version: [latest?.status, state.assumptions.map(a => [a.principal, a.currentRate, a.remainingMonths, a.currentMaturity]), state.quotes.map(q => [q.id, q.rate, q.receivedDate]), state.offers?.map(q => [q.id, q.rate, q.receivedDate])], sourceDate: latest?.collectedAt ?? null, freshness: freshness(latest?.collectedAt ?? null, now, 3),
       title: "Calculate net mortgage savings", description: latest ? "Rates observed. Confirm the balance, penalty and fees." : "A current statement is needed for a meaningful comparison.", actionLabel: "Open mortgage", target: { view: "mortgage" }, benefit: unknownBenefit("Net savings unknown"), priority: 44,
       evidence: ["A public rate is not a personal mortgage approval.", "Lower payments, interest savings and cash back are separate.", "Assumptions cannot replace a documented balance or penalty."] });
   }

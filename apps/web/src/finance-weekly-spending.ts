@@ -1,3 +1,4 @@
+import { vancouverDay } from "../../worker/src/vancouver-clock";
 import { reviewRows, savingsComposition, type ReviewRow } from "./finance-review";
 import { classifiedRows, summarizeSpending, type FinanceState } from "../../worker/src/finance-model";
 
@@ -19,16 +20,7 @@ function day(value: string | undefined) {
 const shiftDay = (date: string, offset: number) =>
   new Date(Date.parse(date + "T12:00:00Z") + offset * dayLength).toISOString().slice(0, 10);
 
-const vancouverDate = new Intl.DateTimeFormat("en-CA", {timeZone:"America/Vancouver",year:"numeric",month:"2-digit",day:"2-digit"});
-// B.C.'s final spring transition. Older browser ICU data still falls back in November.
-// https://news.gov.bc.ca/releases/2026AG0013-000209
-const permanentPacificTime = Date.UTC(2026, 2, 8, 10);
-export function weeklyToday(now = new Date()) {
-  if (now.getTime() >= permanentPacificTime) {
-    return new Date(now.getTime() - 7 * 3_600_000).toISOString().slice(0, 10);
-  }
-  return vancouverDate.format(now);
-}
+export function weeklyToday(now = new Date()) { return vancouverDay(now); }
 type LedgerRow = NonNullable<FinanceState["data"]>["transactions"][number];
 
 function nativePlaidRow(row: LedgerRow) {
