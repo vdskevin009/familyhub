@@ -1,5 +1,5 @@
 /** Synthetic local browser acceptance; never connects to a financial provider. */
-import { rankingFixture, exerciseRanking } from "./section-ranking-fixture.mjs";
+import { rankingFixture, exerciseRanking, checkPopulatedSections } from "./section-ranking-fixture.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -100,6 +100,7 @@ try {
     assert.ok(await card.locator('img').evaluate(async img=>{await img.decode();return img.naturalWidth>0;}),name+' has a usable cover');
   }
   await page.goBack();await page.getByRole('heading',{name:'Property search',exact:true}).waitFor();
+  if(width===390)await checkPopulatedSections(page,"property",nativeWorker,cards[0]);
   assert.deepEqual(errors,[]);await context.close();await nativeWorker.close();nativeWorker=null;
  }
  console.log('Property UI passed: mobile/desktop, following, filtering, evidence dialog, comparison, offline preservation, empty, navigation/back.');

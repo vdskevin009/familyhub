@@ -51,7 +51,14 @@ export async function exerciseRanking(page,context,width,kind,worker) {
   const order=()=>rows.evaluateAll(elements=>elements.map(el=>el.dataset.rankId));
   const saved=async()=>(await (await worker.request("/personal-ranking/sections")).json()).sections.none.ids;
   await open.click();
-  assert.equal(await editor.getByLabel("Section",{exact:true}).inputValue(),"none");
+  try {
+    await editor.waitFor({timeout:8000});
+  } catch(error) {
+    const alerts=await page.getByRole("alert").allTextContents();
+    const result=await worker.request("/personal-ranking/sections");
+    throw Error("Synthetic editor did not open: "+JSON.stringify({alerts,http:result.status,groups:await result.json()}),{cause:error});
+  }
+  assert.equal(await editor.getByRole("combobox",{name:"Section",exact:true}).inputValue(),"none");
   assert.deepEqual(await order(),["a","b"]);
   await editor.getByRole("button",{name:/Move up .* b$/}).press("Enter");
   await editor.getByRole("button",{name:"Cancel",exact:true}).click();
@@ -101,4 +108,36 @@ export async function exerciseRanking(page,context,width,kind,worker) {
   await editor.getByLabel("Section",{exact:true}).selectOption("not-following");
   await editor.getByText("No listings in this section.").waitFor();
   await editor.getByRole("button",{name:"Cancel",exact:true}).click();
+}
+
+export async function checkPopulatedSections(page,kind,worker,example) {
+  // Switch the synthetic catalogue read to the same disposable worker as its ranks.
+  const path="https://synthetic-worker.invalid/"+kind+"-project";
+  await page.route(path,async route=>{
+    const response=await worker.request("");
+    await route.fulfill({status:response.status,contentType:"application/json",body:await response.text()});
+  });
+  const snapshot=await (await worker.request("")).json();
+  let revision=snapshot.followingRevision;
+  for(const [id,followed] of [["rank-c",true],["rank-d",true],["rank-e",false],["rank-f",false]]) {
+    const record={...example,id,listingId:id,[kind==="property"?"address":"title"]:"Synthetic "+id};
+    assert.ok((await worker.request("/observations",record)).ok);
+    assert.ok((await worker.request("/following",{requestId:"rank-test-"+id,listingId:id,followed,expectedRevision:revision++})).ok);
+  }
+  await page.goto(page.url().split("?")[0]+"?view="+(kind==="property"?"property":"vehicle"));
+  if(kind==="property")await page.getByText("Sort",{exact:true}).click();
+  const opener=page.getByRole("button",{name:kind==="property"?"Edit personal ranking":"Personal ranking",exact:true});
+  await opener.click();
+  const dialog=page.getByRole("dialog",{name:"Personal ranking"}),selector=dialog.getByRole("combobox",{name:"Section"});
+  for(const [section,id] of [["following","rank-d"],["not-following","rank-f"]]){
+    await selector.selectOption(section);
+    await dialog.getByRole("button",{name:"Move up Synthetic "+id,exact:true}).press("Enter");
+    await dialog.getByRole("button",{name:"Save ranking"}).click();await dialog.waitFor({state:"hidden"});
+    await opener.click();await selector.selectOption(section);
+    assert.ok(await dialog.locator('[data-rank-id="'+id+'"] [aria-pressed=true]').count());
+  }
+  const final=await (await worker.request("/personal-ranking/sections")).json();
+  assert.ok(final.sections.following.ids.indexOf("rank-d")<final.sections.following.ids.indexOf("rank-c"));
+  assert.ok(final.sections["not-following"].ids.indexOf("rank-f")<final.sections["not-following"].ids.indexOf("rank-e"));
+  await dialog.getByRole("button",{name:"Cancel"}).click();
 }

@@ -16,9 +16,9 @@ export function RankEditor({groups,names,initialSection,busy,close,save}:{
   const group=groups[section],dirty=draft!==null && JSON.stringify(draft)!==JSON.stringify(group.ids);
   return <ProjectDialog title="Personal ranking" onClose={close}>
     <fieldset className="section-ranking" disabled={busy}><legend className="sr-only">Edit listing order</legend>
-      <label>Section <select value={section} disabled={dirty} onChange={e=>{setDraft(null);setSection(e.target.value as RankSection);}}>
+      <div className="rank-section-choice"><label htmlFor="personal-ranking-section">Section</label><select id="personal-ranking-section" value={section} disabled={dirty} onChange={e=>{setDraft(null);setSection(e.target.value as RankSection);}}>
         {sections.map(([key,label])=><option key={key} value={key}>{label} ({groups[key].members.length})</option>)}
-      </select></label>
+      </select></div>
       <RankRows key={section} group={group} names={names} ranked={draft??group.ids} change={setDraft}/>
       <footer><button type="button" onClick={close}>Cancel</button>
         <button type="button" disabled={!dirty} onClick={()=>save(section,draft!)}>{busy?"Saving…":"Save ranking"}</button></footer>

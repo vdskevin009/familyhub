@@ -1,5 +1,5 @@
 /** Synthetic local browser acceptance; never connects to a financial provider. */
-import { rankingFixture, exerciseRanking } from "./section-ranking-fixture.mjs";
+import { rankingFixture, exerciseRanking, checkPopulatedSections } from "./section-ranking-fixture.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -54,6 +54,7 @@ try {
   mode='offline';await page.getByRole('button',{name:'Refresh vehicles'}).click();await page.getByRole('alert').waitFor();assert.equal(await page.locator('.vehicle-project .property-card').count(),2);assert.equal(writes,1);
   mode='empty';await page.getByRole('button',{name:'Refresh vehicles'}).click();await page.getByText('No vehicles in this selection.').waitFor();assert.equal(await page.locator('.vehicle-project .property-card').count(),0);
   await page.getByRole('button',{name:'Projects',exact:true}).first().click();await page.getByRole('button',{name:'Vehicles',exact:true}).waitFor();await page.goBack();await page.getByRole('heading',{name:'Vehicles',exact:true}).waitFor();
+  if(width===390)await checkPopulatedSections(page,"vehicle",nativeWorker,cards[0]);
   assert.deepEqual(errors,[]);await context.close();await nativeWorker.close();nativeWorker=null;
  }
  console.log('Vehicle UI passed: mobile/desktop, following, filtering, evidence dialog, comparison, offline preservation, empty, navigation/back.');
