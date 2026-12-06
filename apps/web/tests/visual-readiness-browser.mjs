@@ -71,7 +71,7 @@ try {
     const visited = new Set();
     for (let index = 0; index < 65; index++) {
       await page.keyboard.press('Tab');
-      assert.equal(await dialog.evaluate(element => element.contains(document.activeElement)), true);
+      assert.equal(await dialog.evaluate(element => element.contains(document.activeElement)), true, `Sources at ${width}px lost focus after Tab ${index + 1}`);
       const active = await page.evaluate(() => document.activeElement?.tagName === 'SUMMARY' ? document.activeElement.textContent.trim() : '');
       if (active) visited.add(active);
     }

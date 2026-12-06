@@ -34,7 +34,8 @@ export function Sheet({ open, onClose, title, description, children, footer, wid
     onKeyDown={event => {
       if (event.key !== "Tab") return;
       const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])')]
-        .filter(control => control.getClientRects().length > 0 && getComputedStyle(control).visibility !== "hidden");
+        .filter(control => control.getClientRects().length > 0 && getComputedStyle(control).visibility !== "hidden"
+          && !control.matches("details:not([open]) > :not(summary), details:not([open]) > :not(summary) *"));
       const first = controls[0], last = controls.at(-1);
       if (!first) { event.preventDefault(); return; }
       if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) {
