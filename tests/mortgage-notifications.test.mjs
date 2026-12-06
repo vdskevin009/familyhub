@@ -144,3 +144,10 @@ test("two material project events share one daily slot without consuming the oth
   await restarted.library.scan({mortgage:[first,report,later]},[],date(later.generatedAt));
   assert.deepEqual(calls,[delivered.id,pending.id]);
 }));
+
+test("unchanged reports cannot extend a material alert past the original evidence window",()=>{
+ const first=daily("2026-10-23T15:00:00Z",0),material=daily("2026-10-23T16:00:00Z",3000,[first]);
+ const next=daily("2026-10-24T17:00:00Z",3000,[first,material]);
+ const candidate=notificationCandidates({mortgage:[first,material,next]},date(next.generatedAt)).candidates.find(c=>c.projectAlert);
+ assert.equal(candidate.expiresAt,"2026-10-24T16:00:00.000Z");
+});

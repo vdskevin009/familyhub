@@ -60,13 +60,20 @@ export function notificationCandidates(evidence: NotificationEvidence, now = new
     // notify marks a newly material report, not delivery completion. A still-current signal
     // remains eligible while quiet hours/budget defer its durable pending notification.
     // First baselines never had a material notify=true; handled/seen events never rearm.
-    const materialSignals=new Set(history.flatMap(r=>r.signals.filter(signal=>signal.notify).map(signal=>signal.id+":"+signal.evidenceFingerprint)));
+    const firstMaterial = new Map<string, string>();
+    for (const entry of [...history].sort((a,b) => a.generatedAt.localeCompare(b.generatedAt))) {
+      for (const signal of entry.signals) {
+        const version = signal.id + ":" + signal.evidenceFingerprint;
+        if (signal.notify && !firstMaterial.has(version)) firstMaterial.set(version, entry.generatedAt);
+      }
+    }
     if(report?.localDate===today) {
       ready.push("mortgage");
       for(const signal of report.signals) {
         const comparison = report.comparisons.find(item => item.offerId === signal.offerId);
-        const material = (signal.kind === "net-gain" || signal.kind === "offer-expiry") && comparison?.status === "estimated" && comparison.netGain !== null && comparison.netGain > 0 && !!comparison.endDate && comparison.endDate >= today && (!comparison.validUntil || comparison.validUntil >= today) && materialSignals.has(signal.id+":"+signal.evidenceFingerprint);
-        candidates.push({...(material ? { projectAlert: "mortgage" as const } : {}),source:"mortgage",kind:"mortgage",key:"mortgage:"+signal.id+":"+signal.evidenceFingerprint,groupKey:"mortgage:"+signal.id,evidenceKey:signal.evidenceFingerprint,actionable:true,pushEligible:material,priority:signal.kind==="net-gain"?2:1,expiresAt:expiry(report.generatedAt,1),title:mortgageEnglish(signal.title),detail:[signal.changed,signal.nextAction,...signal.uncertainties.slice(0,3)].map(mortgageEnglish).join(" "),target:{view:"mortgage"},sourceDate:report.generatedAt});
+        const appeared = firstMaterial.get(signal.id + ":" + signal.evidenceFingerprint);
+        const material = (signal.kind === "net-gain" || signal.kind === "offer-expiry") && comparison?.status === "estimated" && comparison.netGain !== null && comparison.netGain > 0 && !!comparison.endDate && comparison.endDate >= today && (!comparison.validUntil || comparison.validUntil >= today) && appeared !== undefined;
+        candidates.push({...(material ? { projectAlert: "mortgage" as const } : {}),source:"mortgage",kind:"mortgage",key:"mortgage:"+signal.id+":"+signal.evidenceFingerprint,groupKey:"mortgage:"+signal.id,evidenceKey:signal.evidenceFingerprint,actionable:true,pushEligible:material,priority:signal.kind==="net-gain"?2:1,expiresAt:expiry(appeared ?? report.generatedAt,1),title:mortgageEnglish(signal.title),detail:[signal.changed,signal.nextAction,...signal.uncertainties.slice(0,3)].map(mortgageEnglish).join(" "),target:{view:"mortgage"},sourceDate:report.generatedAt});
       }
     }
   }
