@@ -34,14 +34,16 @@ export async function rankingFixture(kind,cards) {
     assert.ok(ready,"temporary worker is ready");
     for(const card of cards)assert.equal((await request("/observations",card)).status,200);
   } catch(error){await close();throw error;}
-  const control={hold:null,fail:false};
+  const control={hold:null,fail:false,lastPost:null};
   return {request,close,control,async route(route){
     const post=route.request().method()==="POST";
     if(post && control.hold)await control.hold;
     if(post && control.fail)return route.fulfill({status:503,json:{error:"Synthetic outage"}});
     const result=await request(new URL(route.request().url()).pathname.slice(("/"+kind+"-project").length),
       post?route.request().postDataJSON():undefined);
-    return route.fulfill({status:result.status,contentType:"application/json",body:await result.text()});
+    const body=await result.text();
+    if(post) control.lastPost={status:result.status,error:result.ok?null:JSON.parse(body).error,kind};
+    return route.fulfill({status:result.status,contentType:"application/json",body});
   }};
 }
 
@@ -67,19 +69,24 @@ export async function exerciseRanking(page,context,width,kind,worker) {
   const from=await rows.nth(1).locator(".rank-handle").boundingBox();
   const to=await rows.first().boundingBox();
   const x=from.x+from.width/2,y=from.y+from.height/2,end=to.y+to.height/2;
+  await mkdir("output/playwright/section-ranking",{recursive:true});
   if(width<500) {
     const cdp=await context.newCDPSession(page);
     await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
     await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x,y:end}]});
     await editor.locator("[data-lifted]").waitFor();
+    await page.waitForFunction(()=>document.querySelector(".rank-rows li").style.transform.includes("translateY"));
+    if(await page.evaluate(()=>matchMedia("(prefers-reduced-motion: reduce)").matches))
+      assert.equal(await rows.first().evaluate(el=>getComputedStyle(el).transitionDuration),"0s");
+    if(width===390)await editor.screenshot({path:"output/playwright/section-ranking/"+kind+"-drag-390.png"});
     await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     await cdp.detach();
   } else {
     await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,end,{steps:5});
     await editor.locator("[data-lifted]").waitFor();await page.mouse.up();
   }
+  await page.waitForFunction(()=>document.querySelector(".rank-rows li")?.dataset.rankId==="b");
   assert.deepEqual(await order(),["b","a"]);
-  await mkdir("output/playwright/section-ranking",{recursive:true});
   await editor.screenshot({path:"output/playwright/section-ranking/"+kind+"-"+width+".png"});
   worker.control.fail=true;
   await editor.getByRole("button",{name:"Save ranking"}).click();
@@ -93,7 +100,7 @@ export async function exerciseRanking(page,context,width,kind,worker) {
     assert.ok(await editor.getByRole("button",{name:"Saving…"}).isDisabled());
     assert.deepEqual(await saved(),[]);
   } finally {worker.control.hold=null;release();}
-  await editor.waitFor({state:"hidden"});assert.deepEqual(await saved(),["b","a"]);
+  await editor.waitFor({state:"hidden"});assert.deepEqual(await saved(),["b","a"],JSON.stringify({post:worker.control.lastPost,alerts:await page.getByRole("alert").allTextContents()}));
   await open.click();assert.deepEqual(await order(),["b","a"]);
   // Another ordinary client saves after this dialog opened.
   const snapshot=await (await worker.request("/personal-ranking/sections")).json();
@@ -124,6 +131,10 @@ export async function checkPopulatedSections(page,kind,worker,example) {
     assert.ok((await worker.request("/observations",record)).ok);
     assert.ok((await worker.request("/following",{requestId:"rank-test-"+id,listingId:id,followed,expectedRevision:revision++})).ok);
   }
+  for(let i=0;i<18;i++){
+    const id="scroll-"+i;
+    assert.ok((await worker.request("/observations",{...example,id,listingId:id,[kind==="property"?"address":"title"]:"Synthetic "+id})).ok);
+  }
   await page.goto(page.url().split("?")[0]+"?view="+(kind==="property"?"property":"vehicle"));
   if(kind==="property")await page.getByText("Sort",{exact:true}).click();
   const opener=page.getByRole("button",{name:kind==="property"?"Edit personal ranking":"Personal ranking",exact:true});
@@ -136,7 +147,18 @@ export async function checkPopulatedSections(page,kind,worker,example) {
     await opener.click();await selector.selectOption(section);
     assert.ok(await dialog.locator('[data-rank-id="'+id+'"] [aria-pressed=true]').count());
   }
+  await selector.selectOption("none");
+  const beforeScroll=await (await worker.request("/personal-ranking/sections")).json();
+  const area=await dialog.boundingBox(),cdp=await page.context().newCDPSession(page);
+  const x=area.x+area.width*.35,y=area.y+area.height*.72;
+  await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
+  for(let step=1;step<=5;step++)
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x,y:y-step*42}]});
+  await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});await cdp.detach();
+  await page.waitForFunction(()=>document.querySelector("dialog[open]").scrollTop>0);
+  assert.equal(await dialog.locator("[data-lifted]").count(),0);
   const final=await (await worker.request("/personal-ranking/sections")).json();
+  assert.deepEqual(final,beforeScroll);
   assert.ok(final.sections.following.ids.indexOf("rank-d")<final.sections.following.ids.indexOf("rank-c"));
   assert.ok(final.sections["not-following"].ids.indexOf("rank-f")<final.sections["not-following"].ids.indexOf("rank-e"));
   await dialog.getByRole("button",{name:"Cancel"}).click();

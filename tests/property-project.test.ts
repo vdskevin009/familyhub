@@ -176,3 +176,15 @@ test("section edits migrate legacy slots and stay independent across decisions a
  assert.deepEqual((await properties.view(catalogue)).sections.following.ids,["d"]);
  assert.deepEqual((await properties.view(catalogue)).sections.none.ids,["e","b"]);
 });
+
+test("a section token expires when its order changes and returns, and cannot be used in the other catalogue",async()=>{
+ const directory=await mkdtemp(join(tmpdir(),"fh-section-version-"));
+ const catalogue=async()=>({cards:["a","b"].map(listingId=>({listingId,followStatus:"none" as const})),followingHistory:[]});
+ const properties=new ProjectRanking(join(directory,"property")),vehicles=new ProjectRanking(join(directory,"vehicle"));
+ const first=(await properties.view(await catalogue())).sections.none;
+ await assert.rejects(vehicles.saveSection({section:"none",token:first.token,ids:["a"]},catalogue),/changed/);
+ const next=await properties.saveSection({section:"none",token:first.token,ids:["a","b"]},catalogue);
+ const restored=await properties.saveSection({section:"none",token:next.sections.none.token,ids:[]},catalogue);
+ assert.deepEqual(restored.sections.none.ids,first.ids);
+ await assert.rejects(properties.saveSection({section:"none",token:first.token,ids:["b","a"]},catalogue),/changed/);
+});
