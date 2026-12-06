@@ -62,7 +62,7 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
   useEffect(() => { askGeneration.current++; setAsking(false); setAnswer(""); setAskError(""); setSelectedId(null); setNotice(""); return () => { askGeneration.current++; }; }, [hub.worker.Endpoint, hub.worker.ApiKey]);
   const [projectRefresh, setProjectRefresh] = useState(0);
   const [hasProjectMortgage, setProjectMortgage] = useState(false);
-  const visibleOpportunities = feed.opportunities.filter(item => !(hasProjectMortgage && item.domain === "mortgage"));
+  const visibleOpportunities = feed.opportunities.filter(item => !(hasProjectMortgage && item.genericMortgageReview));
   const actions = visibleOpportunities.filter(item => item.status !== "waiting");
   const followUps = visibleOpportunities.filter(item => item.status === "waiting");
   const managed = feed.allOpportunities.filter(item => item.decision && item.decision !== "seen");
