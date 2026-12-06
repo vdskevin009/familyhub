@@ -38,3 +38,29 @@ The external watches and their installed helper copies are separately managed. U
 Local synthetic acceptance uses `tests/project-sync.test.mjs` and `apps/web/tests/project-sync-browser.mjs`. The existing project intake scripts submit fixture runs to a temporary paired worker. The browser opens Projects and enters each listing view at 390 px. See [Property with zero new listings](reviews/project-sync-20261129/property-zero-390.png), [Property after a failed attempt](reviews/project-sync-20261129/property-failed-390.png), [Vehicles with zero new listings](reviews/project-sync-20261129/vehicle-zero-390.png) and [Vehicles after a failed attempt](reviews/project-sync-20261129/vehicle-failed-390.png). These captures use fictional listings. Production acceptance requires a separately authorized deployment and the next genuine scheduled handoff.
 
 With a 2.30.3 PC service, the web update can explain that the outcome is unknown and keep existing listings usable. A separate compatibility check used the original 2.30.3 Property and Vehicles model and store modules in temporary directories. Four fictional observations in each project produced three distinct cards. Chrome at 390 px displayed all six identities across the two views, without a sync timestamp, a change date or a zero count. The check used a local HTTP fixture for these snapshots. See [Property with the older contract](reviews/project-sync-20261129/property-legacy-2303-390.png) and [Vehicles with the older contract](reviews/project-sync-20261129/vehicle-legacy-2303-390.png). Reporting a verified search result requires both the compatible worker and a normal producer that supplies terminal receipts.
+
+## Private operational audit (no UI impact)
+
+The scheduled observation-array helpers can opt in to a separate import log with
+`--audit-dir <existing-private-absolute-directory> --run-id <stable-execution-id> --helper-revision <40-character-verified-git-sha>`.
+Use a supervisor-created, owner-only directory on the computer running the collector.
+This is not the terminal-envelope mode: it does not update the search status shown
+in the app, change listing checks, or replay any historic runs. Preview never writes a receipt.
+
+For each execution the helper publishes a started record and, on completion, a
+separate final JSON record. It verifies observations against the existing paired
+readback and writes only counts, timestamps, coverage, stage and status; no listing
+IDs, addresses, URLs, response bodies or credentials. New and updated counts
+are distinct listing identities compared to the initial snapshot. Duplicate counts
+refer to observation IDs, not listing IDs. A started-only record is unknown;
+never infer success or retry writes from it. Print the final receipt to the
+scheduler's report so the nightly review needs no access to listing data.
+
+Set `--search-coverage complete` only with evidence that all planned sources
+were checked; otherwise use `partial` or the `unverified` default. A fully
+checked run with no new or updated observations is `no-changes`. No receipt
+for a run that could not start the helper is not a verified zero; the scheduler
+should report that blocker separately. Install and pin the helpers and their
+dependencies before changing a scheduled invocation. Preserve the original
+schedules, filters, per-write readback, and authorization. Verify the first genuine
+scheduled run for both projects; do not replay historical imports for validation.
