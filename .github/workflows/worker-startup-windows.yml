@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/worker-startup-windows.yml'
       - 'apps/worker/src/index.ts'
+      - 'apps/worker/src/project-ranking.ts'
+      - 'tests/project-ranking-restart.test.mjs'
       - 'apps/worker/src/request-security.ts'
       - 'scripts/Run-WorkerSupervisor.ps1'
       - 'tests/worker-security.test.mjs'
@@ -30,4 +32,4 @@ jobs:
         # Match an ordinary Windows operator invocation: a PowerShell 7 parent
         # can export its own module path to the child Windows PowerShell host.
         shell: cmd
-        run: node --test tests/worker-security.test.mjs tests/worker-supervisor.test.mjs
+        run: node --test tests/worker-security.test.mjs tests/worker-supervisor.test.mjs tests/project-ranking-restart.test.mjs

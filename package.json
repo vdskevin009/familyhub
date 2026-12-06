@@ -18,7 +18,7 @@
     "collect:desjardins": "npm run build:worker && npm --workspace @familyhub/worker run collect:desjardins --",
     "build": "npm run build:web && npm run build:worker",
     "typecheck": "npm --workspace @familyhub/web run typecheck && npm --workspace @familyhub/worker run typecheck",
-    "test:properties": "node --import tsx --test tests/property-project.test.ts tests/project-sync.test.mjs apps/web/tests/opportunity-analysis.test.ts",
+    "test:properties": "node --import tsx --test tests/property-project.test.ts tests/project-ranking-restart.test.mjs tests/project-sync.test.mjs apps/web/tests/opportunity-analysis.test.ts",
     "test:opportunities": "node --import tsx --test tests/opportunities.test.ts tests/opportunity-priority.test.ts",
     "test:claims:readiness": "node --test tests/claim-readiness.test.mjs",
     "test:proactive:browser": "node apps/web/tests/english-entry-browser.mjs && node apps/web/tests/visual-readiness-browser.mjs && node apps/web/tests/proactive-browser.mjs && node apps/web/tests/property-project-browser.mjs && node apps/web/tests/vehicle-project-browser.mjs && node apps/web/tests/project-sync-browser.mjs && node apps/web/tests/settings-connection-browser.mjs && node apps/web/tests/opportunity-dossier-browser.mjs && node apps/web/tests/today-coverage-browser.mjs && node apps/web/tests/studio-motion-browser.mjs && node apps/web/tests/dashboard-v2-browser.mjs",

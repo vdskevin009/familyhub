@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { link, mkdir, open, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 export const rankingSections = ["following", "not-following", "none"] as const;
@@ -61,11 +61,27 @@ function validIds(ids: unknown): ids is string[] {
 export class ProjectRanking {
   constructor(private directory: string) {}
   async read(): Promise<PersonalRanking> {
-    let raw: string;
-    try { raw = await readFile(join(this.directory, "personal-ranking.json"), "utf8"); }
-    catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return {revision: 0, ids: []}; throw e; }
-    const value = JSON.parse(raw);
-    if (!value || !Number.isSafeInteger(value.revision) || value.revision < 0 || !validIds(value.ids)) throw Error("Saved ranking could not be read.");
+    let files: string[];
+    try {
+      files = await readdir(this.directory);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return {revision: 0, ids: []};
+      throw error;
+    }
+    let latest = 0;
+    for (const name of files) {
+      const match = /^personal-ranking-v([1-9]\d*)\.json$/.exec(name);
+      if (!match) continue;
+      const revision = Number(match[1]);
+      if (!Number.isSafeInteger(revision)) throw Error("Saved ranking revision could not be read.");
+      latest = Math.max(latest, revision);
+    }
+    // An existing flat or section-aware snapshot is authoritative until the first versioned save.
+    if (latest === 0 && !files.includes("personal-ranking.json")) return {revision: 0, ids: []};
+    const name = latest ? `personal-ranking-v${latest}.json` : "personal-ranking.json";
+    const value = JSON.parse(await readFile(join(this.directory, name), "utf8"));
+    if (!value || !Number.isSafeInteger(value.revision) || value.revision < 0 ||
+        (latest > 0 && latest !== value.revision) || !validIds(value.ids)) throw Error("Saved ranking could not be read.");
     if (value.sections !== undefined && !validSections(value.sections, value.ids)) throw Error("Saved ranking could not be read.");
     const versions=value.sectionRevisions;
     if (versions!==undefined && (!value.sections || !versions || Object.keys(versions).length!==3 ||
@@ -114,18 +130,26 @@ export class ProjectRanking {
   }
   private async commit(change:(state:PersonalRanking)=>Promise<Omit<PersonalRanking,"revision">>):Promise<PersonalRanking> {
     await mkdir(this.directory, {recursive: true});
-    const lock = join(this.directory, "personal-ranking.lock");
-    try { await mkdir(lock); } catch (e) { if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new RankingConflict("Ranking busy. Refresh before retrying."); throw e; }
     const temporary = join(this.directory, randomUUID() + ".tmp");
     try {
       const previous = await this.read();
       const proposed=await change(previous);
       if (JSON.stringify(previous.ids)===JSON.stringify(proposed.ids) && JSON.stringify(previous.sections)===JSON.stringify(proposed.sections) && JSON.stringify(previous.sectionRevisions)===JSON.stringify(proposed.sectionRevisions)) return previous;
+      if (!Number.isSafeInteger(previous.revision + 1)) throw Error("Ranking revision limit reached.");
       const next={revision:previous.revision+1,...proposed};
       const handle = await open(temporary, "wx", 0o600);
       try { await handle.writeFile(JSON.stringify(next)); await handle.sync(); } finally { await handle.close(); }
-      await rename(temporary, join(this.directory, "personal-ranking.json"));
+      // Publishing a complete file under a new name gives competing writers one winner.
+      try {
+        await link(temporary, join(this.directory, `personal-ranking-v${next.revision}.json`));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST")
+          throw new RankingConflict("Ranking changed. Reopen it before saving.");
+        throw Error("The private ranking could not be saved on this filesystem.");
+      }
       return next;
-    } finally { try { await rm(temporary, {force:true}); } finally { await rm(lock, {recursive:true}); } }
+    } finally {
+      await rm(temporary, {force:true});
+    }
   }
 }
