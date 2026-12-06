@@ -60,7 +60,7 @@ export default function PropertyProjectView({config,onBack,initialListingId}:{co
  async function compare(){if(busy||selected.length<2)return;setBusy(true);setError('');try{const c=await compareProperties(config,selected);if(active.current)setComparison(c);}catch(e){if(active.current)setError((e as Error).message);}finally{if(active.current)setBusy(false);}}
  const [ratingId,setRatingId]=useState<string|null>(null);
  const pool=snapshot?.cards??[];
- const order=useProjectOrder(config,"property",pool);
+ const order=useProjectOrder(config,"property",pool,filter,snapshot?.followingRevision);
  const cards=order.sort(ratedProjectCards(pool.filter(c=>c.followStatus===filter),pool,at,worksheets)),current=snapshot?.cards.find(c=>c.listingId===detail);
  const selectedRating=cards.find(({card})=>card.listingId===ratingId);
  return <section className="property-project property-search"><button className="property-back" onClick={onBack}><ArrowLeft size={16}/> Projects</button><header className="property-heading"><div><h1>Property search</h1></div>{snapshot && <ProjectSyncNote sync={snapshot.sync} compact/>}<button aria-label="Refresh properties" disabled={busy} onClick={()=>void reload()}><RefreshCw size={19}/></button></header><ProjectSearchDetails><span>Lower Lonsdale</span><span>3+ bedrooms</span><span>2 entrances</span><span>Up to $1.7M CAD</span></ProjectSearchDetails>

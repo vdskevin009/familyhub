@@ -48,3 +48,12 @@ test('both project clients keep verified success separate from a missing, invali
     }
   }
 });
+
+test("vehicle ranking distinguishes an undecided vehicle from a recorded rejection on current and legacy snapshots",()=>{
+ const read=(raw:object,history?:object[])=>parseVehicleSnapshot({cards:[{...card,...raw}],followingRevision:2,followingHistory:history}).cards[0];
+ assert.equal(read({}).followStatus,"none");
+ assert.equal(read({followed:true}).followStatus,"following");
+ assert.equal(read({},[{listingId:"listing",followed:false}]).followStatus,"not-following");
+ assert.equal(read({followStatus:"not-following"}).followStatus,"not-following");
+ assert.throws(()=>read({followStatus:"following",followed:false}));
+});

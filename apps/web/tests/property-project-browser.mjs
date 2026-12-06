@@ -1,4 +1,5 @@
 /** Synthetic local browser acceptance; never connects to a financial provider. */
+import { rankingFixture, exerciseRanking, checkPopulatedSections } from "./section-ranking-fixture.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -15,6 +16,7 @@ const server = createServer(async (req, res) => {
 server.listen(0, "127.0.0.1"); await once(server, "listening");
 const base = `http://127.0.0.1:${server.address().port}/familyhub/`;
 const browser=await chromium.launch({headless:true, ...(process.platform === 'win32' ? {channel:'chrome'} : {})});
+let nativeWorker;
 try {
  for(const width of [320,390,1100]){
   const context=await browser.newContext({hasTouch:width<500,viewport:{width,height:844},colorScheme:width===390?'dark':'light',reducedMotion:'reduce'}),page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -22,14 +24,11 @@ try {
   const at=new Date().toISOString(),fact=value=>({value,sourceUrl:value===null?null:'https://example.com/listing',checkedAt:value===null?null:at,note:'Synthetic evidence'});
   const card=(id)=>({id,listingId:id,observedAt:at,address:'Adresse fictive '+id,url:'https://example.com/listing',status:'active',statusEvidence:fact('active'),priceCad:fact(1500000),firstObservedAt:id==='a'?at:new Date(Date.parse(at)-86400000).toISOString(),entranceCount:fact(id==='b'?2:null),livingAreaSqFt:fact(id==='b'?1400:null),bedrooms:fact(3),lowerLonsdale:fact(true),separateEntrances:fact(id==='a'?true:null),airbnb:{status:'unknown',evidence:[]},followStatus:'none',followed:false,changes:[]});
   const cards=[card('b'),card('a')];let revision=0,mode='ready',writes=0; let releaseInitial; const initialGate=new Promise(resolve=>releaseInitial=resolve);
-  let ranking={revision:0,ids:[]};
+  nativeWorker=await rankingFixture("property",cards);
   await page.route('https://synthetic-worker.invalid/**',async route=>{
    const path=new URL(route.request().url()).pathname;
-   if(path==='/property-project/personal-ranking'){
-     if(route.request().method()==='POST'){const input=route.request().postDataJSON();assert.equal(input.expectedRevision,ranking.revision);ranking={ids:input.ids,revision:ranking.revision+1};}
-     return route.fulfill({json:ranking});
-   }
-   if(path==='/property-project/following'){writes++;const input=route.request().postDataJSON();if(input.expectedRevision!==revision)return route.fulfill({status:409,json:{error:'Conflict'}});assert.ok(['none','following','not-following'].includes(input.followStatus));Object.assign(cards.find(c=>c.listingId===input.listingId),{followStatus:input.followStatus,followed:input.followStatus==='following'});revision++;return route.fulfill({json:{revision}});}
+   if(path.startsWith('/property-project/personal-ranking'))return nativeWorker.route(route);
+   if(path==='/property-project/following'){writes++;const input=route.request().postDataJSON();assert.equal((await nativeWorker.request("/following",input)).status,200);if(input.expectedRevision!==revision)return route.fulfill({status:409,json:{error:'Conflict'}});assert.ok(['none','following','not-following'].includes(input.followStatus));Object.assign(cards.find(c=>c.listingId===input.listingId),{followStatus:input.followStatus,followed:input.followStatus==='following'});revision++;return route.fulfill({json:{revision}});}
    if(path==='/property-project/comparison')return route.fulfill({json:{items:[...cards].reverse().map(c=>({...c,budgetHeadroomCad:200000,askingPriceReductionCad:0}))}});
    if(path==='/property-project'){await initialGate;return route.fulfill({status:mode==='offline'?503:200,json:{cards:mode==='empty'?[]:cards,followingRevision:revision}});}
    return route.fulfill({json:{status:'ok',capabilities:[],items:[],records:[],jobs:[],state:'idle'}});
@@ -73,26 +72,7 @@ try {
   assert.equal(await page.getByRole('button',{name:/^Compare \(/}).count(),0);
   await page.getByRole('checkbox',{name:/^Select/}).nth(0).check();assert.ok(await page.getByRole('button',{name:'Compare (1/3)'}).isDisabled());await page.getByRole('checkbox',{name:/^Select/}).nth(1).check();await page.getByRole('button',{name:'Compare (2/3)',exact:true}).click();await page.getByRole('dialog').waitFor();assert.ok(await page.getByText('Below budget',{exact:true}).isVisible());await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.getByText('Sort',{exact:true}).press('Enter');
-  await page.getByRole('button',{name:'Edit personal ranking',exact:true}).click();
-  const editor=page.getByRole('dialog',{name:'Personal ranking'});
-  await editor.getByLabel('Add a listing').selectOption('a');
-  await editor.getByLabel('Add a listing').selectOption('b');
-  await editor.getByRole('button',{name:/Move up .* b$/}).focus();
-  await page.keyboard.press('Enter');
-  assert.equal(await editor.locator('li').first().getAttribute('data-rank-id'),'b');
-  if(width<500){
-    const handle=await editor.locator('[data-rank-id="b"] .rank-handle').boundingBox();
-    const target=await editor.locator('[data-rank-id="a"] strong').boundingBox();
-    const session=await context.newCDPSession(page);
-    const from={x:handle.x+handle.width/2,y:handle.y+handle.height/2},to={x:target.x+5,y:target.y+5};
-    await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[from]});
-    await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[to]});
-    await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-    await page.waitForFunction(()=>document.querySelector('.rank-editor li')?.dataset.rankId==='a');
-    await session.detach();await editor.getByRole('button',{name:/Move up .* b$/}).click();
-  }
-  await editor.getByRole('button',{name:'Save personal ranking'}).click();
-  await editor.waitFor({state:'hidden'});assert.deepEqual(ranking.ids,['b','a']);
+  await exerciseRanking(page,context,width,"property",nativeWorker);
   await page.reload();await page.getByRole('button',{name:'New',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('.property-card h2')?.textContent.endsWith(' b'));
   await page.getByText('Sort',{exact:true}).click();
@@ -120,7 +100,8 @@ try {
     assert.ok(await card.locator('img').evaluate(async img=>{await img.decode();return img.naturalWidth>0;}),name+' has a usable cover');
   }
   await page.goBack();await page.getByRole('heading',{name:'Property search',exact:true}).waitFor();
-  assert.deepEqual(errors,[]);await context.close();
+  if(width===390)await checkPopulatedSections(page,"property",nativeWorker,cards[0]);
+  assert.deepEqual(errors,[]);await context.close();await nativeWorker.close();nativeWorker=null;
  }
  console.log('Property UI passed: mobile/desktop, following, filtering, evidence dialog, comparison, offline preservation, empty, navigation/back.');
-}finally{await browser.close();await new Promise(r=>server.close(r));}
+}finally{if(nativeWorker)await nativeWorker.close();await browser.close();await new Promise(r=>server.close(r));}
