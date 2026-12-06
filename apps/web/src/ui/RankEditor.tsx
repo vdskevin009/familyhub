@@ -7,14 +7,14 @@ import "./rank-editor.css";
 const sections:[RankSection,string][]=[["following","Following"],["not-following","Not following"],["none","New"]];
 type Drag={pointer:number; source:number; target:number; start:number; offset:number; centres:number[]; heights:number[]};
 
-export function RankEditor({groups,names,initialSection,busy,close,save}:{
-  groups:RankingView["sections"];names:Map<string,string>;initialSection:RankSection;busy:boolean;
+export function RankEditor({openerId,groups,names,initialSection,busy,close,save}:{
+  openerId:string;groups:RankingView["sections"];names:Map<string,string>;initialSection:RankSection;busy:boolean;
   close:()=>void;save:(section:RankSection,ids:string[])=>void;
 }) {
   const [section,setSection]=useState(initialSection);
   const [draft,setDraft]=useState<string[]|null>(null);
   const group=groups[section],dirty=draft!==null && JSON.stringify(draft)!==JSON.stringify(group.ids);
-  return <ProjectDialog title="Personal ranking" onClose={close}>
+  return <ProjectDialog title="Personal ranking" onClose={close} fallbackFocusId={openerId}>
     <fieldset className="section-ranking" disabled={busy}><legend className="sr-only">Edit listing order</legend>
       <div className="rank-section-choice"><label htmlFor="personal-ranking-section">Section</label><select id="personal-ranking-section" value={section} disabled={dirty} onChange={e=>{setDraft(null);setSection(e.target.value as RankSection);}}>
         {sections.map(([key,label])=><option key={key} value={key}>{label} ({groups[key].members.length})</option>)}

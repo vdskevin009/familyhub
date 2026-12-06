@@ -95,9 +95,9 @@ export function useProjectOrder(config:WorkerConfig,kind:Kind,pool:Card[],initia
   const orderFields=<div className="project-order">
     <label>Order by <select value={field} onChange={e=>{const next=e.target.value as Field;setField(next);setDescending(next==="added"||next==="year");}}>{fields.map(f=><option key={f} value={f}>{labels[f]}</option>)}</select></label>
     <button type="button" onClick={()=>setDescending(!descending)} aria-label={"Sort direction: "+(descending?"descending":"ascending")}>{descending?"Descending":"Ascending"}</button>
-    <button type="button" disabled={busy} onClick={()=>void open()}>{kind==="property" ? "Edit personal ranking" : "Personal ranking"}</button></div>;
+    <button type="button" id={"rank-opener-"+kind} aria-disabled={busy} onClick={()=>void open()}>{kind==="property" ? "Edit personal ranking" : "Personal ranking"}</button></div>;
   const controls=<>{kind==="property" ? <details className="property-sort"><summary>Sort</summary>{orderFields}</details> : orderFields}
     {message&&<p role="alert">{message}</p>}
-    {editing && ranking?.sections && <RankEditor names={new Map(pool.map(c=>[c.listingId,title(c)]))} groups={ranking.sections} initialSection={initialSection} busy={busy} close={()=>{if(!pending.current)setEditing(false);}} save={(section,ids)=>void save(section,ids)}/>}</>;
+    {editing && ranking?.sections && <RankEditor openerId={"rank-opener-"+kind} names={new Map(pool.map(c=>[c.listingId,title(c)]))} groups={ranking.sections} initialSection={initialSection} busy={busy} close={()=>{if(!pending.current)setEditing(false);}} save={(section,ids)=>void save(section,ids)}/>}</>;
   return {sort,controls};
 }

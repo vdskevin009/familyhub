@@ -70,7 +70,8 @@ export async function exerciseRanking(page,context,width,kind,worker) {
   const movedButton=editor.getByRole("button",{name:/Move up .* b$/});
   assert.ok(await movedButton.evaluate(button=>document.activeElement===button));
   await editor.getByRole("button",{name:"Cancel",exact:true}).click();
-  assert.ok(await open.evaluate(button=>document.activeElement===button));
+  await editor.waitFor({state:"hidden"});
+  await page.waitForFunction(id=>document.activeElement?.id===id,"rank-opener-"+kind);
   assert.deepEqual(await saved(),[]);
   await open.click();
   await editor.waitFor();
