@@ -23,7 +23,7 @@ type WeeklyProps = {
 export default function WeeklySpending({ state, prepared, register, accountId, currency, sourcesUnavailable, registerReadFailed, refreshing, scopeKey, throughMonth, loading, children }: WeeklyProps) {
   const today = weeklyToday(), upperBound = throughMonth ? monthEnd(throughMonth) : today;
   const cutoff = upperBound < today ? upperBound : today;
-  const current = useMemo(() => weeklySpending(state, {prepared, register, accountId, currency, sourcesUnavailable, today:cutoff}), [state, prepared, register, accountId, currency, sourcesUnavailable, cutoff]);
+  const current = useMemo(() => weeklySpending(state, {prepared, register, accountId, currency, sourcesUnavailable, today:cutoff, throughMonth}), [state, prepared, register, accountId, currency, sourcesUnavailable, cutoff, throughMonth]);
   const lastRead = useRef<{scopeKey: object; accountId: string; currency: string; cutoff: string; model: WeeklySpendingModel} | null>(null);
   const cached = lastRead.current;
   const sameScope = cached?.scopeKey === scopeKey && cached.accountId === accountId && cached.currency === currency && cached.cutoff === cutoff;

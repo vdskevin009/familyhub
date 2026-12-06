@@ -7,7 +7,7 @@ import type { reconcileFinanceRegister, RegisterObservation } from "./finance-re
 export const weeklySpendingHref = "?view=finances&tab=weekly";
 
 type Register = ReturnType<typeof reconcileFinanceRegister>;
-type Options = { accountId?: string; currency?: string; today?: string; register?: Register; sourcesUnavailable?: boolean; prepared?: ReviewRow[] };
+type Options = { accountId?: string; currency?: string; today?: string; throughMonth?: string; register?: Register; sourcesUnavailable?: boolean; prepared?: ReviewRow[] };
 const dayLength = 86_400_000;
 
 function day(value: string | undefined) {
@@ -65,9 +65,12 @@ export function weeklyPeriod(state: FinanceState, accountId="", currency="CAD", 
   return {from,through,legacyStart,legacyEnd,collected,windows};
 }
 
-export function weeklySpending(state: FinanceState, { accountId = "", currency = "CAD", today = weeklyToday(), register, sourcesUnavailable = false, prepared }: Options = {}) {
+export function weeklySpending(state: FinanceState, { accountId = "", currency = "CAD", today = weeklyToday(), throughMonth, register, sourcesUnavailable = false, prepared }: Options = {}) {
   const data = state.data;
-  const {from:start,through,collected,legacyStart,legacyEnd,windows} = weeklyPeriod(state,accountId,currency,today);
+  const {from:start,through:lastRecorded,collected,legacyStart,legacyEnd,windows} = weeklyPeriod(state,accountId,currency,today);
+  // An explicitly selected empty archive month must keep its own dates and unknown totals.
+  const through = lastRecorded && throughMonth === today.slice(0,7) && lastRecorded.slice(0,7) < throughMonth
+    ? today : lastRecorded;
   const accountName = accountId ? data?.accounts.find(a => a.id === accountId)?.name ?? "Selected account" : "All accounts";
   const weeks: SpendingWeek[] = [];
   if (!data || !start || !through) return {weeks,currency,accountName,through,collected};

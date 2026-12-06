@@ -147,3 +147,13 @@ test("invalid optional proof cannot hide posted activity or advance the display 
   assert.equal(result.weeks.at(-1)?.cents,124);
   assert.equal(result.weeks.at(-1)?.bounded,false);
 });
+
+test("an empty month between a legacy and a recent Plaid period retains its dates and unknown totals",()=>{
+  const s=fixture();
+  s.data!.scope={from:"2026-10-01",to:"2026-10-19"};
+  s.data!.collectedOn="2026-10-20";
+  postedPlaid(s,"1","2026-12-01",124);
+  const november=weeklySpending(s,{today:"2026-11-30",throughMonth:"2026-11"});
+  assert.equal(november.through,"2026-11-30");
+  assert.ok(november.weeks.every(w=>w.cents===null && !w.bounded && w.delta===null));
+});

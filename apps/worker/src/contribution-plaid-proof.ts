@@ -143,6 +143,18 @@ export async function readPlaidContributionRows(directory:string, state:FinanceS
     return {facts,coverage};
 }
 
+// Immutable content hashes let later reads resume a long incremental chain. Only
+// authenticated parent links are memoized. The active seal, head, and the target
+// receipt are still verified afresh. No cursors, account facts or dates are cached.
+const weeklyAncestors = new Map<string,string>();
+function rememberAncestor(key:string, ancestor:string) {
+    if (!weeklyAncestors.has(key) && weeklyAncestors.size >= 128) {
+        const oldest=weeklyAncestors.keys().next().value;
+        if (oldest !== undefined) weeklyAncestors.delete(oldest);
+    }
+    weeklyAncestors.set(key,ancestor);
+}
+
 /** Project only date bounds and the canonical account/currency. Each accepted native
  * commit checks its full source account set against this same sealed baseline. */
 export async function readWeeklyPlaidWindows(directory:string, state:FinanceState, now=new Date(),
@@ -161,7 +173,10 @@ export async function readWeeklyPlaidWindows(directory:string, state:FinanceStat
     // A delta or replay only proves a cursor transition. Only a committed catch-up
     // covers a date window. Bound archive IO on the interactive read path.
     const scope=head?.scopeHash;
-    for (let n=0; head && n<4; n++) {
+    const namespace=JSON.stringify([resolve(directory),capture.sealSha256,scope]);
+    let currentHash=state.plaidSyncHead;
+    const visited:string[]=[];
+    for (let n=0; head && currentHash && n<4; n++) {
         if (head.scopeHash!==scope || head.facts?.baselineSha256!==capture.sealSha256) break;
         const run=head.evidence as {version?:number;mode?:string;from?:unknown;through?:unknown}|null;
         if (run?.version!==1) break;
@@ -173,8 +188,14 @@ export async function readWeeklyPlaidWindows(directory:string, state:FinanceStat
             }
             break;
         }
-        if (run.mode!=="incremental" || run.from!==null || run.through!==null || !head.previousHead || n===3) break;
-        try { head=await readManifest(join(directory,"finances"),head.previousHead); }
+        if (run.mode!=="incremental" || run.from!==null || run.through!==null || !head.previousHead) break;
+        visited.push(namespace+currentHash);
+        const nextHash=weeklyAncestors.get(namespace+currentHash) ??
+            weeklyAncestors.get(namespace+head.previousHead) ?? head.previousHead;
+        for (const key of visited) rememberAncestor(key,nextHash);
+        if (n===3) break;
+        currentHash=nextHash;
+        try { head=await readManifest(join(directory,"finances"),nextHash); }
         catch { break; }
     }
     return result;

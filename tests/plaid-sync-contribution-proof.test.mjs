@@ -129,6 +129,30 @@ test("weekly readback returns only bounded dates, currency and canonical account
     const incremental={scopeHash:catchup.scopeHash,facts,previousHead:first,evidence:{version:1,mode:"incremental",from:null,through:null}};
     const read=async (_dir,id)=>id===first?catchup:incremental;
     assert.deepEqual(await readWeeklyPlaidWindows(f.directory,candidate,now,read),[{...baseline,through:"2026-11-27"}]);
+    // A chain longer than one request's IO budget resumes without trusting an
+    // incremental timestamp. Even after resolution the root must remain readable.
+    const chain=Array.from({length:9},(_,i)=>sha("delta-"+i));
+    candidate.plaidSyncHead=chain.at(-1);
+    let calls=0;
+    const readChain=async (_dir,id)=>{
+        calls++;
+        if(id===first) return catchup;
+        const i=chain.indexOf(id);
+        assert.ok(i>=0);
+        return {...incremental,previousHead:i===0?first:chain[i-1]};
+    };
+    for(let attempt=0;attempt<5;attempt++) {
+        calls=0;
+        const [window]=await readWeeklyPlaidWindows(f.directory,candidate,now,readChain);
+        assert.ok(calls<=4);
+        if(window.through==="2026-11-27") break;
+        assert.equal(window.through,baseline.through);
+        assert.ok(attempt<4,"ordinary reads reach the bounded receipt");
+    }
+    calls=0;
+    assert.deepEqual(await readWeeklyPlaidWindows(f.directory,candidate,now,readChain),[{...baseline,through:"2026-11-27"}]);
+    assert.equal(calls,2);
+    candidate.plaidSyncHead=last;
     catchup.scopeHash=sha("unrelated");
     assert.deepEqual(await readWeeklyPlaidWindows(f.directory,candidate,now,read),[baseline]);
     assert.deepEqual(await readWeeklyPlaidWindows(f.directory,candidate,now,async (dir,id)=>{
