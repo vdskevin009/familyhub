@@ -70,7 +70,7 @@ export function notificationCandidates(evidence: NotificationEvidence, now = new
     if(report?.localDate===today) {
       ready.push("mortgage");
       for(const signal of report.signals) {
-        const comparison = report.comparisons.find(item => item.offerId === signal.offerId);
+        const comparison = report.comparisons?.find(item => item.offerId === signal.offerId);
         const appeared = firstMaterial.get(signal.id + ":" + signal.evidenceFingerprint);
         const material = (signal.kind === "net-gain" || signal.kind === "offer-expiry") && comparison?.status === "estimated" && comparison.netGain !== null && comparison.netGain > 0 && !!comparison.endDate && comparison.endDate >= today && (!comparison.validUntil || comparison.validUntil >= today) && appeared !== undefined;
         candidates.push({...(material ? { projectAlert: "mortgage" as const } : {}),source:"mortgage",kind:"mortgage",key:"mortgage:"+signal.id+":"+signal.evidenceFingerprint,groupKey:"mortgage:"+signal.id,evidenceKey:signal.evidenceFingerprint,actionable:true,pushEligible:material,priority:signal.kind==="net-gain"?2:1,expiresAt:expiry(appeared ?? report.generatedAt,1),title:mortgageEnglish(signal.title),detail:[signal.changed,signal.nextAction,...signal.uncertainties.slice(0,3)].map(mortgageEnglish).join(" "),target:{view:"mortgage"},sourceDate:report.generatedAt});
