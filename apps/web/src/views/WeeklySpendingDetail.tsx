@@ -1,12 +1,12 @@
 import { ExpenseGroups, SavingsCard } from "./SpendingBreakdown";
-import { savingsComposition, type ReviewRow } from "../finance-review";
+import { type ReviewRow } from "../finance-review";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { FinanceState } from "../../../worker/src/finance-model";
 import { transactionLabel, type reconcileFinanceRegister } from "../finance-register";
-import { weeklySpending, type SpendingWeek, type WeeklySpendingModel } from "../finance-weekly-spending";
+import { weeklySpending, weeklyToday, type SpendingWeek, type WeeklySpendingModel } from "../finance-weekly-spending";
 import { useWeeklyMotion, useWeeklyReveal } from "../weekly-motion";
 import { useFinanceDialogHistory } from "../use-finance-dialog-history";
-import { localToday, monthEnd } from "../finance-trends";
+import { monthEnd } from "../finance-trends";
 import { Sheet } from "../ui/primitives";
 import { comparison, dateLabel, displayedCents, money, WeekBars, WeeklyChartSkeleton } from "./WeeklySpending";
 
@@ -21,7 +21,7 @@ type WeeklyProps = {
   sourcesUnavailable: boolean; registerReadFailed: boolean; refreshing: boolean; scopeKey: object; throughMonth?: string; loading?: boolean; children?: ReactNode;
 };
 export default function WeeklySpending({ state, prepared, register, accountId, currency, sourcesUnavailable, registerReadFailed, refreshing, scopeKey, throughMonth, loading, children }: WeeklyProps) {
-  const today = localToday(), upperBound = throughMonth ? monthEnd(throughMonth) : today;
+  const today = weeklyToday(), upperBound = throughMonth ? monthEnd(throughMonth) : today;
   const cutoff = upperBound < today ? upperBound : today;
   const current = useMemo(() => weeklySpending(state, {prepared, register, accountId, currency, sourcesUnavailable, today:cutoff}), [state, prepared, register, accountId, currency, sourcesUnavailable, cutoff]);
   const lastRead = useRef<{scopeKey: object; accountId: string; currency: string; cutoff: string; model: WeeklySpendingModel} | null>(null);
@@ -59,14 +59,14 @@ export default function WeeklySpending({ state, prepared, register, accountId, c
         <WeekBars model={model} selected={week.to} onSelect={setSelectedDate} progress={progress}/>
         <p className="weekly-caption">{registerReadFailed && !refreshing && model.through ? "Last available register through " + dateLabel(model.through, true) + ". Refresh failed." : useSeed ? "Showing the last saved register while updating." : change ? scopeLabel(model,week) : "Posted spending less refunds · " + model.accountName}</p>
       </div>
-      <SavingsCard composition={savingsComposition(prepared,week.from> (state.data?.scope.from ?? "") ? week.from : state.data!.scope.from,week.to,accountId,currency)} currency={currency} label="Weekly savings" period={dateLabel(week.from)+" – "+dateLabel(week.to)} />
+      <SavingsCard composition={week.savings} currency={currency} label="Weekly savings" period={dateLabel(week.from)+" – "+dateLabel(week.to)} />
       <div className="weekly-controls">
         <button type="button" className="button secondary" aria-haspopup="dialog" onClick={() => setDetail(true)}>Week details</button></div>
       <Sheet open={detail} onClose={close} title="Weekly spending details" resetScrollOnOpen>
         {detail && <div className="weekly-detail"><p className="weekly-period">{dateLabel(week.from, true)} – {dateLabel(week.to, true)}</p>
           <strong>{week.cents === null ? "Not established" : money(week.cents, currency) + " " + currency}</strong><p>{scopeLabel(model,week)}</p>
-          <p>Source: saved transaction register. Imported through {dateLabel(model.through!,true)}. Posted spending and refunds use their transaction dates. Pending items, transfers, income and investments are excluded.</p>
-          {!week.bounded && <p>The imported date ranges do not cover every account across this week.</p>}
+          <p>Source: saved transaction register. Chart ends {dateLabel(model.through!,true)}. Posted spending and refunds use their transaction dates. Pending items, transfers, income and investments are excluded.</p>
+          {!week.bounded && <p>Complete transaction coverage is unverified for this week and account selection.</p>}
           {week.unresolved > 0 && <p>{week.unresolved} source transaction(s) awaiting reconciliation are excluded.</p>}
           {week.hasPending && <p>Pending observations are excluded from this week.</p>}
           {week.needsReview && <p>Some transactions still require a spending decision.</p>}

@@ -6,7 +6,7 @@ import test from "node:test";
 import { preparePlaidOwnerGoalsFixture, sha } from "./plaid-owner-goals-fixture.mjs";
 import { readOwnerTransferRules } from "../apps/worker/src/contribution-owner-rules.ts";
 import { plaidContributionGoals } from "../apps/worker/src/contribution-plaid-goals.ts";
-import { preparePlaidSyncContributionProof, readPlaidContributionRows, readPlaidSyncBaseline } from "../apps/worker/src/contribution-plaid-proof.ts";
+import { preparePlaidSyncContributionProof, readPlaidContributionRows, readPlaidSyncBaseline, readWeeklyPlaidWindows } from "../apps/worker/src/contribution-plaid-proof.ts";
 
 const now = new Date("2026-11-29T18:00:00Z");
 const item = "fiction-item", source = "fiction-source";
@@ -113,4 +113,27 @@ test("a missing page, changed account identity or unrelated checkpoint cannot bo
     await f.seal();
     candidate.data.accounts.find(a => a.id === "bank").identity = "fictional other identity";
     await assert.rejects(preparePlaidSyncContributionProof(f.directory, f.state, candidate, emptyDelta(), now));
+});
+
+test("weekly readback returns only bounded dates, currency and canonical account from the sealed transaction stream",async t=>{
+    const f=await fixture(t);
+    const baseline={accountId:"bank",currency:"CAD",from:f.proof.from,through:f.proof.through};
+    assert.deepEqual(await readWeeklyPlaidWindows(f.directory,f.state,now),[baseline]);
+    const candidate=structuredClone(f.state), delta=emptyDelta();
+    delta.upserts.push(post(candidate));
+    const facts=await preparePlaidSyncContributionProof(f.directory,f.state,candidate,delta,now);
+    const first=sha("bounded"),last=sha("incremental");
+    candidate.plaidSyncHead=last;
+    const catchup={scopeHash:sha("scope"),facts,previousHead:null,
+        evidence:{version:1,mode:"catch-up",from:f.proof.through,through:"2026-11-27"}};
+    const incremental={scopeHash:catchup.scopeHash,facts,previousHead:first,evidence:{version:1,mode:"incremental",from:null,through:null}};
+    const read=async (_dir,id)=>id===first?catchup:incremental;
+    assert.deepEqual(await readWeeklyPlaidWindows(f.directory,candidate,now,read),[{...baseline,through:"2026-11-27"}]);
+    catchup.scopeHash=sha("unrelated");
+    assert.deepEqual(await readWeeklyPlaidWindows(f.directory,candidate,now,read),[baseline]);
+    assert.deepEqual(await readWeeklyPlaidWindows(f.directory,candidate,now,async (dir,id)=>{
+        if(id===first) throw Error("archive unavailable"); return read(dir,id);
+    }),[baseline]);
+    candidate.data.transactions.at(-1).outflowCents++;
+    await assert.rejects(readWeeklyPlaidWindows(f.directory,candidate,now,read));
 });

@@ -33,6 +33,7 @@ import { PlaidAccountConnections } from "./finance-plaid-connections.js";
 import { PLAID_ACCOUNTS_CAPABILITY, plaidId, PlaidAccountError } from "./finance-plaid-provider.js";
 import { importFinanceAccountCapture } from "./finance-account-captures-api.js";
 import { importFinanceSourceInventory } from "./finance-source-inventory-api.js";
+import { readWeeklyPlaidWindows } from "./contribution-plaid-proof.js";
 import { readContributionsView } from "./contributions-view.js";
 import { NotificationLibrary, NotificationConflict, notificationClientSnapshot } from "./notification-library.js";
 import { OpportunityActions, OpportunityActionsConflict } from "./opportunity-actions.js";
@@ -539,7 +540,14 @@ const server = createServer(async (request, response) => {
         return;
       }
       if (parts.length === 2 && parts[1] === "changes" && request.method === "POST") { json(response, 200, await financeLibrary.change(await readJson(request)), origin); return; }
-      if (parts.length === 1 && request.method === "GET") { json(response, 200, await financeLibrary.read(), origin); return; }
+      if (parts.length === 1 && request.method === "GET") {
+        const state = await financeLibrary.read();
+        if (request.headers.accept === "application/vnd.familyhub.weekly+json") {
+          const weeklyPlaidWindows = await readWeeklyPlaidWindows(stateDir,state).catch(() => []);
+          json(response, 200, {...state,weeklyPlaidWindows}, origin);
+        } else json(response, 200, state, origin);
+        return;
+      }
       if (parts.length === 2 && parts[1] === "import" && request.method === "POST") { json(response, 200, await financeLibrary.import(await readJson(request, 20_000_000)), origin); return; }
       if (parts.length === 2 && parts[1] === "decision" && request.method === "POST") { json(response, 200, await financeLibrary.decide(await readJson(request)), origin); return; }
     }
