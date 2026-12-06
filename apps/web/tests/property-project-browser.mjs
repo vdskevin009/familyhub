@@ -24,20 +24,26 @@ try {
   const at=new Date().toISOString(),fact=value=>({value,sourceUrl:value===null?null:'https://example.com/listing',checkedAt:value===null?null:at,note:'Synthetic evidence'});
   const card=(id)=>({id,listingId:id,observedAt:at,address:'Adresse fictive '+id,url:'https://example.com/listing',status:'active',statusEvidence:fact('active'),priceCad:fact(1500000),firstObservedAt:id==='a'?at:new Date(Date.parse(at)-86400000).toISOString(),entranceCount:fact(id==='b'?2:null),livingAreaSqFt:fact(id==='b'?1400:null),bedrooms:fact(3),lowerLonsdale:fact(true),separateEntrances:fact(id==='a'?true:null),airbnb:{status:'unknown',evidence:[]},followStatus:'none',followed:false,changes:[]});
   const cards=[card('b'),card('a')];let revision=0,mode='ready',writes=0; let releaseInitial; const initialGate=new Promise(resolve=>releaseInitial=resolve);
-  nativeWorker=await rankingFixture("property",cards);
+  const worker=nativeWorker=await rankingFixture("property",cards);
+  let coverPhotoVersions={};
   await page.route('https://synthetic-worker.invalid/**',async route=>{
    const url=new URL(route.request().url()), path=url.pathname;
    if(path==='/property-project/cover-photos'){
     const input=route.request().method()==='POST'?route.request().postDataJSON():undefined;
-    const result=await nativeWorker.request('/cover-photos'+url.search,input);
-    return route.fulfill({status:result.status,contentType:result.headers.get('content-type'),body:Buffer.from(await result.arrayBuffer())});
+    const result=await worker.request('/cover-photos'+url.search,input);
+    const body=Buffer.from(await result.arrayBuffer());
+    if(input && result.ok){
+      // Read back the real worker before completing an edit. Ordinary browser
+      // catalogue reads use this last confirmed state, including during teardown.
+      ({coverPhotoVersions}=await (await worker.request('')).json());
+    }
+    return route.fulfill({status:result.status,contentType:result.headers.get('content-type'),body});
    }
-   if(path.startsWith('/property-project/personal-ranking'))return nativeWorker.route(route);
+   if(path.startsWith('/property-project/personal-ranking'))return worker.route(route);
    if(path==='/property-project/following'){writes++;const input=route.request().postDataJSON();assert.equal((await nativeWorker.request("/following",input)).status,200);if(input.expectedRevision!==revision)return route.fulfill({status:409,json:{error:'Conflict'}});assert.ok(['none','following','not-following'].includes(input.followStatus));Object.assign(cards.find(c=>c.listingId===input.listingId),{followStatus:input.followStatus,followed:input.followStatus==='following'});revision++;return route.fulfill({json:{revision}});}
    if(path==='/property-project/comparison')return route.fulfill({json:{items:[...cards].reverse().map(c=>({...c,budgetHeadroomCad:200000,askingPriceReductionCad:0}))}});
    if(path==='/property-project'){
     await initialGate;
-    const {coverPhotoVersions}=await (await nativeWorker.request('')).json();
     return route.fulfill({status:mode==='offline'?503:200,json:{cards:mode==='empty'?[]:cards,followingRevision:revision,coverPhotoVersions}});
    }
    return route.fulfill({json:{status:'ok',capabilities:[],items:[],records:[],jobs:[],state:'idle'}});
@@ -110,7 +116,8 @@ try {
    assert.equal((await nativeWorker.request(jpegRoute)).headers.get('cache-control'),'private, no-store');
    await page.keyboard.press('Escape');
    const update={...cards[1],id:'fresh-property-a',observedAt:new Date(Date.parse(at)+1).toISOString()};
-   assert.equal((await nativeWorker.request('/observations',update)).status,200);
+   assert.equal((await worker.request('/observations',update)).status,200);
+   ({coverPhotoVersions}=await (await worker.request('')).json());
    await page.reload();await filter('New').click();
    assert.equal(await image.evaluate(async img=>{await img.decode();return img.naturalWidth;}),150);
    assert.equal(await page.getByText('Illustration · No listing photo',{exact:true}).count(),1);
