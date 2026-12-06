@@ -2,7 +2,7 @@
 .section-ranking label {display:flex;align-items:center;gap:.65rem;font-weight:600}
 .section-ranking select {min-height:44px;max-width:100%}
 .rank-rows {list-style:none;margin:0;padding:0;isolation:isolate}
-.rank-rows li {position:relative;display:grid;grid-template-columns:40px minmax(0,1fr) repeat(3,40px);align-items:center;min-height:48px;border-bottom:1px solid var(--border,GrayText);background:var(--surface,Canvas);color:inherit;transition:transform 150ms ease-out}
+.rank-rows li {position:relative;display:grid;grid-template-columns:40px minmax(0,1fr) repeat(3,40px);align-items:center;min-height:48px;border-bottom:1px solid var(--line,GrayText);background:var(--surface,Canvas);color:inherit;transition:transform 150ms ease-out}
 .rank-rows li[data-lifted] {z-index:1;border-radius:.5rem;box-shadow:0 4px 14px #0003;outline:1px solid currentColor;transition:none}
 .rank-rows strong {font-size:.9rem;overflow-wrap:anywhere;line-height:1.25}
 .rank-rows button,.rank-rows .rank-handle {min-width:0;width:40px;height:44px;padding:0;display:grid;place-items:center}

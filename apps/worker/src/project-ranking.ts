@@ -77,6 +77,13 @@ export class ProjectRanking {
       return {ids:value.ids as string[]};
     });
   }
+  // Freeze a legacy preferred row's old section before a real decision moves it.
+  // A replay or an unchanged decision never calls this migration.
+  async preserveLegacySections(catalogue:Catalogue,id:string) {
+    const current=await this.read();
+    if(current.sections || !current.ids.includes(id)) return;
+    await this.commit(async saved=>({ids:saved.ids,sections:saved.sections??rankingModel(saved,catalogue).sections}));
+  }
   async view(catalogue:Catalogue):Promise<RankingView> {
     return rankingModel(await this.read(),catalogue).view;
   }

@@ -409,7 +409,7 @@ const server = createServer(async (request, response) => {
         }
       }
       if (parts.length === 2 && parts[1] === "comparison" && request.method === "POST") { json(response,200,await vehicleStore.compare(await readJson(request,2_000)),origin);return; }
-      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await vehicleStore.setFollowing(await readJson(request,2_000)),origin);return; }
+      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await vehicleStore.setFollowing(await readJson(request,2_000),(state,id)=>rankings["vehicle-project"].preserveLegacySections(state,id)),origin);return; }
       if (parts.length === 1 && request.method === "GET") { json(response,200,await vehicleSync.snapshot(),origin);return; }
       if (parts.length === 2 && parts[1] === "observations" && request.method === "POST") { json(response,200,await vehicleSync.ingest(await readJson(request,32_000)),origin);return; }
     }
@@ -422,7 +422,7 @@ const server = createServer(async (request, response) => {
         }
       }
       if (parts.length === 2 && parts[1] === "comparison" && request.method === "POST") { json(response,200,await propertyStore.compare(await readJson(request,2_000)),origin);return; }
-      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await propertyStore.setFollowing(await readJson(request,2_000)),origin);return; }
+      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await propertyStore.setFollowing(await readJson(request,2_000),(state,id)=>rankings["property-project"].preserveLegacySections(state,id)),origin);return; }
       if (parts.length === 1 && request.method === "GET") { json(response,200,await propertySync.snapshot(),origin);return; }
       if (parts.length === 2 && parts[1] === "observations" && request.method === "POST") { json(response,200,await propertySync.ingest(await readJson(request,32_000)),origin);return; }
     }

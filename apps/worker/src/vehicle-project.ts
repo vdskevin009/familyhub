@@ -52,7 +52,7 @@ export class VehicleStore {
         missingCosts:['sales-tax','dealer-fees','insurance','maintenance','financing']};
     })};
   }
-  async setFollowing(input:unknown) {
+  async setFollowing(input:unknown,beforeMove?:(state:Awaited<ReturnType<VehicleStore["read"]>>,id:string)=>Promise<void>) {
     if(!input || typeof input!=='object')throw Error('Invalid following decision');
     const v=input as {requestId:string;listingId:string;followed:boolean;expectedRevision:number};
     if(!text(v.requestId,160)||!text(v.listingId,160)||typeof v.followed!=='boolean'||!Number.isSafeInteger(v.expectedRevision)||v.expectedRevision<0)throw Error('Invalid following decision');
@@ -63,7 +63,9 @@ export class VehicleStore {
       const state=await this.read();const prior=state.followingHistory.find(d=>d.requestId===v.requestId);
       if(prior){if(prior.listingId!==v.listingId||prior.followed!==v.followed)throw new VehicleConflict('Following request ID conflict');return {duplicate:true,revision:prior.revision};}
       if(state.followingRevision!==v.expectedRevision)throw new VehicleConflict('Following changed; refresh before retry');
-      if(!state.cards.some(c=>c.listingId===v.listingId))throw Error('Unknown listing; no following decision saved');
+      const card=state.cards.find(c=>c.listingId===v.listingId);
+      if(!card)throw Error('Unknown listing; no following decision saved');
+      if(beforeMove && card.followStatus!==(v.followed?"following":"not-following"))await beforeMove(state,v.listingId);
       const decision:FollowingDecision={requestId:v.requestId,listingId:v.listingId,followed:v.followed,revision:state.followingRevision+1,recordedAt:new Date().toISOString()};
       const file=join(this.directory,'following-'+createHash('sha256').update(v.requestId).digest('hex')+'.json');temp=file+'.'+randomUUID()+'.tmp';
       const f=await open(temp,'wx',0o600);try{await f.writeFile(canonical(decision),'utf8');await f.sync();}finally{await f.close();}

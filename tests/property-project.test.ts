@@ -43,7 +43,18 @@ test('isolated worker HTTP respects pairing, origin, payload limits and idempote
   const following={requestId:'http-follow',listingId:'synthetic-listing',followed:true,expectedRevision:0};
   await checkMaterialDates({kind:'property',fixture:fixture(),endpoint,headers,input,keyFile:join(dir,'pairing-key.txt')});
   assert.equal((await fetch(endpoint+'/following',{method:'POST',body:JSON.stringify(following)})).status,401);
+  const rankPath=endpoint+'/personal-ranking';
+  const legacy=await fetch(rankPath,{method:'POST',headers,body:JSON.stringify({expectedRevision:0,ids:['synthetic-listing']})});
+  assert.equal(legacy.status,200);
+  const beforeDecision=await (await fetch(rankPath+'/sections',{headers})).json();
+  assert.deepEqual(beforeDecision.sections.none.ids,['synthetic-listing']);
   assert.equal((await fetch(endpoint+'/following',{method:'POST',headers,body:JSON.stringify(following)})).status,200);
+  const afterDecision=await (await fetch(rankPath+'/sections',{headers})).json();
+  assert.deepEqual(afterDecision.sections.following.ids,[]);
+  assert.ok(afterDecision.sections.following.members.includes('synthetic-listing'));
+  assert.deepEqual((await (await fetch(rankPath,{headers})).json()).ids,[]);
+  const stale=await fetch(rankPath+'/sections',{method:'POST',headers,body:JSON.stringify({section:'none',ids:['synthetic-listing'],token:beforeDecision.sections.none.token})});
+  assert.equal(stale.status,409);
   assert.equal((await (await fetch(endpoint,{headers})).json()).cards[0].followed,true);
   assert.equal((await fetch(endpoint+'/following',{method:'POST',headers,body:JSON.stringify({...following,requestId:'stale',followed:false})})).status,409);
  }finally {if(child.exitCode===null){const exited=once(child,'exit');child.kill();await exited;}}

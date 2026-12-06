@@ -88,6 +88,16 @@ export async function exerciseRanking(page,context,width,kind,worker) {
   } finally {worker.control.hold=null;release();}
   await editor.waitFor({state:"hidden"});assert.deepEqual(await saved(),["b","a"]);
   await open.click();assert.deepEqual(await order(),["b","a"]);
+  // Another ordinary client saves after this dialog opened.
+  const snapshot=await (await worker.request("/personal-ranking/sections")).json();
+  assert.ok((await worker.request("/personal-ranking/sections",{section:"none",token:snapshot.sections.none.token,ids:["a","b"]})).ok);
+  await editor.getByRole("button",{name:/Move up .* a$/}).press("Enter");
+  await editor.getByRole("button",{name:"Save ranking"}).click();await editor.waitFor({state:"hidden"});
+  await page.getByRole("alert").filter({hasText:"Listings or ranking changed"}).waitFor();
+  assert.deepEqual(await saved(),["a","b"]);
+  await open.click();await editor.getByRole("button",{name:/Move up .* b$/}).press("Enter");
+  await editor.getByRole("button",{name:"Save ranking"}).click();await editor.waitFor({state:"hidden"});
+  await open.click();assert.deepEqual(await order(),["b","a"]);
   await editor.getByLabel("Section",{exact:true}).selectOption("not-following");
   await editor.getByText("No listings in this section.").waitFor();
   await editor.getByRole("button",{name:"Cancel",exact:true}).click();
