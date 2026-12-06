@@ -1,5 +1,6 @@
 import { INVOICE_PHASE_LIMIT_MS } from "./daily-collections.js";
 import { invoiceCalendarParts } from "./invoice-calendar.js";
+import { timeInvoiceSync, type InvoiceSyncTimer } from "./invoice-sync-timing.js";
 import { spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { tmpdir } from "node:os";
@@ -24,6 +25,7 @@ export type GmailPluginRunnerOptions = { signal?: AbortSignal;
   allowHeldMessages?: boolean;
   /** Owned by the invoice runtime. Called only after an isolated read passes its source checks. */
   onVerifiedInvoiceRead?: () => void;
+  timing?: InvoiceSyncTimer;
   /** Test/internal dependency only. Never supplied by HTTP input. Must return actual MCP structured evidence. */
   invoke?: (call: GmailPluginCall, signal: AbortSignal) => Promise<unknown>;
   download?: (url: string, size: number, signal: AbortSignal) => Promise<Buffer>;
@@ -151,13 +153,14 @@ async function runnerMetadata(binary: string, config: boolean, signal: AbortSign
   });
 }
 
-async function discoverIsolation(binary: string, tool: GmailReadTool, signal: AbortSignal, invoiceBatch: boolean) {
+async function discoverIsolation(binary: string, tool: GmailReadTool, signal: AbortSignal, invoiceBatch: boolean,
+  position: "before" | "after", timing?: InvoiceSyncTimer) {
   // Wait for both owned processes even if one fails, so callers never release a lock with a probe running.
   const config = { initialized: false, configReadReturned: false, localTimeout: false };
   const inventory = { initialized: false, configReadReturned: false, localTimeout: false };
   const [configResult, inventoryResult] = await Promise.allSettled([
-    runnerMetadata(binary, true, signal, invoiceBatch, undefined, invoiceBatch ? config : undefined),
-    runnerMetadata(binary, false, signal, invoiceBatch, undefined, invoiceBatch ? inventory : undefined),
+    timeInvoiceSync(timing, `config_${position}`, () => runnerMetadata(binary, true, signal, invoiceBatch, undefined, invoiceBatch ? config : undefined)),
+    timeInvoiceSync(timing, `inventory_${position}`, () => runnerMetadata(binary, false, signal, invoiceBatch, undefined, invoiceBatch ? inventory : undefined)),
   ]);
   try {
     check(configResult.status === "fulfilled" && inventoryResult.status === "fulfilled",
@@ -327,7 +330,8 @@ export function invokeGmailPlugin(call: GmailPluginCall, signal: AbortSignal, in
   return runGmailTool(call, signal, invoiceBatch);
 }
 
-async function runGmailTool(call: GmailPluginCall, signal: AbortSignal, invoiceBatch: boolean, claimsRun?: { binary: string; model: string }): Promise<unknown> {
+async function runGmailTool(call: GmailPluginCall, signal: AbortSignal, invoiceBatch: boolean,
+  claimsRun?: { binary: string; model: string }, timing?: InvoiceSyncTimer): Promise<unknown> {
   signal.throwIfAborted();
   validateGmailAttachmentEvidence(call);
   const binary = claimsRun?.binary ?? privateCodexBinary();
@@ -337,7 +341,7 @@ async function runGmailTool(call: GmailPluginCall, signal: AbortSignal, invoiceB
   // its own bounded phase; other consumers retain their single per-call deadline.
   const isolationSignal = invoiceBatch ? signal : AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
   let isolation: Awaited<ReturnType<typeof discoverIsolation>>;
-  try { isolation = await discoverIsolation(binary, request.tool, isolationSignal, invoiceBatch); }
+  try { isolation = await discoverIsolation(binary, request.tool, isolationSignal, invoiceBatch, "before", timing); }
   catch (error) { const safe = error instanceof GmailPluginCollectionError ? error : new GmailPluginCollectionError("metadata_unavailable"); safe.stage = "isolation_before"; throw safe; }
   // Only the already-authorized account argument is provided. No mail contents or private directory context.
   const prompt = `Execute exactly one Gmail ${request.tool} call with these exact arguments: ${JSON.stringify(request.arguments)}. `
@@ -348,7 +352,7 @@ async function runGmailTool(call: GmailPluginCall, signal: AbortSignal, invoiceB
   isolationSignal.throwIfAborted();
   const deadline = invoiceBatch ? AbortSignal.any([signal, AbortSignal.timeout(120_000)]) : isolationSignal;
   const reader = gmailPluginEventReader(request, invoiceBatch ? { priorityModel: isolation.priorityModel ? claimsRun?.model ?? isolation.priorityModel : undefined } : undefined);
-  const result = await new Promise<unknown>((resolve, reject) => {
+  const execute = () => new Promise<unknown>((resolve, reject) => {
     let failed = false, settled = false;
     const child = spawn(binary, gmailPluginArguments(request.tool, isolation.overrides, claimsRun?.model), { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     let stderr = "";
@@ -376,9 +380,10 @@ async function runGmailTool(call: GmailPluginCall, signal: AbortSignal, invoiceB
     });
     child.stdin.end(prompt);
   });
+  const result = await timeInvoiceSync(timing, request.tool, execute);
   // Never accept evidence across a settings/plugin inventory revision change.
   try {
-    const after = await discoverIsolation(binary, request.tool, isolationSignal, invoiceBatch);
+    const after = await discoverIsolation(binary, request.tool, isolationSignal, invoiceBatch, "after", timing);
     check(isolation.revision === after.revision && (!invoiceBatch || isolation.priorityModel === after.priorityModel)
       && isDeepStrictEqual(isolation.overrides, after.overrides), "configuration_changed");
   } catch (error) { const safe = error instanceof GmailPluginCollectionError ? error : new GmailPluginCollectionError("metadata_unavailable"); safe.stage = "isolation_after"; throw safe; }
@@ -506,6 +511,7 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
   const ids = new Set(plan.messageIds || []); check(ids.size <= MAX_MESSAGES && [...ids].every(mailId));
   const invoiceBatch = options.allowHeldMessages === true;
   const verifiedRead = invoiceBatch && options.signal ? options.onVerifiedInvoiceRead : undefined;
+  const timing = verifiedRead ? options.timing : undefined;
   const signal = AbortSignal.any([...(options.signal ? [options.signal] : []),
     AbortSignal.timeout(verifiedRead ? INVOICE_PHASE_LIMIT_MS : 900_000)]);
   const configuredModel = invoiceBatch ? process.env.FAMILYHUB_CLAIMS_GMAIL_MODEL : undefined;
@@ -513,9 +519,9 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
   if (!options.invoke && configuredModel !== undefined) {
     const binary = privateCodexBinary();
     check(isAbsolute(binary) && (await stat(binary)).isFile(), "runner_unavailable");
-    claimsRun = { binary, model: await selectClaimsModel(binary, configuredModel, signal) };
+    claimsRun = { binary, model: await timeInvoiceSync(timing, "model_catalog", () => selectClaimsModel(binary, configuredModel, signal)) };
   }
-  const invoke = options.invoke ?? ((call: GmailPluginCall, active: AbortSignal) => runGmailTool(call, active, invoiceBatch, claimsRun));
+  const invoke = options.invoke ?? ((call: GmailPluginCall, active: AbortSignal) => runGmailTool(call, active, invoiceBatch, claimsRun, timing));
   const download = options.download || downloadGmailOriginal;
   let calls = 0, evidenceBytes = 0, pageCount = 0;
   const call = async (tool: GmailReadTool, args: Record<string, unknown>, attachmentEvidence?: GmailAttachmentEvidence) => {
@@ -595,8 +601,12 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
       && result.size_bytes === attachment.size && result.mime_type === attachment.mime && object(result.file_uri)
       && result.file_uri.mime_type === attachment.mime && result.file_uri.file_name === attachment.filename);
     const url = validatedGmailFileUrl(result.file_uri.download_url);
-    const bytes = await download(url, attachment.size, signal); signal.throwIfAborted();
-    check(Buffer.isBuffer(bytes) && bytes.length === attachment.size);
+    const bytes = await timeInvoiceSync(timing, "download_attachment", async () => {
+      const original = await download(url, attachment.size, signal);
+      signal.throwIfAborted();
+      check(Buffer.isBuffer(original) && original.length === attachment.size);
+      return original;
+    });
     batch.attachments.push({ messageId: attachment.messageId, attachmentId: attachment.attachmentId, size: bytes.length, data: bytes.toString("base64url") });
     verifiedRead?.();
   }
