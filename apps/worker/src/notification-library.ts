@@ -1,3 +1,4 @@
+import { vancouverHour } from "./vancouver-clock.js";
 import { actionCategories, isActionCategory, newProjectActions, openClaimActions } from "./actionable-projects.js";
 import { projectPriceNotices, validateProjectPriceState, type ProjectPriceState } from "./project-price-notices.js";
 import { readFile } from "node:fs/promises";
@@ -20,7 +21,7 @@ const isPriceSource = (source: Candidate["source"]) => source === "vehicles" || 
 const historyLimit = 500;
 type PricePushDisk = { schema: 1; enabled: boolean; pending: Record<string, string[]> };
 type Stored = { pricePushEnabled?: boolean; priceCursors?: ProjectPriceState; monitoring?: Monitoring[]; insuranceDatesInitialized?: boolean; decisions?: Record<string, NotificationDecision>; lastAutomaticPushAt?: string; schema: 1; revision: string; initialized: Candidate["source"][]; seen: string[]; events: StoredEvent[]; preferences: NotificationPreferences; devices: Device[]; scannedAt?: string; sourceErrors: string[] };
-export type NotificationSnapshot = Omit<Stored, "schema" | "seen" | "initialized" | "devices" | "events" | "priceCursors" | "pricePushEnabled"> & { events: NotificationEvent[]; devices: Omit<Device, "subscription" | "publicKey">[]; pushConfigured: boolean; publicKey: string | null; pushSetupError?: string; lifecycleSupported: true; projectPricesSupported?: true; projectPricePushEnabled?: boolean; deliveryPolicy: typeof notificationDeliveryPolicy };
+export type NotificationSnapshot = Omit<Stored, "schema" | "seen" | "initialized" | "devices" | "events" | "priceCursors" | "pricePushEnabled"> & { events: NotificationEvent[]; devices: Omit<Device, "subscription" | "publicKey">[]; pushConfigured: boolean; publicKey: string | null; pushSetupError?: string; lifecycleSupported: true; projectAlertReadSupported?: true; projectPricesSupported?: true; projectPricePushEnabled?: boolean; deliveryPolicy: typeof notificationDeliveryPolicy };
 /** Old PWA versions cannot render the additive actionable kinds. */
 export function notificationClientSnapshot(snapshot: NotificationSnapshot, actionAlerts: boolean, projectPrices = false): NotificationSnapshot {
   const events = snapshot.events.filter(event => (actionAlerts || !isActionCategory(event.kind)) && (projectPrices || event.kind !== priceKind));
@@ -148,7 +149,7 @@ export class NotificationLibrary {
   }
   private async expose(state: Stored): Promise<NotificationSnapshot> {
     const { config, error } = await this.pushConfiguration();
-    return { lifecycleSupported: true, deliveryPolicy: notificationDeliveryPolicy, projectPricePushEnabled: state.pricePushEnabled === true, revision: state.revision, events: state.events.map(({ pendingDeviceIds: _recipients, ...e }) => ({ ...e, decision: this.decision(state, e) })), preferences: state.preferences, scannedAt: state.scannedAt, sourceErrors: state.sourceErrors, monitoring: state.monitoring, devices: state.devices.map(({ id, label, enabled, createdAt, lastDelivery }) => ({ id, label, enabled, createdAt, lastDelivery })), pushConfigured: Boolean(config), publicKey: config?.publicKey ?? null, ...(error ? { pushSetupError: error } : {}) };
+    return { lifecycleSupported: true, projectAlertReadSupported: true, deliveryPolicy: notificationDeliveryPolicy, projectPricePushEnabled: state.pricePushEnabled === true, revision: state.revision, events: state.events.map(({ pendingDeviceIds: _recipients, ...e }) => ({ ...e, decision: this.decision(state, e) })), preferences: state.preferences, scannedAt: state.scannedAt, sourceErrors: state.sourceErrors, monitoring: state.monitoring, devices: state.devices.map(({ id, label, enabled, createdAt, lastDelivery }) => ({ id, label, enabled, createdAt, lastDelivery })), pushConfigured: Boolean(config), publicKey: config?.publicKey ?? null, ...(error ? { pushSetupError: error } : {}) };
   }
   private async pushConfiguration() {
     try { return { config: await this.configuration(), error: "" }; }
@@ -222,9 +223,9 @@ export class NotificationLibrary {
         seen.add(id);
         // Remember disabled discoveries silently so a later opt-in cannot replay a backlog.
         if (isActionCategory(c.kind) && !state.preferences[c.kind]) continue;
-        const { key: _key, source, groupKey, evidenceKey, baselineGroup, pushEligible: _pushEligible, ...content } = c;
+        const { projectAlert, key: _key, source, groupKey, evidenceKey, baselineGroup, pushEligible: _pushEligible, ...content } = c;
         const baseline = c.kind !== priceKind && !initial.has(source) || baselineGroup === "insurance-policy" && !state.insuranceDatesInitialized, groupId = hash(groupKey ?? c.key), evidenceVersion = hash(evidenceKey ?? c.key);
-        state.events.push({ ...content, id, groupId, evidenceVersion,
+        state.events.push({ ...content, ...(!baseline && enabled(c.kind) && projectAlert ? {projectAlert} : {}), id, groupId, evidenceVersion,
           createdAt: now.toISOString(), baseline, active: true, pushState: pendingState(c, baseline),
           ...(pendingState(c, baseline) === "pending" ? { pendingDeviceIds: [...pendingDeviceIds] } : {}) });
       }
@@ -266,16 +267,18 @@ export class NotificationLibrary {
       });
       const { config } = await this.pushConfiguration();
       const devices = config ? state.devices.filter(d => d.enabled && d.publicKey === config.publicKey && pending.some(event => event.pendingDeviceIds!.includes(d.id))) : [];
-      const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: notificationDeliveryPolicy.timeZone, hour: "2-digit", hourCycle: "h23" }).format(now));
+      const hour = vancouverHour(now);
       const canDeliver = hour >= notificationDeliveryPolicy.fromHour && hour < notificationDeliveryPolicy.untilHour
         && (!state.lastAutomaticPushAt || Date.parse(state.lastAutomaticPushAt) < now.getTime() && localDate(new Date(state.lastAutomaticPushAt)) !== localDate(now));
       if (config && devices.length && pending.length && canDeliver) {
-        // One generic notice covers the eligible group. Reserve the budget and every event before transport.
+        // A project notification opens one exact event. Leave other eligible project events pending within their original expiry.
         const ordered = pending.slice().sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0)), event = ordered[0];
-        for (const item of pending) item.pushState = "handled";
+        const batch = event.projectAlert ? [event] : ordered.filter(item => !item.projectAlert);
+        const recipients = devices.filter(device => batch.some(item => item.pendingDeviceIds!.includes(device.id)));
+        for (const item of batch) item.pushState = "handled";
         state.lastAutomaticPushAt = now.toISOString();
         await this.save(state);
-        await this.deliver(state, devices, event.id, config, now, device => ordered.find(item => item.pendingDeviceIds!.includes(device.id))!.id);
+        await this.deliver(state, recipients, event.id, config, now, device => batch.find(item => item.pendingDeviceIds!.includes(device.id))!.id);
       } else await this.save(state);
       return this.expose(state);
     });
@@ -313,12 +316,15 @@ export class NotificationLibrary {
         if (!body.enabled) for (const event of state.events) if (event.kind === priceKind && event.pushState === "pending") {
           event.pushState = "handled"; delete event.pendingDeviceIds;
         }
-      } else if (["read", "snooze", "resolve", "dismiss", "restore"].includes(String(body.action))) {
+      } else if (["read", "undo-read", "snooze", "resolve", "dismiss", "restore"].includes(String(body.action))) {
         if (Object.keys(body).some(k => !["expectedRevision", "action", "id", "snoozedUntil"].includes(k)) || body.action !== "snooze" && body.snoozedUntil !== undefined || typeof body.id !== "string" || !idPattern.test(body.id)) throw new Error("Invalid notification.");
         const event = state.events.find(e => e.id === body.id);
         if (!event) throw new Error("This notification is no longer in the history.");
         if (body.action === "read") { event.readAt = now.toISOString(); event.pushState = "handled"; }
-        else {
+        else if (body.action === "undo-read") {
+          if (!event.projectAlert || !event.readAt) throw new NotificationConflict("The alert has changed. Refresh before undoing.");
+          delete event.readAt;
+        } else {
           state.decisions ??= {};
           const group = event.groupId ?? event.id, evidenceVersion = event.evidenceVersion ?? event.id;
           if (!event.active && state.decisions[group] && state.decisions[group].evidenceVersion !== evidenceVersion || state.events.some(other => other.active && other.groupId === group && other.evidenceVersion !== evidenceVersion)) throw new NotificationConflict("The evidence changed. Open the current reminder before deciding.");

@@ -1,12 +1,12 @@
-const CACHE = "familyhub-v2-shell-12";
-const SHELL = ["./", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png"];
+const CACHE = "familyhub-v2-shell-13";
+const SHELL = ["./", "./manifest.webmanifest", "./icon.svg", "./notification-badge.png", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png"];
 
 // Push payloads contain an opaque ID only. Never display remotely supplied title/body/URLs.
 self.addEventListener("push", event => {
   let eventId = "";
-  try { const value = event.data?.json(); if (/^[a-f0-9]{64}$/.test(value?.eventId)) eventId = value.eventId; } catch { /* Generic center link remains available. */ }
+  try { const value = event.data?.json(); if (typeof value?.eventId === "string" && /^[a-f0-9]{64}$/.test(value.eventId)) eventId = value.eventId; } catch { /* Generic center link remains available. */ }
   event.waitUntil(self.registration.showNotification("FamilyHub", {
-    body: "An update is available", icon: "./icon-192.png", badge: "./icon-192.png",
+    body: "An update is available", icon: new URL("icon-192.png", self.registration.scope).href, badge: new URL("notification-badge.png", self.registration.scope).href,
     tag: eventId || "familyhub-update", data: { eventId },
   }));
 });
@@ -14,7 +14,7 @@ self.addEventListener("notificationclick", event => {
   event.notification.close();
   const value = event.notification.data?.eventId;
   const url = new URL("./?view=notifications", self.registration.scope);
-  if (/^[a-f0-9]{64}$/.test(value)) url.searchParams.set("notice", value);
+  if (typeof value === "string" && /^[a-f0-9]{64}$/.test(value)) url.searchParams.set("notice", value);
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const existing = windows.find(client => client.url.startsWith(self.registration.scope));
