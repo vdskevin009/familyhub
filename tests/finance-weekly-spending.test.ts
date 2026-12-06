@@ -125,7 +125,25 @@ test("only the same account, currency and transaction stream can establish a who
   assert.equal(last().cents,137);
 });
 
-test("Weekly uses the Vancouver calendar day across midnight UTC",()=>{
-  assert.equal(weeklyToday(new Date("2026-12-01T07:59:59Z")),"2026-11-30");
-  assert.equal(weeklyToday(new Date("2026-12-01T08:00:00Z")),"2026-12-01");
+test("Weekly uses Vancouver civil dates across the permanent 2026 time change",()=>{
+  for (const [utc,expected] of [
+    ["2025-12-01T07:59:59Z","2025-11-30"], ["2025-12-01T08:00:00Z","2025-12-01"],
+    ["2025-07-01T07:00:00Z","2025-07-01"], ["2026-03-08T07:59:59Z","2026-03-07"],
+    ["2026-03-08T10:00:00Z","2026-03-08"], ["2026-12-01T06:59:59Z","2026-11-30"],
+    ["2026-12-01T07:00:00Z","2026-12-01"], ["2026-12-01T07:59:59Z","2026-12-01"],
+  ]) assert.equal(weeklyToday(new Date(utc)),expected,utc);
+});
+
+test("invalid optional proof cannot hide posted activity or advance the display horizon",()=>{
+  const s=fixture();
+  s.data!.scope.to=s.data!.collectedOn="2026-11-20";
+  postedPlaid(s,"1","2026-12-01",124);
+  postedPlaid(s,"2","2026-12-04",124);
+  s.decisions["plaid:"+"2".padStart(64,"0")].nature="duplicate";
+  postedPlaid(s,"3","2026-12-05",981,{sources:[{name:"Plaid Transactions"}]});
+  s.weeklyPlaidWindows=[null,{accountId:"cad",currency:"CAD",from:12,through:"2026-12-15"}] as unknown as FinanceState["weeklyPlaidWindows"];
+  const result=weeklySpending(s,{today:"2026-12-06"});
+  assert.equal(result.through,"2026-12-01");
+  assert.equal(result.weeks.at(-1)?.cents,124);
+  assert.equal(result.weeks.at(-1)?.bounded,false);
 });

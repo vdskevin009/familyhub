@@ -166,14 +166,19 @@ async function checkObservedPlaidWeek(page, mode, width) {
   const state=financeResponse(), data=state.data;
   data.scope.to="2026-11-19"; data.collectedOn="2026-11-20";
   const original=data.transactions[0], fingerprint="a".repeat(64);
-  const row={...original,id:"plaid:"+fingerprint,fingerprint,date:"2026-12-03",outflowCents:763,
+  const row={...original,id:"plaid:"+fingerprint,fingerprint,occurrence:1,date:"2026-12-01",outflowCents:763,
     description:"Fictional December purchase",sources:[{name:"Plaid Transactions",sha256:"b".repeat(64),page:1,record:1}]};
   data.transactions.push(row);
   state.plaidSyncHead="c".repeat(64);
   state.decisions[row.id]={...state.decisions[original.id]};
   mode.observedRegister=state;
   try {
-    await page.clock.setFixedTime(new Date("2026-12-06T01:05:00Z"));
+    await page.clock.setFixedTime(new Date("2026-12-01T06:59:59Z"));
+    await page.goto(origin+"/familyhub/");
+    const beforeMidnight=page.getByRole("link",{name:"Explore weekly spending"});
+    await beforeMidnight.locator(".weekly-bars").waitFor();
+    assert.doesNotMatch(await beforeMidnight.innerText(),/Dec/);
+    await page.clock.setFixedTime(new Date("2026-12-01T07:00:00Z"));
     await page.goto(origin+"/familyhub/");
     const card=page.getByRole("link",{name:"Explore weekly spending"});
     await card.locator('[data-visual-cents="763"]').waitFor();
@@ -190,7 +195,12 @@ async function checkObservedPlaidWeek(page, mode, width) {
     assert.doesNotMatch(await detail.locator(".weekly-bars").innerText(),/Dec/);
     await page.getByRole("button",{name:"December 2026",exact:true}).click();
     await detail.locator('.weekly-net').filter({hasText:"$7.63"}).waitFor();
+    mode.weeklyFail=true;
+    await page.getByRole("button",{name:"Refresh",exact:true}).click();
+    await detail.locator(".weekly-caption").filter({hasText:/Last available chart ends Dec\.? 1, 2026\. Refresh failed/}).waitFor();
+    assert.match(await detail.locator(".weekly-net").innerText(),/\$7\.63/);
   } finally {
+    mode.weeklyFail=false;
     mode.observedRegister=null;
     await page.clock.setFixedTime(now);
   }
@@ -228,7 +238,7 @@ async function checkWeeklyReload(page, mode) {
   await comparison.filter({hasText: /Partial observations/}).waitFor();
   await assertRetained();
   assert.doesNotMatch(await comparison.innerText(), /\$70/);
-  await page.locator(".weekly-caption").filter({hasText: /Last available register through Nov\.? 28, 2026\. Refresh failed/}).waitFor();
+  await page.locator(".weekly-caption").filter({hasText: /Last available chart ends Nov\.? 28, 2026\. Refresh failed/}).waitFor();
   mode.weeklyFail = false;
   await refresh.click();
   await comparison.filter({hasText: /\$70 more/}).waitFor();

@@ -57,7 +57,7 @@ export default function WeeklySpending({ state, prepared, register, accountId, c
         <p className="weekly-comparison">{change || scopeLabel(model,week)}</p>
         <ExpenseGroups rows={week.included} register={register} currency={currency} />
         <WeekBars model={model} selected={week.to} onSelect={setSelectedDate} progress={progress}/>
-        <p className="weekly-caption">{registerReadFailed && !refreshing && model.through ? "Last available register through " + dateLabel(model.through, true) + ". Refresh failed." : useSeed ? "Showing the last saved register while updating." : change ? scopeLabel(model,week) : "Posted spending less refunds · " + model.accountName}</p>
+        <p className="weekly-caption">{registerReadFailed && !refreshing && model.through ? "Last available chart ends " + dateLabel(model.through, true) + ". Refresh failed." : useSeed ? "Showing the last saved register while updating." : change ? scopeLabel(model,week) : "Posted spending less refunds · " + model.accountName}</p>
       </div>
       <SavingsCard composition={week.savings} currency={currency} label="Weekly savings" period={dateLabel(week.from)+" – "+dateLabel(week.to)} />
       <div className="weekly-controls">

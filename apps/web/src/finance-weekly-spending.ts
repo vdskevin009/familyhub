@@ -11,7 +11,7 @@ type Options = { accountId?: string; currency?: string; today?: string; register
 const dayLength = 86_400_000;
 
 function day(value: string | undefined) {
-  const iso = value?.slice(0, 10);
+  const iso = typeof value === "string" ? value.slice(0, 10) : null;
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
   const timestamp = Date.parse(iso + "T12:00:00Z");
   return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === iso ? iso : null;
@@ -20,11 +20,24 @@ const shiftDay = (date: string, offset: number) =>
   new Date(Date.parse(date + "T12:00:00Z") + offset * dayLength).toISOString().slice(0, 10);
 
 const vancouverDate = new Intl.DateTimeFormat("en-CA", {timeZone:"America/Vancouver",year:"numeric",month:"2-digit",day:"2-digit"});
-export const weeklyToday = (now = new Date()) => vancouverDate.format(now);
+// B.C.'s final spring transition. Older browser ICU data still falls back in November.
+// https://news.gov.bc.ca/releases/2026AG0013-000209
+const permanentPacificTime = Date.UTC(2026, 2, 8, 10);
+export function weeklyToday(now = new Date()) {
+  if (now.getTime() >= permanentPacificTime) {
+    return new Date(now.getTime() - 7 * 3_600_000).toISOString().slice(0, 10);
+  }
+  return vancouverDate.format(now);
+}
 type LedgerRow = NonNullable<FinanceState["data"]>["transactions"][number];
 
 function nativePlaidRow(row: LedgerRow) {
-  return /^plaid:[a-f0-9]{64}$/.test(row.id) && row.sources.some(s => s.name === "Plaid Transactions");
+  const [source] = row.sources;
+  return /^plaid:[a-f0-9]{64}$/.test(row.id) && row.fingerprint === row.id.slice(6) &&
+    row.occurrence === 1 && row.sources.length === 1 && source.name === "Plaid Transactions" &&
+    typeof source.sha256 === "string" && /^[a-f0-9]{64}$/.test(source.sha256) &&
+    Number.isSafeInteger(source.page) && Number(source.page) > 0 &&
+    Number.isSafeInteger(source.record) && Number(source.record) > 0;
 }
 
 export function weeklyPeriod(state: FinanceState, accountId="", currency="CAD", today=weeklyToday()) {
@@ -33,7 +46,8 @@ export function weeklyPeriod(state: FinanceState, accountId="", currency="CAD", 
   const upper=end && collected && current ? [end,collected,current].sort()[0] : null;
   const legacyEnd=legacyStart && upper && legacyStart<=upper ? upper : null;
   let from=legacyEnd ? legacyStart : null, through=legacyEnd;
-  const windows=(state.weeklyPlaidWindows ?? []).filter(w=>w.currency===currency && (!accountId || w.accountId===accountId) &&
+  const candidates=Array.isArray(state.weeklyPlaidWindows) ? state.weeklyPlaidWindows : [];
+  const windows=candidates.filter(w=>w && typeof w.from==="string" && typeof w.through==="string" && w.currency===currency && (!accountId || w.accountId===accountId) &&
     data?.accounts.some(a=>a.id===w.accountId && a.currency===currency) &&
     day(w.from)===w.from && day(w.through)===w.through && w.from<=w.through && current && w.from<=current);
   function include(first:string,last:string) {
@@ -44,7 +58,7 @@ export function weeklyPeriod(state: FinanceState, accountId="", currency="CAD", 
     for (const w of windows) include(w.from,w.through<current?w.through:current);
     for (const row of data.transactions) {
       if (row.status!=="posted" || row.currency!==currency || (accountId && row.accountId!==accountId) ||
-          !nativePlaidRow(row) || !day(row.date) || row.date>current) continue;
+          state.decisions[row.id]?.nature==="duplicate" || !nativePlaidRow(row) || !day(row.date) || row.date>current) continue;
       include(row.date,row.date);
     }
   }
