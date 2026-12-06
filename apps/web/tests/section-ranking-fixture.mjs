@@ -50,7 +50,11 @@ export async function rankingFixture(kind,cards) {
 export async function exerciseRanking(page,context,width,kind,worker) {
   const open=page.getByRole("button",{name:kind==="property"?"Edit personal ranking":"Personal ranking",exact:true});
   const editor=page.getByRole("dialog",{name:"Personal ranking"}), rows=editor.locator(".rank-rows li");
-  const order=()=>rows.evaluateAll(elements=>elements.map(el=>el.dataset.rankId));
+  const order=async()=>{
+    await editor.waitFor();
+    await rows.first().waitFor();
+    return rows.evaluateAll(elements=>elements.map(el=>el.dataset.rankId));
+  };
   const saved=async()=>(await (await worker.request("/personal-ranking/sections")).json()).sections.none.ids;
   await open.click();
   try {
@@ -63,10 +67,17 @@ export async function exerciseRanking(page,context,width,kind,worker) {
   assert.equal(await editor.getByRole("combobox",{name:"Section",exact:true}).inputValue(),"none");
   assert.deepEqual(await order(),["a","b"]);
   await editor.getByRole("button",{name:/Move up .* b$/}).press("Enter");
+  const movedButton=editor.getByRole("button",{name:/Move up .* b$/});
+  assert.ok(await movedButton.evaluate(button=>document.activeElement===button));
   await editor.getByRole("button",{name:"Cancel",exact:true}).click();
+  assert.ok(await open.evaluate(button=>document.activeElement===button));
   assert.deepEqual(await saved(),[]);
   await open.click();
-  const from=await rows.nth(1).locator(".rank-handle").boundingBox();
+  await editor.waitFor();
+  await editor.evaluate(async el=>{await Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{})));});
+  const handle=rows.nth(1).locator(".rank-handle");
+  await handle.scrollIntoViewIfNeeded();
+  const from=await handle.boundingBox();
   const to=await rows.first().boundingBox();
   const x=from.x+from.width/2,y=from.y+from.height/2,end=to.y+to.height/2;
   await mkdir("output/playwright/section-ranking",{recursive:true});
@@ -74,11 +85,11 @@ export async function exerciseRanking(page,context,width,kind,worker) {
     const cdp=await context.newCDPSession(page);
     await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
     await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x,y:end}]});
-    await editor.locator("[data-lifted]").waitFor();
+    await editor.locator('[data-rank-id="b"][data-lifted]').waitFor();
     await page.waitForFunction(()=>document.querySelector(".rank-rows li").style.transform.includes("translateY"));
     if(await page.evaluate(()=>matchMedia("(prefers-reduced-motion: reduce)").matches))
       assert.equal(await rows.first().evaluate(el=>getComputedStyle(el).transitionDuration),"0s");
-    if(width===390)await editor.screenshot({path:"output/playwright/section-ranking/"+kind+"-drag-390.png"});
+    if(width===390)await page.screenshot({path:"output/playwright/section-ranking/"+kind+"-drag-390.png"});
     await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     await cdp.detach();
   } else {

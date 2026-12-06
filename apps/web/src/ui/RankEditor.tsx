@@ -1,4 +1,4 @@
-import {useRef,useState,type PointerEvent} from "react";
+import {useLayoutEffect,useRef,useState,type PointerEvent} from "react";
 import {ArrowUp,ArrowDown,GripVertical,Star} from "lucide-react";
 import {ProjectDialog} from "./ProjectDialog";
 import type {RankSection,RankingView,SectionOrder} from "../../../worker/src/project-ranking";
@@ -27,13 +27,18 @@ export function RankEditor({groups,names,initialSection,busy,close,save}:{
 }
 
 function RankRows({group,names,ranked,change}:{group:SectionOrder;names:Map<string,string>;ranked:string[];change:(ids:string[])=>void}) {
-  const list=useRef<HTMLOListElement>(null);
+  const list=useRef<HTMLOListElement>(null), movedButton=useRef<HTMLButtonElement|null>(null);
+  useLayoutEffect(()=>{
+    if(movedButton.current?.isConnected)movedButton.current.focus({preventScroll:true});
+    movedButton.current=null;
+  },[ranked]);
   const gesture=useRef<Drag|null>(null);
   const [drag,draw]=useState<Drag|null>(null), [notice,setNotice]=useState("");
   const preferred=new Set(ranked);
   const ids=[...ranked,...group.members.filter(id=>!preferred.has(id))];
-  function move(source:number,target:number) {
+  function move(source:number,target:number,button?:HTMLButtonElement) {
     if(source===target || target<0 || target>=ids.length)return;
+    if(button===document.activeElement && button)movedButton.current=button;
     const next=[...ids],id=next.splice(source,1)[0];
     next.splice(target,0,id);
     change(next.slice(0,Math.max(ranked.length,source+1,target+1)));
@@ -71,13 +76,19 @@ function RankRows({group,names,ranked,change}:{group:SectionOrder;names:Map<stri
       return <li key={id} data-rank-id={id} data-lifted={active||undefined} style={{transform:dy?`translateY(${dy}px)`:undefined}}>
         <span className="rank-handle" aria-hidden="true" onPointerDown={e=>begin(e,i)}
           onPointerMove={e=>{const g=position(e);if(g){gesture.current=g;draw(g);}}}
-          onPointerUp={e=>{const g=position(e);clear();if(g)move(g.source,g.target);}}
+          onPointerUp={e=>{
+            // Commit the gap shown by the last move; a touch release can report a
+            // different coordinate after scrolling or a composited transform.
+            const g=gesture.current;
+            if(!g || g.pointer!==e.pointerId)return;
+            clear();move(g.source,g.target);
+          }}
           onPointerCancel={clear} onLostPointerCapture={clear}><GripVertical size={18}/></span>
         <strong>{label}</strong>
         <button type="button" aria-pressed={preferred.has(id)} aria-label={"Prefer "+label}
           onClick={()=>change(preferred.has(id)?ranked.filter(other=>other!==id):[...ranked,id])}><Star size={16} fill={preferred.has(id)?"currentColor":"none"}/></button>
-        <button type="button" aria-disabled={i===0} aria-label={"Move up "+label} onClick={()=>move(i,i-1)}><ArrowUp size={16}/></button>
-        <button type="button" aria-disabled={i===ids.length-1} aria-label={"Move down "+label} onClick={()=>move(i,i+1)}><ArrowDown size={16}/></button>
+        <button type="button" aria-disabled={i===0} aria-label={"Move up "+label} onClick={e=>move(i,i-1,e.currentTarget)}><ArrowUp size={16}/></button>
+        <button type="button" aria-disabled={i===ids.length-1} aria-label={"Move down "+label} onClick={e=>move(i,i+1,e.currentTarget)}><ArrowDown size={16}/></button>
       </li>;})}</ol>}
     <span role="status" className="sr-only">{notice}</span></>;
 }
