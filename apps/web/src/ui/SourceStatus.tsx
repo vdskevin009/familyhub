@@ -8,7 +8,7 @@ export function useOnline() {
   },[]);
   return online;
 }
-type Source = {id:string;status:string;coverage?:{complete?:boolean}|null};
+type Source = {id:string;status:string;coverage?:{complete?:boolean|null}|null};
 export function SourceStatus({sources,online,checking,configured,extraWarning,onOpen,claims=false}:{sources:Source[];online:boolean;checking:boolean;configured:boolean;extraWarning?:string;onOpen:()=>void;claims?:boolean}) {
   const errors=sources.filter(s=>s.status==="error").length, partial=sources.filter(s=>s.coverage?.complete===false).length;
   const ready=sources.filter(s=>s.status==="ready").length;

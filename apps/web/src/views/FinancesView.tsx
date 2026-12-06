@@ -606,6 +606,12 @@ export default function FinancesView({
     const observedMonths = new Set(summary?.rows.map(row => row.date.slice(0, 7)));
     const partialMonth = (month: string) => !observedMonths.has(month) ||
         gapsInPeriod(expenseGaps, month + "-01", monthEnd(month)).length > 0;
+    const yearlyMonths = yearly ? Array.from({length:12},(_,index)=>{
+        const range=calendarPeriod(Number(from.slice(0,4)),index+1);
+        const recorded=summary?.included.filter(row=>row.date>=range.from && row.date<=range.to) ?? [];
+        const saved=savingsComposition(displayRows,range.from,range.to,account,currency);
+        return {id:range.from.slice(0,7),label:new Intl.DateTimeFormat("en-CA",{month:"short",timeZone:"UTC"}).format(new Date(range.from+"T12:00:00Z")),expenses:recorded.length?recorded.reduce((sum,row)=>sum+row.outflowCents,0):null,savings:saved.total};
+    }):[];
     const natureField = editRow && (<label>
                             Transaction type
                             <select
@@ -748,6 +754,10 @@ export default function FinancesView({
                                 </section>
                             <SavingsCard composition={monthlySavings} currency={currency} label={yearly?"Yearly savings":"Monthly savings"} period={from+" – "+to} />
                             </div>
+                            {yearly && <details className="surface yearly-spending-breakdown"><summary>Monthly breakdown</summary>
+                                <table><thead><tr><th>Month</th><th>Expenses</th><th>Savings</th></tr></thead><tbody>{yearlyMonths.map(m=><tr key={m.id}><th scope="row">{m.label}</th>
+                                <td>{m.expenses===null?"—":money(m.expenses,currency)}</td><td>{m.savings===null?"—":money(m.savings,currency)}</td></tr>)}</tbody></table>
+                                <p>A dash means no matching recorded amount. Months with incomplete coverage include observed transactions only.</p></details>}
                             {operationsOpen && <div className="finance-operations-panel">                            <section className="surface view-stack">
                                 <button className="button secondary finance-operations-back" onClick={closeOperations}>Back to spending</button><h2 id="finance-operations-title" tabIndex={-1}>Transactions</h2><label>Sort transactions<select value={operationSort} onChange={event => setOperationSort(event.target.value as "date" | "amount")}><option value="date">Date, newest first</option><option value="amount">Amount, highest first</option></select></label>
                                 {undoOptions.length > 0 && <details className="finance-edit-history">

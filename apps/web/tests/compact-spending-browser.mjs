@@ -113,6 +113,9 @@ try {
         assert.equal(await page.getByRole("button",{name:"Yearly",exact:true}).getAttribute("aria-pressed"),"true");
         await page.getByRole("button",{name:"Previous year",exact:true}).waitFor();
         await page.getByRole("region",{name:"Yearly savings"}).waitFor();
+        await page.getByText("Monthly breakdown",{exact:true}).click();
+        assert.equal(await page.locator(".yearly-spending-breakdown tbody tr").count(),12);
+        await page.getByText("Monthly breakdown",{exact:true}).click();
         await click(filters); await filterDialog.getByLabel("View", { exact: true }).selectOption("month"); await filterDialog.getByLabel("Month", { exact: true }).selectOption("9"); await filterDialog.getByRole("button", { name: "View results" }).click();
         assert.equal(await page.locator(".finance-totals").first().innerText(), total);
         const info = page.getByRole("button", { name: "Information: How spending is calculated", exact: true });
