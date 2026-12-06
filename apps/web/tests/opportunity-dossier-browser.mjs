@@ -96,6 +96,16 @@ try {
     const bounds = await dialog.boundingBox();
     await page.mouse.click(bounds.x + 6, bounds.y + 6);
     assert.ok(await dialog.isVisible(),'A tap within the dialog padding keeps the dossier open');
+    if (kind==='property') {
+      const sources=analysis.getByText('Price and fee sources',{exact:true}).locator('..');
+      assert.equal(await sources.getAttribute('open'),null);
+      assert.equal(await analysis.getByRole('link',{name:'View listing',exact:true}).getAttribute('href'),rows[0].url);
+      const costs=analysis.locator('.property-costs > div');
+      assert.match(await costs.nth(0).innerText(),/Asking price\s+\$530,000/);
+      assert.match(await costs.nth(1).innerText(),/Monthly strata fees\s+\$350/);
+      await dialog.screenshot({path:out+'/property-overview-'+width+'.png',animations:'disabled'});
+      await analysis.getByText('Listing image',{exact:true}).click();
+    }
     const photo=analysis.getByRole('img',{name:/Listing photo/});
     await photo.waitFor();
     await analysis.getByText('Loading photo…').waitFor({state:'hidden'});
@@ -159,6 +169,7 @@ try {
     await page.keyboard.press('Escape');
     for (const [index,label] of [[1,'Illustration · Listing photo unavailable'],[2,'Illustration · No listing photo']]) {
       await cards.nth(index).locator('h2 button').click();
+      if(kind==='property') await analysis.getByText('Listing image',{exact:true}).click();
       await analysis.getByText(label,{exact:true}).waitFor();
       assert.equal(await analysis.getByRole('img').count(),0);
       await analysis.locator('.property-photo-illustration img').waitFor();

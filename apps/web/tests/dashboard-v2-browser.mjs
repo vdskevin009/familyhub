@@ -581,7 +581,9 @@ try {
           await skeleton.waitFor({state:"detached"});
           assert.equal(await page.getByText(/Source notes/).count(), 0);
         } finally { releaseClaims(); mode.claimPending = null; releaseInsurers(); mode.insurerPending = null; }
-        await page.getByText(/Blue Cross: history unavailable/).waitFor();
+        await page.getByRole("button", {name:/^Sources/}).click();
+        await page.locator('[data-source="bluecross"] > summary').getByText("history unavailable",{exact:true}).waitFor();
+        await page.keyboard.press("Escape");
         await page.locator(".reimbursement-app-view").getByText(/Example clinic/).first().waitFor();
         await page.goto(origin + "/familyhub/");
         const plan = page.locator('button[data-goal-kind="rrsp"]');

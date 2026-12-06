@@ -148,3 +148,29 @@
 .rank-editor li {display:list-item;padding:.5rem 0;border-bottom:1px solid currentColor;}
 .rank-editor li strong {display:block;overflow-wrap:anywhere;}
 .rank-handle {display:inline-grid;place-items:center;min-width:42px;touch-action:none;user-select:none;cursor:grab;}
+
+.property-search .property-back {margin-bottom:.35rem;min-height:44px}
+.property-search .project-search-details {margin:.25rem 0;width:fit-content}
+.property-search .project-search-details summary,.property-sort summary {min-height:44px;align-content:center;cursor:pointer}
+.property-search .property-decision-filters {gap:4px;margin-block:.4rem}
+.property-search .property-decision-filters button {white-space:nowrap;font-size:clamp(.72rem,3vw,.9rem);min-width:0}
+.property-search .property-list-heading {gap:.5rem;margin:.35rem 0;flex-wrap:wrap}
+.property-sort {position:relative;margin-inline-start:auto}
+.property-sort summary {padding-inline:.75rem;font-weight:650}
+.property-sort .project-order {position:absolute;z-index:2;right:0;top:100%;width:min(16rem,76vw);padding:.75rem;background:var(--surface,Canvas);border:1px solid var(--line);border-radius:.75rem;color:var(--ink);box-shadow:0 .5rem 1.2rem #18263726}
+.property-search .property-card .property-photo {height:clamp(86px,24vw,145px)}
+.property-search .property-select {min-height:44px;margin-top:.2rem}
+.property-costs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;margin:.5rem 0}
+.property-costs dt {font-size:.8rem;color:var(--muted)}
+.property-costs dd {font-size:clamp(1.05rem,4.4vw,1.5rem);font-weight:700;margin:0}
+.property-costs .cost-observation {font-size:.8rem;font-weight:500;color:var(--muted)}
+.property-listing-link {display:inline-flex;align-items:center;min-height:44px;color:var(--accent);font-weight:650}
+@media(max-width:600px){
+  .property-search .property-dialog:has(.opportunity-dossier) {margin:auto 0 0;max-width:100%;width:100%;max-height:88dvh;border-radius:1rem 1rem 0 0;box-sizing:border-box;padding-bottom:max(1rem,env(safe-area-inset-bottom))}
+}
+@media(prefers-reduced-motion:no-preference){
+  .property-search .property-dialog[open]:has(.opportunity-dossier) {animation:property-sheet-in .16s ease-out}
+  .property-search details[open]>:not(summary) {animation:property-disclose .13s ease-out}
+}
+@keyframes property-sheet-in {from{transform:translateY(16px);opacity:.65}to{transform:translateY(0);opacity:1}}
+@keyframes property-disclose {from{opacity:.45}to{opacity:1}}

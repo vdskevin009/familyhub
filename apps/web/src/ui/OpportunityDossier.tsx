@@ -2,7 +2,7 @@ import { useOfferTime } from './useOfferTime';
 import type { PropertyCard } from '../property-api';
 import type { VehicleCard } from '../vehicle-api';
 import type { Evidence } from '../../../worker/src/property-model';
-import { criteriaLabel, currentFact, localDay, projectDecision, vehicleAsks } from '../opportunity-analysis';
+import { criteriaLabel, currentFact, localDay, priceQualification, projectDecision, vehicleAsks } from '../opportunity-analysis';
 import { PropertyFacts } from "./PropertyFacts";
 import { ComparableSales } from './ComparableSales';
 import { ListingPhoto } from './ListingPhoto';
@@ -53,14 +53,25 @@ function VehicleAnalysis({card,pool,at}:{card:VehicleCard;pool:VehicleCard[];at:
 export function OpportunityDossier(props:Props) {
   const {card}=props;
   const at = useOfferTime();
+  const photo = <ListingPhoto key={card.primaryPhoto?.url} photo={card.primaryPhoto} label={props.kind === 'property' ? props.card.address : props.card.title} kind={props.kind}/>;
   return <section className="opportunity-dossier" aria-label="Opportunity analysis">
 
-    {props.kind==="property" && <><PropertyFacts card={props.card}/><p className="property-fee"><strong>Monthly strata fees</strong> {props.card.monthlyStrataFeeCad?.value==null?"Unknown":money(props.card.monthlyStrataFeeCad.value)} {props.card.monthlyStrataFeeCad?.value!=null&&<Citation fact={props.card.monthlyStrataFeeCad} label="Fee source"/>}</p></>}
+    {props.kind === "property" && <>
+      <dl className="property-costs">
+        <div><dt>Asking price</dt><dd>{card.priceCad.value == null ? "Unknown" : money(card.priceCad.value)}</dd>{priceQualification(card.priceCad,at) && <dd className="cost-observation">{priceQualification(card.priceCad,at)}</dd>}</div>
+        <div><dt>Monthly strata fees</dt><dd>{props.card.monthlyStrataFeeCad?.value == null ? "Unknown" : money(props.card.monthlyStrataFeeCad.value)}</dd>{props.card.monthlyStrataFeeCad?.value != null && !currentFact(props.card.monthlyStrataFeeCad,at) && <dd className="cost-observation">Reconfirm fee</dd>}</div>
+      </dl>
+      {/^https?:\/\//i.test(card.url) && <a className="property-listing-link" href={card.url} target="_blank" rel="noopener noreferrer">View listing</a>}
+      <PropertyFacts card={props.card}/>
+      <details><summary>Price and fee sources</summary>
+        <p><Citation fact={card.priceCad} label="Observed price"/></p>
+        {props.card.monthlyStrataFeeCad && <p><Citation fact={props.card.monthlyStrataFeeCad} label="Fee source"/></p>}
+      </details>
+    </>}
     <p className="decision-date">Analysis date: <time dateTime={new Date(at).toISOString()}>{localDay(at)}</time></p>
     <h3>{projectDecision(card,at)}</h3>
-    <p>Asking price{card.priceCad.value==null?' unknown':' of '+money(card.priceCad.value)}{props.kind==='vehicle'?' before tax':''}. <Citation fact={card.priceCad} label="Observed price"/></p>
-    <ListingPhoto key={card.primaryPhoto?.url} photo={card.primaryPhoto}
-      label={props.kind === 'property' ? props.card.address : props.card.title} kind={props.kind}/>
+    {props.kind === "vehicle" && <p>Asking price{card.priceCad.value==null?' unknown':' of '+money(card.priceCad.value)} before tax. <Citation fact={card.priceCad} label="Observed price"/></p>}
+    {props.kind === "property" ? <details><summary>Listing image</summary>{photo}</details> : photo}
     <details><summary>Reasons and confidence</summary>
       <p><strong>{criteriaLabel(card,at).text}.</strong> Current dated offers are prioritized by the Value and fit score. Criteria fit and evidence coverage are not a market appraisal.</p>
       <ul>{card.criteria.map(c=><li key={c.id}><strong>{names[c.id]}</strong>{c.id==='bedrooms' && c.evidence.value!=null?' · '+String(c.evidence.value):''} · {c.id==='budget'&&!currentFact(card.priceCad,at)?'to reconfirm':c.pass===null?'needs evidence':c.pass?'strength':'does not match the project'}. <Citation fact={c.evidence} label="Evidence"/></li>)}</ul>
