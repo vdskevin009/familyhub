@@ -126,7 +126,7 @@
     justify-content: flex-start;
     gap: 4px 10px;
   }
-  .proactive-shell .today-dashboard .today-source-status { max-width: 100%; }
+  .proactive-shell :is(.today-dashboard,.reimbursement-app-view) .today-source-status { max-width: 100%; }
   .proactive-shell .today-dashboard .opportunity-first .opportunity-actions {
     display: flex;
     align-items: center;
@@ -149,7 +149,7 @@
     align-items: center;
     gap: 7px;
   }
-  .proactive-shell .today-dashboard .today-source-status {
+  .proactive-shell :is(.today-dashboard,.reimbursement-app-view) .today-source-status {
     min-width: 0;
     max-width: 100%;
     justify-self: end;
@@ -157,8 +157,8 @@
     gap: 4px;
     padding-inline: 6px;
   }
-  .today-dashboard .today-source-status .source-indicators { display: none; }
-  .today-dashboard .today-source-status > span:not(.source-indicators) {
+  :is(.today-dashboard,.reimbursement-app-view) .today-source-status .source-indicators { display: none; }
+  :is(.today-dashboard,.reimbursement-app-view) .today-source-status > span:not(.source-indicators) {
     min-width: 0;
     line-height: 1.25;
     display: -webkit-box;
@@ -177,15 +177,15 @@
     align-items: center;
     gap: 7px;
   }
-  .proactive-shell .today-dashboard .today-source-status {
+  .proactive-shell :is(.today-dashboard,.reimbursement-app-view) .today-source-status {
     justify-self: end;
     flex-wrap: nowrap;
     gap: 4px;
     padding-inline: 6px;
   }
-  .today-dashboard .today-source-status .source-indicators { gap: 1px; }
-  .today-dashboard .today-source-status .source-dot { width: 3px; height: 10px; flex-basis: 3px; }
-  .today-dashboard .today-source-status > svg { flex-shrink: 0; }
+  :is(.today-dashboard,.reimbursement-app-view) .today-source-status .source-indicators { gap: 1px; }
+  :is(.today-dashboard,.reimbursement-app-view) .today-source-status .source-dot { width: 3px; height: 10px; flex-basis: 3px; }
+  :is(.today-dashboard,.reimbursement-app-view) .today-source-status > svg { flex-shrink: 0; }
   .proactive-shell .today-dashboard .opportunity-first .opportunity-actions {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

@@ -8,6 +8,7 @@ import type { HubState } from "../state";
 import type { MatchAssignment, ReconciliationCase, ReimbursementItem, ReimbursementWorkflowStatus, UnmatchedReimbursement } from "../types";
 import { fetchInvoices, fetchBlueCrossStatus, syncBlueCross, fetchDesjardinsStatus, syncDesjardins, manualReconciliationWorkerVersion, setManualMatch, setMatchDecision, setReimbursementWorkflowStatus, setUnmatchedIgnored, testWorker, viewWorkerAttachment, workerVersionAtLeast } from "../worker";
 import type { BlueCrossSyncStatus, BlueCrossSyncResult, DesjardinsSyncStatus, DesjardinsSyncResult } from "../worker";
+import { SourceStatus, useOnline } from "../ui/SourceStatus";
 import GmailSourceReview, { gmailSourceCaption } from "./GmailSourceReview";
 import type { InvoiceSnapshot } from "../worker";
 import ReconciliationQueue from "./ReconciliationQueue";
@@ -511,6 +512,15 @@ export default function ReimbursementsView({ hub }: Props) {
   const coverageWarnings = ([["Desjardins", desjardinsStatus], ["Blue Cross", blueCrossStatus]] as const).flatMap(([name, status]) => {
     const now = Date.now(), message = insurerCoverageNotice(status, now); return message ? [{ name, status, message, summary: insurerCoverageSummary(status, now) }] : [];
   });
+  const online=useOnline();
+  const indicator=(id:string,read:boolean,warning:boolean,checking=false)=>({
+    id,status:!paired?"unpaired":busy||checking?"loading":refreshError||!read?"error":"ready",coverage:{complete:!warning}
+  });
+  const claimSources=[
+    indicator("gmail",!!gmailSnapshot,!!invoiceNotice||gmailSnapshot?.coverage?.complete===false,!!gmailSnapshot?.busy),
+    indicator("blue-cross",!!blueCrossStatus,coverageWarnings.some(w=>w.name==="Blue Cross"),blueCrossBusy),
+    indicator("desjardins",!!desjardinsStatus,coverageWarnings.some(w=>w.name==="Desjardins"),desjardinsBusy)
+  ];
   const coveragePanel = coverageWarnings.length > 0 && <section className="collection-coverage coverage-overview" aria-label="Insurer collection coverage">
     <details><summary><AlertTriangle size={18} aria-hidden="true" /><span><strong>{coverageWarnings.length} source{coverageWarnings.length === 1 ? "" : "s"} to review</strong><small>{coverageWarnings.map(entry => `${entry.name}: ${entry.summary}`).join(" · ")}</small></span></summary>
       {coverageWarnings.map(({ name, status, message }) => <div className="collection-warning" key={name} role="status"><div><strong>{name}</strong><p>{message}</p><small>{status?.lastSuccess ? `Last complete read: ${new Date(status.lastSuccess).toLocaleString("en-CA")}` : "No complete read confirmed"}</small></div></div>)}
@@ -524,7 +534,7 @@ export default function ReimbursementsView({ hub }: Props) {
       {reviewingExpense && <ClaimDossier key={reviewingExpense + ":" + reviewingCase?.NextInsurer} expenseId={reviewingExpense} initialInsurer={insurerFor(reviewingCase)} config={hub.worker} remaining={reviewingCase?.PotentialRemaining} sourceRevision={dossierRevision(reviewingCase)} preparationAllowed={Boolean(reviewingCase && reimbursementWorkflowStatus(reviewingCase) === "open" && !reviewingCase.InferredFromInsurer)} onPrepare={insurer => beginPreparation(reviewingExpense, insurer)} />}
     </Sheet>
     <PageHeader title={linkedRecord ? "Reimbursement" : "Claims"} subtitle={linkedCase ? `${healthcareTitle(linkedCase)} · ${linkedCase.Member === "unknown" ? "Member to confirm" : linkedCase.Member} · ${dossierDate(linkedCase.ServiceDate)}` : paired ? lastSuccess ? `Updated ${new Date(lastSuccess).toLocaleTimeString("en-CA", { hour: "2-digit", minute: "2-digit" })}` : "Saved results" : "Saved on this device"}>
-      <button type="button" className={paired && busy ? "today-source-status claims-source-checking" : "button secondary"} onClick={() => setSourcesOpen(true)} aria-haspopup="dialog">{paired && busy ? <><span className="source-indicators" aria-hidden="true"><span className="source-dot loading" /></span><span role="status">Checking sources…</span></> : <>Sources{paired && coverageWarnings.length ? " · !" : ""}</>}</button>
+      <SourceStatus claims sources={claimSources} online={online} checking={paired && (busy || claimSources.some(s=>s.status==="loading"))} configured={paired} onOpen={()=>setSourcesOpen(true)}/>
       <button type="button" className="icon-button" aria-label="Refresh reimbursements" disabled={!paired || busy || pending.length > 0 || bulkIgnoring} onClick={() => void refresh()}><RefreshCw size={18} className={busy ? "spin" : ""} /></button>
     </PageHeader>
 

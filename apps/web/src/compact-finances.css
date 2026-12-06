@@ -98,7 +98,7 @@
 .finance-decision-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .finance-decision-actions > .button { min-width: 0; white-space: normal; padding-inline: 8px; }
 
-.finance-spending-period { width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.finance-spending-period { width:100%; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
 .finance-view .finance-scope-copy:empty { display:none; }
 .finance-view .finance-scope > .compact-filter-button:only-of-type { margin-inline-start:auto; }
 

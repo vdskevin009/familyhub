@@ -3,6 +3,7 @@ import type { PropertyCard } from '../property-api';
 import type { VehicleCard } from '../vehicle-api';
 import type { Evidence } from '../../../worker/src/property-model';
 import { criteriaLabel, currentFact, localDay, projectDecision, vehicleAsks } from '../opportunity-analysis';
+import { PropertyFacts } from "./PropertyFacts";
 import { ComparableSales } from './ComparableSales';
 import { ListingPhoto } from './ListingPhoto';
 import './opportunity-dossier.css';
@@ -20,7 +21,7 @@ function PropertyAnalysis({card,at,worksheet,onWorksheet}:{card:PropertyCard;at:
   const fee = card.monthlyStrataFeeCad;
   return <>
     <h4>Asking price vs. closed sales</h4>
-    <p>Saved listings show asking prices. Use completed sales to assess the asking price.</p>
+    <details><summary>About asking prices</summary><p>Saved listings show asking prices. Use completed sales to assess the asking price.</p></details>
     <ComparableSales card={card} at={at} worksheet={worksheet} onWorksheet={onWorksheet}/>
     <details><summary>Ownership costs and conditions</summary>
       {fee?.value!=null?<p>Documented strata fees: {money(fee.value)}/month. Over twelve months at that rate, {money(fee.value*12)} for this item alone. <Citation fact={fee} label="Fee source"/></p>:<p>Strata fees unknown. Confirm the tenure and fees for this lot.</p>}
@@ -54,6 +55,7 @@ export function OpportunityDossier(props:Props) {
   const at = useOfferTime();
   return <section className="opportunity-dossier" aria-label="Opportunity analysis">
 
+    {props.kind==="property" && <><PropertyFacts card={props.card}/><p className="property-fee"><strong>Monthly strata fees</strong> {props.card.monthlyStrataFeeCad?.value==null?"Unknown":money(props.card.monthlyStrataFeeCad.value)} {props.card.monthlyStrataFeeCad?.value!=null&&<Citation fact={props.card.monthlyStrataFeeCad} label="Fee source"/>}</p></>}
     <p className="decision-date">Analysis date: <time dateTime={new Date(at).toISOString()}>{localDay(at)}</time></p>
     <h3>{projectDecision(card,at)}</h3>
     <p>Asking price{card.priceCad.value==null?' unknown':' of '+money(card.priceCad.value)}{props.kind==='vehicle'?' before tax':''}. <Citation fact={card.priceCad} label="Observed price"/></p>

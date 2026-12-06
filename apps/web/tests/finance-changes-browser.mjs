@@ -90,6 +90,9 @@ try {
             const action = payments.getByRole("button",{name:/MAPLE MARKET 01.*Change category/}).first();
             await action.waitFor();
             assert.equal(await page.locator("html").getAttribute("data-theme"),"dark");
+            assert.equal(await payments.getByRole("searchbox",{name:"Search this category"}).count(),0);
+            assert.equal(await payments.locator(".finance-category-overview").count(),0);
+            assert.doesNotMatch(await payments.locator(".compact-heading").innerText(),/Amount, highest first/);
             const visibleLabel=action.getByText("Change category",{exact:true});
             assert.ok(await visibleLabel.isVisible());
             const capture=async (screen,name)=>{

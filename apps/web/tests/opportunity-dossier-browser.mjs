@@ -60,6 +60,7 @@ try {
       assert.ok(await cover.evaluate(el=>el.naturalWidth>0));
     }
     await page.getByRole('button',{name:kind==='property'?'Property search':'Vehicles',exact:true}).click();
+    if(kind==='property')await page.getByRole('button',{name:'New',exact:true}).click();
     const cards=page.locator('article.property-card');
     const rowCard = index => cards.filter({has: page.getByRole('button', {name:(kind==='property'?'Bien fictif ':'Auto fictive ')+index,exact:true})});
     await cards.first().getByText('Loading photo…').waitFor();releaseImage();

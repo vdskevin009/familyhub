@@ -43,7 +43,7 @@ import {
     type FinanceState,
     type FinanceDecision,
 } from "../../../worker/src/finance-model";
-import { calendarPeriod, defaultPeriod } from "../finance-periods";
+import { calendarPeriod, defaultPeriod, periodMode } from "../finance-periods";
 import PeriodNavigator from "./PeriodNavigator";
 import FinanceScope from "./FinanceScope";
 import ReceivedBalanceEvolution from "./ReceivedBalanceEvolution";
@@ -216,7 +216,9 @@ export default function FinancesView({
     const [allSameName, setAllSameName] = useState(false), [staleDraft, setStaleDraft] = useState(false);
     const attempt = useRef<{ intent: string; requestId: string } | null>(null);
     const categoryTrigger = useRef<HTMLElement | null>(null);
-    function openCategory(category: ExpenseCategory) {
+    const [reviewCategory,setReviewCategory]=useState(false);
+    function openCategory(category: ExpenseCategory, group?:string) {
+        setReviewCategory(group==="Needs review");
         categoryTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         setCategoryPayments(category);
     }
@@ -591,11 +593,27 @@ export default function FinancesView({
     const pickSpendingMonth = (value: string) => { const range = calendarPeriod(Number(value.slice(0,4)), Number(value.slice(5,7))); setFrom(range.from); setTo(range.to); };
     const rangeMonths = {min: filterData.scope.from.slice(0,7), max: filterData.scope.to.slice(0,7)};
     const spendingRail = {value:from.slice(0,7), onChange:pickSpendingMonth, ...rangeMonths};
+    const yearly = tab==="expenses" && periodMode({from,to})==="year";
+    const previousMonth=useRef("");
+    useEffect(()=>{if(tab==="expenses" && periodMode({from,to})==="month") previousMonth.current=from.slice(5,7);},[tab,from,to]);
+    function chooseCalendar(year:boolean) {
+        const anchor=(tab==="weekly"?weeklyMonth:from.slice(0,7)) || latestWeeklyMonth || localToday().slice(0,7);
+        const month=year?undefined:Number(yearly && previousMonth.current ? previousMonth.current : anchor.slice(5,7));
+        const range=calendarPeriod(Number(anchor.slice(0,4)),month);
+        switchSpending("expenses");
+        setFrom(range.from);setTo(range.to);
+    }
     const monthlySavings = savingsComposition(displayRows, from, to, account, currency);
     const expenseGaps = from && to ? gapsInPeriod(state?.transactionGaps, from, to) : state?.transactionGaps ?? [];
     const observedMonths = new Set(summary?.rows.map(row => row.date.slice(0, 7)));
     const partialMonth = (month: string) => !observedMonths.has(month) ||
         gapsInPeriod(expenseGaps, month + "-01", monthEnd(month)).length > 0;
+    const yearlyMonths = yearly ? Array.from({length:12},(_,index)=>{
+        const range=calendarPeriod(Number(from.slice(0,4)),index+1);
+        const recorded=summary?.included.filter(row=>row.date>=range.from && row.date<=range.to) ?? [];
+        const saved=savingsComposition(displayRows,range.from,range.to,account,currency);
+        return {id:range.from.slice(0,7),label:new Intl.DateTimeFormat("en-CA",{month:"short",timeZone:"UTC"}).format(new Date(range.from+"T12:00:00Z")),expenses:recorded.length?recorded.reduce((sum,row)=>sum+row.outflowCents,0):null,savings:saved.total};
+    }):[];
     const natureField = editRow && (<label>
                             Transaction type
                             <select
@@ -656,7 +674,8 @@ export default function FinancesView({
                 })}
             </nav>
             {(tab === "weekly" || (tab === "expenses" && !operationsOpen)) && <div className="segment-tabs finance-spending-period" role="group" aria-label="Spending period">
-                <button type="button" className={tab === "expenses" ? "active" : ""} aria-pressed={tab === "expenses"} onClick={() => switchSpending("expenses")}>Monthly</button>
+                <button type="button" className={yearly?"active":""} aria-pressed={yearly} onClick={()=>chooseCalendar(true)}>Yearly</button>
+                <button type="button" className={tab==="expenses"&&!yearly?"active":""} aria-pressed={tab==="expenses"&&!yearly} onClick={()=>{if(tab!=="expenses"||yearly)chooseCalendar(false);}}>Monthly</button>
                 <button type="button" className={tab === "weekly" ? "active" : ""} aria-pressed={tab === "weekly"} onClick={() => switchSpending("weekly")}>Weekly</button>
             </div>}
             {tab === "contributions" && <ContributionsView worker={hub.worker} embedded refreshSlot={contributionRefreshSlot} />}
@@ -697,7 +716,7 @@ export default function FinancesView({
                 {bindingRead.status === "unsupported" && sourceExpenses.snapshots.length>0 && <p>Update the worker to recognize archived matches. Source transactions still need reconciliation.</p>}
                 {bindingRead.status === "error" && <p>Matches are unavailable. No identities are assumed.</p>}
             </div>}
-            {paired && tab === "expenses" && !data && sourceExpenses.snapshots.length>0 && <section className="surface view-stack"><h2>Transaction register</h2><p>No subtotal is available: the historical register has no reconciled transactions.</p><FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={{from,to}} monthFilter={spendingRail} onPeriod={range=>{setFrom(range.from);setTo(range.to);}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency}/><label>Search for a transaction<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label><FinanceRegisterSources result={unifiedResult}/></section>}
+            {paired && tab === "expenses" && !data && sourceExpenses.snapshots.length>0 && <section className="surface view-stack"><h2>Transaction register</h2><p>No subtotal is available: the historical register has no reconciled transactions.</p><FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={{from,to}} monthFilter={yearly?undefined:spendingRail} onPeriod={range=>{setFrom(range.from);setTo(range.to);}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency}/><label>Search for a transaction<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label><FinanceRegisterSources result={unifiedResult}/></section>}
             {paired && tab === "investments" && <div hidden={Boolean(investmentDetail)}><FinanceMonthlyAccounts read={accountCaptures} history={accountHistory} historicalAccountIds={data?.accounts.filter(a => a.type !== "credit-card").map(a => a.id) ?? []} selection={accountSelection} onSelection={setAccountSelection} onOpenHistorical={openInvestment} legacy={<FinanceReceivedAccounts data={data ?? null} inventory={sourceInventory} onOpen={openInvestment} historicalOpen={historicalAccountsOpen} onHistoricalOpen={setHistoricalAccountsOpen} />} /></div>}
             {tab === "weekly" && <>
                 {paired && data && <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s => s.rows.map(r => r.currency))}
@@ -710,7 +729,7 @@ export default function FinancesView({
             {tab !== "weekly" && tab !== "contributions" && data && state && summary && (
                 <>
                     {tab === "investments" ? investmentDetail && <details className="finance-journey-controls"><summary>Activity period: {from} au {to}</summary><PeriodNavigator range={{ from, to }} scope={data.scope} onChange={range => { setFrom(range.from); setTo(range.to); }} /></details> :
-                        <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={tab === "expenses" ? { from, to } : undefined} monthFilter={tab === "trends" ? { value: trendMonth, onChange: setTrendMonth } : spendingRail} onOperations={tab === "expenses" && !operationsOpen ? showOperations : undefined} onImport={tab === "expenses" ? openImport : undefined} onPeriod={range => { setFrom(range.from); setTo(range.to); }} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} />}
+                        <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={tab === "expenses" ? { from, to } : undefined} monthFilter={tab === "trends" ? { value: trendMonth, onChange: setTrendMonth } : yearly ? undefined : spendingRail} onOperations={tab === "expenses" && !operationsOpen ? showOperations : undefined} onImport={tab === "expenses" ? openImport : undefined} onPeriod={range => { setFrom(range.from); setTo(range.to); }} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} />}
                     {tab !== "trends" && from > to && (
                         <Notice error>
                             The start date must be before the end date.
@@ -735,8 +754,12 @@ export default function FinancesView({
                                     <h3 className="sr-only">Where is the money going?</h3>
                                     {!summary.included.length && <p>No posted spending matches this filter.</p>}
                                 </section>
-                            <SavingsCard composition={monthlySavings} currency={currency} label="Monthly savings" period={from+" – "+to} />
+                            <SavingsCard composition={monthlySavings} currency={currency} label={yearly?"Yearly savings":"Monthly savings"} period={from+" – "+to} />
                             </div>
+                            {yearly && <details className="surface yearly-spending-breakdown"><summary>Monthly breakdown</summary>
+                                <table><thead><tr><th>Month</th><th>Expenses</th><th>Savings</th></tr></thead><tbody>{yearlyMonths.map(m=><tr key={m.id}><th scope="row">{m.label}</th>
+                                <td>{m.expenses===null?"—":money(m.expenses,currency)}</td><td>{m.savings===null?"—":money(m.savings,currency)}</td></tr>)}</tbody></table>
+                                <p>A dash means no matching recorded amount. Months with incomplete coverage include observed transactions only.</p></details>}
                             {operationsOpen && <div className="finance-operations-panel">                            <section className="surface view-stack">
                                 <button className="button secondary finance-operations-back" onClick={closeOperations}>Back to spending</button><h2 id="finance-operations-title" tabIndex={-1}>Transactions</h2><label>Sort transactions<select value={operationSort} onChange={event => setOperationSort(event.target.value as "date" | "amount")}><option value="date">Date, newest first</option><option value="amount">Amount, highest first</option></select></label>
                                 {undoOptions.length > 0 && <details className="finance-edit-history">
@@ -1139,7 +1162,7 @@ export default function FinancesView({
                     )}
                 </>
             )}
-            <CategoryPayments category={categoryPayments} open={Boolean(categoryPayments) && !editing} summary={tab === "trends" ? trend?.summary ?? null : summary} state={state} onSave={saveInline} onReload={reloadInline} onUndo={id => undoChange(id, true)} accounts={data?.accounts ?? []} account={account} currency={currency} from={tab === "trends" ? trend?.from ?? "" : from} to={tab === "trends" ? trend?.to ?? "" : to} onClose={closeCategory} onEdit={(id, queueIds) => openDecision(id, state, queueIds)} />
+            <CategoryPayments needsReview={reviewCategory} category={categoryPayments} open={Boolean(categoryPayments) && !editing} summary={tab === "trends" ? trend?.summary ?? null : summary} state={state} onSave={saveInline} onReload={reloadInline} onUndo={id => undoChange(id, true)} accounts={data?.accounts ?? []} account={account} currency={currency} from={tab === "trends" ? trend?.from ?? "" : from} to={tab === "trends" ? trend?.to ?? "" : to} onClose={closeCategory} onEdit={(id, queueIds) => openDecision(id, state, queueIds)} />
             {paired && tab === "investments" && investmentDetail && state && data && <FinanceCollectionNote state={state} />}
             {paired && tab === "investments" && investmentDetail && <details className="surface finance-source-panel">
                 <summary>{sourceInventory.status === "ready" && sourceInventory.snapshot ? `${sourceInventory.snapshot.accounts.length} unreconciled accounts and other data` : "Accounts and other source data"}</summary>

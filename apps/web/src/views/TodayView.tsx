@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronRight, CircleDollarSign, Clock3, FileCheck2, HeartHandshake, Home, Info, MessageCircle, RefreshCw, Settings2, ShieldCheck, ShoppingBasket, TrendingDown, WifiOff } from "lucide-react";
+import { SourceStatus, useOnline } from "../ui/SourceStatus";
 import { CardSkeleton } from "../ui/CardSkeleton";
 import { Notice, PageHeader, Sheet } from "../ui/primitives";
 import { TodayContributionGoals } from "./TodayGoalsDashboard";
@@ -44,7 +45,7 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
   const goalScope = useMemo(() => ({}), [hub.worker.Endpoint, hub.worker.ApiKey]);
   const financeSource = feed.sources.find(source => source.id === "finances");
   const checking = feed.loading || feed.refreshing;
-  const [online, setOnline] = useState(() => navigator.onLine);
+  const online = useOnline();
   const [showManaged, setShowManaged] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -55,11 +56,6 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
   const [askError, setAskError] = useState("");
   const [notice, setNotice] = useState("");
   const askGeneration = useRef(0);
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    window.addEventListener("online", update); window.addEventListener("offline", update);
-    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
-  }, []);
   useEffect(() => { askGeneration.current++; setAsking(false); setAnswer(""); setAskError(""); setSelectedId(null); setNotice(""); return () => { askGeneration.current++; }; }, [hub.worker.Endpoint, hub.worker.ApiKey]);
   const actions = feed.opportunities.filter(item => item.status !== "waiting");
   const followUps = feed.opportunities.filter(item => item.status === "waiting");
@@ -94,10 +90,8 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
     setRefreshResult("");
     feed.refresh();
   }
-  const accessibleSources = feed.sources.filter(source => source.status === "ready").length;
   const numericPotential = feed.allOpportunities.filter(item => item.benefit.kind === "potential" && item.benefit.amount !== null && item.freshness === "fresh");
   const unknownPotential = feed.allOpportunities.filter(item => item.domain !== "system" && item.benefit.kind !== "recoverable" && item.benefit.kind !== "time" && item.benefit.amount === null);
-  const sourceLabel = !online ? "Offline" : checking ? "Checking sources…" : !feed.configured ? "Connect your PC" : sourceErrors.length ? sourceErrors.length + " source" + (sourceErrors.length > 1 ? "s" : "") + " to review" : partialSources.length ? partialSources.length + (partialSources.length === 1 ? " partial source" : " partial sources") : accessibleSources + " sources reachable";
   const followLink = (event: MouseEvent<HTMLAnchorElement>, item: Opportunity) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault(); onOpenTarget(opportunityHref(item.target));
@@ -160,9 +154,7 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
   return <div className="view-stack today-view today-dashboard">
     <div className="today-intro">
       <PageHeader title="Today" subtitle={dayHeading.format(new Date())} />
-      <button type="button" className={`today-source-status${sourceErrors.length || partialSources.length || feed.contributionsStatus === "error" || !online ? " caution" : ""}`} onClick={() => setSourceOpen(true)} aria-haspopup="dialog">
-        {!online ? <WifiOff size={17} aria-hidden="true" /> : <span className="source-indicators" aria-hidden="true">{feed.sources.map(source => <span key={source.id} className={`source-dot ${source.status}`} />)}</span>}<span>{sourceLabel}{online && !checking && feed.contributionsStatus === "error" && " · Goals unavailable"}</span><ChevronRight size={16} aria-hidden="true" />
-      </button>
+      <SourceStatus sources={feed.sources} online={online} configured={feed.configured} checking={checking} extraWarning={feed.contributionsStatus==="error"?"Goals unavailable":undefined} onOpen={()=>setSourceOpen(true)}/>
     </div>
     {!online && <div className="today-state" role="status"><WifiOff size={20} aria-hidden="true" /><div><strong>Connection interrupted</strong><p>Amounts reflect the last successful read in this session. Reconnect and refresh before relying on them.</p></div></div>}
     {!feed.configured && !feed.loading && <div className="today-empty"><span className="today-empty-icon"><Home size={25} aria-hidden="true" /></span><h2>Find your priorities</h2><p>Connect your PC to see your records and next actions.</p><button type="button" className="button" onClick={() => onNavigate("more")}>Open settings<ArrowRight size={17} aria-hidden="true" /></button></div>}

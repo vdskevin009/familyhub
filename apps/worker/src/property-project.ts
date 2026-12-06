@@ -31,7 +31,7 @@ export class PropertyStore {
         return items;
       });
       const followStatus = decisions.get(p.listingId)?.followStatus ?? 'none';
-      return {...propertyCard(p,now),...listingDates(history,now),followStatus,followed:followStatus === 'following',changes};
+      return {...propertyCard(p,now),...listingDates(history,now),firstObservedAt:history[0].observedAt,followStatus,followed:followStatus === 'following',changes};
     });
     return {observations,cards,followingHistory,followingRevision:followingHistory.length};
   }

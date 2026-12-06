@@ -2,7 +2,7 @@ import { observedChangeAt, parseProjectSync, type ProjectSync } from './project-
 import type {WorkerConfig} from './types';
 import {workerRequestHeaders} from './worker-transport';
 import {validateProperty,propertyCard,isPropertyFollowStatus,type PropertyFollowStatus} from '../../worker/src/property-model';
-export type PropertyCard=ReturnType<typeof propertyCard>&{materialUpdatedAt:string|null;followed:boolean;followStatus:PropertyFollowStatus;canClearDecision:boolean;changes:{field:string;before:unknown;after:unknown;observedAt:string;sourceUrl:string}[]};
+export type PropertyCard=ReturnType<typeof propertyCard>&{firstObservedAt?:string|null;materialUpdatedAt:string|null;followed:boolean;followStatus:PropertyFollowStatus;canClearDecision:boolean;changes:{field:string;before:unknown;after:unknown;observedAt:string;sourceUrl:string}[]};
 export type PropertySnapshot={cards:PropertyCard[];followingRevision:number;sync:ProjectSync};
 function endpoint(config:WorkerConfig){if(!config.Endpoint||!config.ApiKey)throw Error('Pair your PC in Settings to load property listings.');return config.Endpoint.replace(/\/$/,'')+'/property-project';}
 export function parsePropertySnapshot(value:unknown):PropertySnapshot {
@@ -23,7 +23,7 @@ export function parsePropertySnapshot(value:unknown):PropertySnapshot {
   const followStatus: PropertyFollowStatus = canClearDecision ? raw.followStatus : raw.followed ? 'following' : legacy.get(p.listingId) === false ? 'not-following' : 'none';
   if (!isPropertyFollowStatus(followStatus) || raw.followed !== (followStatus === 'following')) throw Error('Invalid property decision.');
   const changes=raw.changes.filter((c:unknown):c is PropertyCard['changes'][number]=>{if(!c||typeof c!=='object')return false;const x=c as PropertyCard['changes'][number];try{return ['priceCad','status'].includes(x.field)&&Number.isFinite(Date.parse(x.observedAt))&&new URL(x.sourceUrl).protocol==='https:';}catch{return false;}});
-  return {...propertyCard(p),materialUpdatedAt:observedChangeAt(raw.materialUpdatedAt,p.observedAt),followed:raw.followed,followStatus,canClearDecision,changes};
+  return {...propertyCard(p),firstObservedAt:observedChangeAt(raw.firstObservedAt,p.observedAt),materialUpdatedAt:observedChangeAt(raw.materialUpdatedAt,p.observedAt),followed:raw.followed,followStatus,canClearDecision,changes};
  });
  if(new Set(cards.map(c=>c.listingId)).size!==cards.length)throw Error('Duplicate entries in property response.');
  return {cards,followingRevision:Number(s.followingRevision),sync:parseProjectSync(s.sync)};
