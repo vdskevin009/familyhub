@@ -101,3 +101,14 @@ test('disabling price push cancels queued delivery without removing the in-app p
  view=await lib.scan({projects:{property:changedEvidence('property',1480000)}},[],new Date('2026-11-23T18:00:00Z'));
  assert.equal(view.events[0].active,true);assert.equal(s.calls.length,0);
 });
+
+test('property increases stay in history and never produce a project drop or a push', async()=>{
+ const s=await setup(), lib=s.library();
+ let view=await lib.read();
+ view=await lib.mutate({action:'enroll',expectedRevision:view.revision,permission:'granted',label:'Synthetic device',subscription:s.push.subscription,publicKey:s.push.config.publicKey});
+ await lib.mutate({action:'project-price-push',enabled:true,expectedRevision:view.revision});
+ await lib.scan({projects:{property:projectEvidence('property',1500000)}},[],projectNow);
+ view=await lib.scan({projects:{property:changedEvidence('property',1550000)}},[],projectNow);
+ assert.equal(view.events.length,1);assert.equal(view.events[0].projectAlert,undefined);
+ assert.equal(view.events[0].pushState,'handled');assert.deepEqual(s.calls,[]);
+});

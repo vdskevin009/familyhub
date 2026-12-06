@@ -71,6 +71,8 @@ test("service worker displays only generic content and opens only its same-origi
   const h = await workerHarness(), eventId = "a".repeat(64);
   await h.dispatch("push", { data: { json: () => ({ eventId, title: "PRIVATE TITLE", body: "PRIVATE AMOUNT", url: "https://evil.invalid" }) } });
   assert.equal(h.shown[0].title, "FamilyHub"); assert.equal(h.shown[0].body, "An update is available"); assert.equal(JSON.stringify(h.shown).includes("PRIVATE"), false); assert.equal(JSON.stringify(h.shown).includes("evil"), false);
+  assert.equal(h.shown[0].icon,"https://vdskevin009.github.io/familyhub/icon-192.png");
+  assert.equal(h.shown[0].badge,"https://vdskevin009.github.io/familyhub/notification-badge.png");
   let closed = false; await h.dispatch("notificationclick", { notification: { data: { eventId, url: "https://evil.invalid" }, close: () => closed = true } }); assert.ok(closed); assert.equal(h.opened[0], "https://vdskevin009.github.io/familyhub/?view=notifications&notice=" + eventId);
   await h.dispatch("push", { data: { json: () => { throw Error("malformed"); } } }); assert.equal(h.shown[1].data.eventId, "");
   await h.dispatch("notificationclick", { notification: { data: { eventId: "https://evil.invalid" }, close() {} } }); assert.equal(h.opened[1], "https://vdskevin009.github.io/familyhub/?view=notifications");

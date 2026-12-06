@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { once } from "node:events";
 import { NotificationLibrary } from "../../worker/dist/notification-library.js";
 import { SavingsLibrary } from "../../worker/dist/savings-library.js";
-import { changedEvidence, projectEvidence, projectNow, projectSnapshot } from "../../../tests/actionable-notification-fixture.mjs";
+import { projectEvidence, projectNow, projectSnapshot } from "../../../tests/actionable-notification-fixture.mjs";
 import { now, pushFixture, invoiceEvidence, financeEvidence, contractEvidence } from "../../../tests/notification-fixture.mjs";
 const root = resolve("apps/web/dist"), server = createServer(async (req, res) => {
   const pathname = new URL(req.url, "http://localhost").pathname, path = resolve(root, "." + pathname.replace(/^\/familyhub/, ""));
@@ -193,7 +193,7 @@ try {
     emptyHistory = false; configured = true;
     const before = await lib.read();
     await lib.mutate({action:"project-price-push",enabled:true,expectedRevision:before.revision},projectNow);
-    const lower = changedEvidence("property",1100000,"2026-11-23T15:00:00Z");
+    const lower = {...propertyProof,observations:[...propertyProof.observations,...projectEvidence("property",1100000,"2026-11-23T15:00:00Z").observations]};
     await lib.scan({projects:{property:lower}},[],projectNow);
     await page.clock.setFixedTime(projectNow);
     await page.emulateMedia({reducedMotion:"reduce"});

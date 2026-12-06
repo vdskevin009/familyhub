@@ -50,6 +50,13 @@ try {
     const app=page.getByRole("region",{name:"Mortgage Assistant",exact:true}),tab=name=>app.getByRole("tab",{name,exact:true});
     await page.goto(base+"?view=mortgage");
     await app.locator(".ma-decision").getByRole("heading",{name:"An opportunity to review",exact:true}).waitFor();
+    const outlook = app.getByRole("region",{name:"Mortgage Outlook"});
+    await outlook.getByRole("heading",{name:/Review offer|Act before/}).waitFor();
+    await outlook.getByText("Three rate scenarios").click();
+    for (const title of ["Rates rise","Rates hold","Rates fall"]) await outlook.getByText(title,{exact:true}).waitFor();
+    assert.equal(await outlook.getByText(/estimated net gain$/).count(),3);
+    await outlook.getByLabel("Variable-rate change").selectOption("50");
+    await outlook.getByText("Three rate scenarios").click();
     assert.doesNotMatch(await app.locator(".ma-decision").innerText(),/FUTURE_REPORT_SENTINEL|999,999/);assert.match(await app.locator(".ma-upcoming").innerText(),/Oct 28/);assert.match(await app.locator(".ma-key-number").innerText(),/Estimated net gain/);assert.ok(!(await app.locator(".ma-key-number strong").innerText()).includes("confirm"));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Today overflow "+width);
     await page.screenshot({path:join(output,"today-"+width+".png")});

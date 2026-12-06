@@ -104,7 +104,8 @@ function MortgageOutlook({state, report, today, settings}: {state: MortgageAssis
   const quotes = visibleQuotes([...state.quotes, ...(state.offers ?? [])]).filter(q => q.status !== "historical" && q.receivedDate <= today);
   const current = report?.localDate === today ? report : undefined;
   const signals = current?.signals.filter(s => s.kind === "net-gain" || s.kind === "offer-expiry") ?? [];
-  const quote = signals.map(s => quotes.find(q => q.id === s.offerId)).find(q => !!q) ?? quotes.slice().sort((a,b) => b.receivedDate.localeCompare(a.receivedDate))[0];
+  const orderedSignals = [...signals].sort((a,b) => Number(b.kind === "offer-expiry" && b.confirmation === "confirmed-offer") - Number(a.kind === "offer-expiry" && a.confirmation === "confirmed-offer"));
+  const quote = orderedSignals.map(s => quotes.find(q => q.id === s.offerId)).find(q => !!q) ?? quotes.slice().sort((a,b) => b.receivedDate.localeCompare(a.receivedDate))[0];
   const terms = quote && decisionTermsFor(state.terms ?? [], quote.id);
   const scenarios = rateScenarios(today);
   const outcomes = ["up-" + shock, "stable", "down-" + shock].map(id => {
@@ -117,7 +118,7 @@ function MortgageOutlook({state, report, today, settings}: {state: MortgageAssis
   const penalty = profile?.penalty;
   const preliminary = penalty?.asOf && penalty.amount !== null && (penalty.validUntil ? penalty.validUntil < today : dayNumber(today) - dayNumber(penalty.asOf) > 14);
   const conclusion = due ? "Act before " + fullDate(due) : actionable ? "Review offer" : "Wait";
-  return <section className="ma-decision" aria-label="Mortgage Outlook"><small>Mortgage Outlook</small><h2>{conclusion}</h2>
+  return <section className="ma-outlook" aria-label="Mortgage Outlook"><small>Mortgage Outlook</small><h2>{conclusion}</h2>
     <p>{preliminary ? "Preliminary assessment. The last penalty was dated " + fullDate(penalty.asOf!) + ". Request an updated penalty quote." : actionable ? "Review the dated personal terms and confirm costs before deciding." : stable?.netGain != null ? "The supported comparison does not establish a new action today." : "Confirm the personal quote, current mortgage and dated costs before comparing."}</p>
     <details><summary>Three rate scenarios</summary><label>Variable-rate change <select value={shock} onChange={e => setShock(Number(e.target.value))}><option value={25}>25 basis points</option><option value={50}>50 basis points</option></select></label>
     <p>Conditional estimates through {profile?.maturityDate ? fullDate(profile.maturityDate) : "the current term’s maturity (date unknown)"}. The change starts next month and applies only to contractual variable rates.</p>

@@ -44,6 +44,8 @@ function decisionLabel(opportunity: Opportunity) {
 export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, onCommandOpenChange }: Props) {
   const feed = useOpportunities(hub.worker, hub.savings.Reviews);
   const goalScope = useMemo(() => ({}), [hub.worker.Endpoint, hub.worker.ApiKey]);
+  const projectScope = useRef({scope:goalScope, generation:0});
+  if (projectScope.current.scope !== goalScope) projectScope.current = {scope:goalScope, generation:projectScope.current.generation+1};
   const financeSource = feed.sources.find(source => source.id === "finances");
   const checking = feed.loading || feed.refreshing;
   const online = useOnline();
@@ -164,7 +166,7 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
     {!online && <div className="today-state" role="status"><WifiOff size={20} aria-hidden="true" /><div><strong>Connection interrupted</strong><p>Amounts reflect the last successful read in this session. Reconnect and refresh before relying on them.</p></div></div>}
     {!feed.configured && !feed.loading && <div className="today-empty"><span className="today-empty-icon"><Home size={25} aria-hidden="true" /></span><h2>Find your priorities</h2><p>Connect your PC to see your records and next actions.</p><button type="button" className="button" onClick={() => onNavigate("more")}>Open settings<ArrowRight size={17} aria-hidden="true" /></button></div>}
     {feed.configured && <>
-      <TodayProjectAlerts key={hub.worker.Endpoint + ":" + hub.worker.ApiKey} worker={hub.worker} refresh={projectRefresh} onMortgage={setProjectMortgage} onOpen={onOpenTarget} />
+      <TodayProjectAlerts key={projectScope.current.generation} worker={hub.worker} refresh={projectRefresh} onMortgage={setProjectMortgage} onOpen={onOpenTarget} />
       <div className="today-cockpit">
         <div className="today-metrics">
         <TodayContributionGoals snapshot={feed.contributions} status={feed.contributionsStatus} scopeKey={goalScope}

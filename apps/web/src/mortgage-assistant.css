@@ -134,3 +134,10 @@
 .ma-activity ul li { display:flex; flex-wrap:wrap; gap:.25rem .6rem; }
 .mortgage-market-detail > label { display:grid; gap:.35rem; margin:1rem 0; }
 .mortgage-detail-sheet .mortgage-offer-details { padding-bottom:max(1rem,env(safe-area-inset-bottom)); }
+
+.ma-outlook { padding: 1rem; border:1px solid var(--line); border-radius:1rem; background:var(--surface); }
+.ma-outlook h2 { margin:.25rem 0; }
+.ma-outlook details { margin-top:.75rem; }
+.ma-outlook summary { cursor:pointer; min-height:44px; align-content:center; }
+.ma-outlook label { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+.ma-outlook .ma-costs > div { display:contents; }
