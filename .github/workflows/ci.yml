@@ -36,9 +36,9 @@ jobs:
         run: |
           touch apps/web/dist/.nojekyll
           cp apps/web/dist/index.html apps/web/dist/404.html
-          find apps/web/dist apps/worker/dist -type f -print0 | sort -z | xargs -0 sha256sum > build.sha256
+          find apps/web/dist apps/worker/dist scripts/project-import-audit.mjs scripts/project-run-ingest.mjs scripts/vehicle-ingest.mjs scripts/property-ingest.mjs -type f -print0 | sort -z | xargs -0 sha256sum > build.sha256
           printf '%s\n' "$GITHUB_SHA" > build.revision
-          tar -cf tested-build.tar apps/web/dist apps/worker/dist build.sha256 build.revision
+          tar -cf tested-build.tar apps/web/dist apps/worker/dist scripts/project-import-audit.mjs scripts/project-run-ingest.mjs scripts/vehicle-ingest.mjs scripts/property-ingest.mjs build.sha256 build.revision
       - name: Record immutable artifact name
         id: identity
         run: echo 'artifact_name=tested-build-${{ github.run_id }}-${{ github.run_attempt }}' >> "$GITHUB_OUTPUT"

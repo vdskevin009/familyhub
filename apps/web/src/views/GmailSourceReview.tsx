@@ -114,10 +114,9 @@ export default function GmailSourceReview({ worker, snapshot, selected, select, 
         <button type="button" className="button secondary" disabled={working || blocked || snapshot.busy} onClick={() => void decide(current)}>{current.dismissed ? "Undo" : "Not a claim"}</button>
       </> : <p>Refresh saved claims to check the current queue.</p>}
     </> : <>
-      <h3>Messages to review</h3>
+      {snapshot.heldReview?.some(message => !message.dismissed) && <h3>Messages to review</h3>}
       {snapshot.heldReview?.filter(m => !m.dismissed).map(messageButton)}
       {snapshot.heldReview?.some(m => m.dismissed) && <details><summary>Excluded messages</summary>{snapshot.heldReview.filter(m => m.dismissed).map(messageButton)}</details>}
-      {count === 0 && <p>No messages awaiting review.</p>}
       {(!snapshot.heldReview || (count ?? 0) > snapshot.heldReview.filter(m => !m.dismissed).length) && count !== 0 && <p>Preview unavailable</p>}
       <h3>Gmail sync</h3><p>{gmailSyncStatus(snapshot)}</p>
       <button type="button" className="button secondary" disabled={working || blocked || snapshot.sourceMode !== "plugin" || snapshot.setupRequired || snapshot.busy} onClick={() => void retry()}>Retry Gmail sync</button>

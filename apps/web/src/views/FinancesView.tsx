@@ -5,6 +5,7 @@ import FinanceMonthlyAccounts from "./FinanceMonthlyAccounts";
 import { useFinanceAccountCaptures } from "../use-finance-account-captures";
 import { initialAccountSelection, type MonthlyAccountSelection } from "../finance-monthly-accounts";
 import ContributionsView from "./ContributionsView";
+import { weeklyPeriod, weeklyToday } from "../finance-weekly-spending";
 import WeeklySpending from "./WeeklySpendingDetail";
 import { useDashboardContributions } from "../useDashboardContributions";
 import { ExpenseGroups, SavingsCard } from "./SpendingBreakdown";
@@ -588,8 +589,13 @@ export default function FinancesView({
         gic = data?.gics
             .filter((g) => g.accountId === selected?.id)
             .sort((a, b) => b.issueDate.localeCompare(a.issueDate))[0];
-    const latestWeeklyMonth = data ? [localToday(), data.scope.to, data.collectedOn].sort()[0].slice(0,7) : "";
-    const weeklyMonth = chosenWeeklyMonth || latestWeeklyMonth;
+    const weeklyDay = weeklyToday();
+    const weeklyRange = useMemo(() => state ? weeklyPeriod(state, account, currency, weeklyDay) : null,
+        [state, account, currency, weeklyDay]);
+    const latestWeeklyMonth = weeklyRange?.through?.slice(0,7) ?? "";
+    const earliestWeeklyMonth = weeklyRange?.from?.slice(0,7) ?? "";
+    const weeklyMonth = chosenWeeklyMonth && chosenWeeklyMonth >= earliestWeeklyMonth && chosenWeeklyMonth <= latestWeeklyMonth
+        ? chosenWeeklyMonth : latestWeeklyMonth;
     const pickSpendingMonth = (value: string) => { const range = calendarPeriod(Number(value.slice(0,4)), Number(value.slice(5,7))); setFrom(range.from); setTo(range.to); };
     const rangeMonths = {min: filterData.scope.from.slice(0,7), max: filterData.scope.to.slice(0,7)};
     const spendingRail = {value:from.slice(0,7), onChange:pickSpendingMonth, ...rangeMonths};
@@ -720,8 +726,8 @@ export default function FinancesView({
             {paired && tab === "investments" && <div hidden={Boolean(investmentDetail)}><FinanceMonthlyAccounts read={accountCaptures} history={accountHistory} historicalAccountIds={data?.accounts.filter(a => a.type !== "credit-card").map(a => a.id) ?? []} selection={accountSelection} onSelection={setAccountSelection} onOpenHistorical={openInvestment} legacy={<FinanceReceivedAccounts data={data ?? null} inventory={sourceInventory} onOpen={openInvestment} historicalOpen={historicalAccountsOpen} onHistoricalOpen={setHistoricalAccountsOpen} />} /></div>}
             {tab === "weekly" && <>
                 {paired && data && <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s => s.rows.map(r => r.currency))}
-                    monthFilter={{value:weeklyMonth,onChange:setChosenWeeklyMonth,...rangeMonths,max:latestWeeklyMonth}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} onPeriod={range => { setFrom(range.from); setTo(range.to); }} />}
-                    <WeeklySpending prepared={prepared} throughMonth={chosenWeeklyMonth || undefined} loading={loading && !state} state={state ?? emptyState} accountId={account} currency={currency} register={unified}
+                    monthFilter={{value:weeklyMonth,onChange:setChosenWeeklyMonth,min:earliestWeeklyMonth,max:latestWeeklyMonth}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} onPeriod={range => { setFrom(range.from); setTo(range.to); }} />}
+                    <WeeklySpending prepared={prepared} throughMonth={chosenWeeklyMonth && weeklyMonth || undefined} loading={loading && !state} state={state ?? emptyState} accountId={account} currency={currency} register={unified}
                         scopeKey={goalScope} refreshing={loading || sourceExpenses.status === "loading" || bindingRead.status === "loading"}
                         registerReadFailed={registerReadFailed} sourcesUnavailable={registerReadFailed || sourceExpenses.status !== "ready" || bindingRead.status !== "ready" || Boolean(bindingRead.value?.unavailableArchiveCount)} />
             </>}

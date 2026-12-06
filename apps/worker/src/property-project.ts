@@ -51,7 +51,7 @@ export class PropertyStore {
         missingCosts:['property-tax','insurance','maintenance','financing','closing-costs']};
     })};
   }
-  async setFollowing(input:unknown) {
+  async setFollowing(input:unknown,beforeMove?:(state:Awaited<ReturnType<PropertyStore["read"]>>,id:string)=>Promise<void>) {
     if(!input || typeof input!=='object')throw Error('Invalid following decision');
     const v=input as {requestId:string;listingId:string;followed?:unknown;followStatus?:unknown;expectedRevision:number};
     const followStatus = decisionStatus(v);
@@ -63,7 +63,9 @@ export class PropertyStore {
       const state=await this.read();const prior=state.followingHistory.find(d=>d.requestId===v.requestId);
       if(prior){if(prior.listingId!==v.listingId||prior.followStatus!==followStatus)throw new PropertyConflict('Following request ID conflict');return {duplicate:true,revision:prior.revision};}
       if(state.followingRevision!==v.expectedRevision)throw new PropertyConflict('Following changed; refresh before retry');
-      if(!state.cards.some(c=>c.listingId===v.listingId))throw Error('Unknown listing; no following decision saved');
+      const card=state.cards.find(c=>c.listingId===v.listingId);
+      if(!card)throw Error('Unknown listing; no following decision saved');
+      if(beforeMove && card.followStatus!==followStatus)await beforeMove(state,v.listingId);
       const decision:FollowingDecision={requestId:v.requestId,listingId:v.listingId,followStatus,followed:followStatus === 'following',revision:state.followingRevision+1,recordedAt:new Date().toISOString()};
       const file=join(this.directory,'following-'+createHash('sha256').update(v.requestId).digest('hex')+'.json');temp=file+'.'+randomUUID()+'.tmp';
       const f=await open(temp,'wx',0o600);try{await f.writeFile(canonical(decision),'utf8');await f.sync();}finally{await f.close();}

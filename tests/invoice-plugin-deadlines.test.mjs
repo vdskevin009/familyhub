@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {MailCollectionRuntime} from '../apps/worker/dist/mail-collection-runtime.js';
@@ -24,6 +24,7 @@ function boundedCli(t, scenario = {}) {
   const timers = [];
   const workerTimers = new Set();
   if (scenario.workerClock) {
+    t.mock.method(performance, 'now', () => clock);
     const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout;
     t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => {
       if (ms !== 720_000 && ms !== INVOICE_PHASE_LIMIT_MS) return realSet(fn, ms, ...args);
@@ -393,6 +394,40 @@ test('normal Claims entry completes a slow verified lot past the old operation a
   assert.equal(applied,1);assert.equal(runtime.isBusy(),false);
   assert.equal(workerClock.elapsed,920_000);
   assert.deepEqual(calls,{config:8,inventories:8,gmail:4,open:0});
+  const text = await readFile(join(directory,'mail-runtime-status.json'),'utf8');
+  const { timing } = JSON.parse(text).attempts.invoices;
+  assert.equal(timing.elapsedMs, 920_000);
+  assert.deepEqual(timing.phases.inventory_before, { count:4, failures:0, totalMs:420_000, maxMs:105_000 });
+  assert.deepEqual(timing.phases.inventory_after, timing.phases.inventory_before);
+  assert.equal(timing.phases.config_before.count, 4);
+  assert.equal(timing.phases.config_after.count, 4);
+  assert.deepEqual(timing.phases.get_profile, { count:1, failures:0, totalMs:20_000, maxMs:20_000 });
+  assert.deepEqual(timing.phases.search_email_ids, { count:3, failures:0, totalMs:60_000, maxMs:20_000 });
+  assert.equal(timing.phases.apply_invoices.count, 1);
+  assert.doesNotMatch(text, /fixture@example\.test|fixture-one|link_fixture/);
+  assert.equal(runtime.status().timing, undefined);
+});
+
+test('an inventory timeout saves its timings with the failed invoice attempt', async t => {
+  const calls = boundedCli(t, { workerClock:{}, inventoryMs:[121_000] });
+  const directory = await mkdtemp(join(tmpdir(),'fh-invoice-timing-failure-'));
+  t.after(() => rm(directory, { recursive:true, force:true }));
+  await writeFile(join(directory,'mail-source-policy.json'), JSON.stringify({ schema:2, mode:'plugin',
+    accounts:[{ email:account, label:'Fixture', linkId, collections:['invoices'] }] }));
+  const runtime = new MailCollectionRuntime({ directory, grocery:{},
+    invoicePlan:() => ({ incremental:{ q:'fixture', maxResults:2 }, upgradeMessageIds:[], retryMessageIds:[], heldMessageIds:[] }),
+    collectInvoices:async () => assert.fail('an incomplete attempt must never apply') });
+
+  await assert.rejects(runtime.collectInvoices(), /did not complete/);
+  const { attempts, running } = JSON.parse(await readFile(join(directory,'mail-runtime-status.json'),'utf8'));
+  assert.equal(running, undefined);
+  assert.equal(attempts.invoices.failure.stage, 'isolation_before');
+  assert.equal(attempts.invoices.failure.diagnostics.inventoryLocalTimeout, true);
+  assert.equal(attempts.invoices.timing.elapsedMs, 121_000);
+  assert.deepEqual(attempts.invoices.timing.phases.inventory_before, { count:1, failures:1, totalMs:121_000, maxMs:121_000 });
+  assert.equal(attempts.invoices.timing.phases.config_before.failures, 0);
+  assert.equal(attempts.invoices.timing.phases.get_profile, undefined);
+  assert.equal(calls.gmail, 0);
 });
 
 for(const [label,scenario,code] of [

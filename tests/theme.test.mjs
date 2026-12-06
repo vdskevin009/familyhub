@@ -24,7 +24,7 @@ test('Theme: browser chrome matches canvas while launcher identity stays intact'
   assert.equal(manifest.theme_color, value('--canvas')); assert.equal(manifest.background_color, value('--canvas'));
   assert.match(await readFile('apps/web/index.html', 'utf8'), /name="theme-color" content="#f5f6f8"/);
   assert.deepEqual(manifest.icons.map(x => x.src), ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon.svg']);
-  assert.match(await readFile('apps/web/public/sw.js', 'utf8'), /familyhub-v2-shell-12/);
+  assert.match(await readFile('apps/web/public/sw.js', 'utf8'), /familyhub-v2-shell-13/);
 });
 
 test('Theme: borderless search inputs retain a contrasting outer boundary', async () => {

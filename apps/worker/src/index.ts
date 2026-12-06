@@ -2,6 +2,7 @@ import { ProjectSyncRuns, ProjectRunConflict } from "./project-sync.js";
 import { ProjectRanking, RankingConflict } from "./project-ranking.js";
 import { VehicleStore, VehicleConflict, validateVehicle } from "./vehicle-project.js";
 import { PropertyStore, PropertyConflict, validateProperty } from "./property-project.js";
+import { CoverPhotoConflict, coverPhotoRequestBytes, PropertyCoverPhotos } from "./property-cover-photos.js";
 import { FINANCE_REGISTER_CAPABILITY, readFinanceRegisterBindings } from "./finance-register-bindings.js";
 import { FinanceSourceExpensesStore, SourceExpensesConflict } from "./finance-source-expenses-store.js";
 import { SOURCE_EXPENSES_CAPABILITY, SOURCE_EXPENSES_LIMITS, SourceExpensesError } from "./finance-source-expenses-model.js";
@@ -33,6 +34,7 @@ import { PlaidAccountConnections } from "./finance-plaid-connections.js";
 import { PLAID_ACCOUNTS_CAPABILITY, plaidId, PlaidAccountError } from "./finance-plaid-provider.js";
 import { importFinanceAccountCapture } from "./finance-account-captures-api.js";
 import { importFinanceSourceInventory } from "./finance-source-inventory-api.js";
+import { readWeeklyPlaidWindows } from "./contribution-plaid-proof.js";
 import { readContributionsView } from "./contributions-view.js";
 import { NotificationLibrary, NotificationConflict, notificationClientSnapshot } from "./notification-library.js";
 import { OpportunityActions, OpportunityActionsConflict } from "./opportunity-actions.js";
@@ -106,6 +108,7 @@ const savingsDirectory = join(stateDir, "savings");
 const savingsLibrary = new SavingsLibrary(join(savingsDirectory, "household-contracts.json"));
 const vehicleStore = new VehicleStore(join(stateDir, "vehicle-project", "evidence"));
 const propertyStore = new PropertyStore(join(stateDir, "property-project", "evidence"));
+const propertyCovers = new PropertyCoverPhotos(join(stateDir, "property-project", "cover-photos"));
 const rankings = { "property-project": new ProjectRanking(join(stateDir, "property-project")), "vehicle-project": new ProjectRanking(join(stateDir, "vehicle-project")) };
 const vehicleSync = new ProjectSyncRuns("vehicle", join(stateDir,"vehicle-project","sync-runs"), vehicleStore, validateVehicle);
 const propertySync = new ProjectSyncRuns("property", join(stateDir,"property-project","sync-runs"), propertyStore, validateProperty);
@@ -377,9 +380,21 @@ const server = createServer(async (request, response) => {
 
   const parts = pathParts(request.url);
   try {
+    if ((parts[0] === "vehicle-project" || parts[0] === "property-project") && parts.length===3 && parts[1]==="personal-ranking" && parts[2]==="sections") {
+      const kind=parts[0], ranking=rankings[kind];
+      const catalogue=()=>kind==="vehicle-project" ? vehicleStore.read() : propertyStore.read();
+      if (request.method==="GET") {json(response,200,await ranking.view(await catalogue()),origin);return;}
+      if (request.method==="POST") {json(response,200,await ranking.saveSection(await readJson(request,360_000),catalogue),origin);return;}
+    }
     if ((parts[0] === "vehicle-project" || parts[0] === "property-project") && parts.length === 2 && parts[1] === "personal-ranking") {
       const ranking = rankings[parts[0]];
-      if (request.method === "GET") { json(response, 200, await ranking.read(), origin); return; }
+      if (request.method === "GET") {
+        const saved=await ranking.read();
+        if (!saved.sections) {json(response,200,saved,origin);return;}
+        const store=parts[0]==="vehicle-project"?vehicleStore:propertyStore;
+        const {ids,revision}=await ranking.view(await store.read());
+        json(response,200,{ids,revision},origin);return;
+      }
       if (request.method === "POST") {
         const store = parts[0] === "vehicle-project" ? vehicleStore : propertyStore;
         const input = await readJson(request, 360_000);
@@ -396,7 +411,7 @@ const server = createServer(async (request, response) => {
         }
       }
       if (parts.length === 2 && parts[1] === "comparison" && request.method === "POST") { json(response,200,await vehicleStore.compare(await readJson(request,2_000)),origin);return; }
-      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await vehicleStore.setFollowing(await readJson(request,2_000)),origin);return; }
+      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await vehicleStore.setFollowing(await readJson(request,2_000),(state,id)=>rankings["vehicle-project"].preserveLegacySections(state,id)),origin);return; }
       if (parts.length === 1 && request.method === "GET") { json(response,200,await vehicleSync.snapshot(),origin);return; }
       if (parts.length === 2 && parts[1] === "observations" && request.method === "POST") { json(response,200,await vehicleSync.ingest(await readJson(request,32_000)),origin);return; }
     }
@@ -409,8 +424,38 @@ const server = createServer(async (request, response) => {
         }
       }
       if (parts.length === 2 && parts[1] === "comparison" && request.method === "POST") { json(response,200,await propertyStore.compare(await readJson(request,2_000)),origin);return; }
-      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await propertyStore.setFollowing(await readJson(request,2_000)),origin);return; }
-      if (parts.length === 1 && request.method === "GET") { json(response,200,await propertySync.snapshot(),origin);return; }
+      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await propertyStore.setFollowing(await readJson(request,2_000),(state,id)=>rankings["property-project"].preserveLegacySections(state,id)),origin);return; }
+      if (parts.length === 2 && parts[1] === "cover-photos") {
+        if (request.method === "POST") {
+          try {
+            const result = await propertyCovers.save(await readJson(request, coverPhotoRequestBytes),
+              async id => (await propertyStore.read()).cards.some(card => card.listingId === id));
+            json(response, 200, result, origin);
+          } catch (error) {
+            if (!(error instanceof CoverPhotoConflict)) throw error;
+            json(response, 409, { error: error.message }, origin);
+          }
+          return;
+        }
+        if (request.method === "GET") {
+          const url = new URL(request.url ?? "/", "http://localhost");
+          const photo = await propertyCovers.read(url.searchParams.get("listingId"));
+          if (!photo) { json(response, 404, { error: "Cover photo unavailable." }, origin); return; }
+          if (origin) response.setHeader("Access-Control-Allow-Origin", origin);
+          response.setHeader("Vary", "Origin");
+          response.setHeader("Content-Type", "image/jpeg");
+          response.setHeader("Cache-Control", "private, no-store");
+          response.end(photo);
+          return;
+        }
+      }
+      if (parts.length === 1 && request.method === "GET") {
+        const snapshot = await propertySync.snapshot();
+        const listingIds = [...new Set(snapshot.observations.map(row => row.listingId))];
+        const coverPhotoVersions = await propertyCovers.versions(listingIds).catch(() => undefined);
+        json(response, 200, { ...snapshot, coverPhotoVersions }, origin);
+        return;
+      }
       if (parts.length === 2 && parts[1] === "observations" && request.method === "POST") { json(response,200,await propertySync.ingest(await readJson(request,32_000)),origin);return; }
     }
     if (parts[0] === "mortgage") {
@@ -539,7 +584,14 @@ const server = createServer(async (request, response) => {
         return;
       }
       if (parts.length === 2 && parts[1] === "changes" && request.method === "POST") { json(response, 200, await financeLibrary.change(await readJson(request)), origin); return; }
-      if (parts.length === 1 && request.method === "GET") { json(response, 200, await financeLibrary.read(), origin); return; }
+      if (parts.length === 1 && request.method === "GET") {
+        const state = await financeLibrary.read();
+        if (request.headers.accept === "application/vnd.familyhub.weekly+json") {
+          const weeklyPlaidWindows = await readWeeklyPlaidWindows(stateDir,state).catch(() => []);
+          json(response, 200, {...state,weeklyPlaidWindows}, origin);
+        } else json(response, 200, state, origin);
+        return;
+      }
       if (parts.length === 2 && parts[1] === "import" && request.method === "POST") { json(response, 200, await financeLibrary.import(await readJson(request, 20_000_000)), origin); return; }
       if (parts.length === 2 && parts[1] === "decision" && request.method === "POST") { json(response, 200, await financeLibrary.decide(await readJson(request)), origin); return; }
     }

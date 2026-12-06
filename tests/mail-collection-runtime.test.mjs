@@ -34,6 +34,25 @@ test('schema 2 routes two grocery accounts without expanding invoice collection'
  assert.equal((await f.runtime.accounts()).length,2); // Identity inventory is not permission for every collection.
 });
 
+test('a later grocery run preserves only the allowed invoice timing measurements after restart', async t => {
+  const f = await setup(t);
+  const path = join(f.directory, 'mail-runtime-status.json');
+  const inventory = { count:2, failures:1, totalMs:1300, maxMs:1000 };
+  await writeFile(path, JSON.stringify({ schema:1, attempts:{ invoices:{ timing:{ elapsedMs:1900, phases:{
+    inventory_before:{ ...inventory, request:'PRIVATE' },
+    config_before:{ count:1, failures:2, totalMs:30, maxMs:30 },
+    unknown:{ ...inventory, request:'PRIVATE' },
+  } } } } }));
+
+  const reloaded = new MailCollectionRuntime(f.deps);
+  await reloaded.collectGroceries();
+  const text = await readFile(path, 'utf8');
+  const { attempts } = JSON.parse(text);
+  assert.deepEqual(attempts.invoices.timing, { elapsedMs:1900, phases:{ inventory_before:inventory } });
+  assert.equal(attempts.groceries.timing, undefined);
+  assert.doesNotMatch(text, /PRIVATE|unknown/);
+});
+
 test('explicit scoped policy rejects missing, empty, duplicate, unknown and legacy-injected scopes',async t=>{
  const f=await setup(t);
  for(const collections of [undefined,[],['invoices','invoices'],['mail'],['groceries','invoices','groceries'],'groceries']){

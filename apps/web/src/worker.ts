@@ -148,7 +148,7 @@ async function request<T>(config: WorkerConfig, path: string, init: RequestInit 
 }
 
 export async function fetchFinances(config: WorkerConfig) {
-    const state = await request<import("../../worker/src/finance-model").FinanceState>(config, "/finances");
+    const state = await request<import("../../worker/src/finance-model").FinanceState>(config, "/finances", {headers:{Accept:"application/vnd.familyhub.weekly+json"}});
     if (!validTransactionGaps(state.transactionGaps)) throw new Error("Transaction coverage could not be verified.");
     return state;
 }

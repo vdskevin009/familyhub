@@ -1,8 +1,21 @@
 # FamilyHub - Canonical Requirements
 
+## Today project alerts and Mortgage Outlook (#170, #236)
+
+FH-NOTIF-001/002 and the Mortgage daily decision share a durable project event across Today, history and private push. New eligible followed-property decreases and material dated mortgage decisions honour category settings, device consent, quiet hours and the existing daily budget. Reading an event is reversible and independent of the project action. Older history is never enrolled for push on upgrade. The Android notification uses a monochrome transparent badge and a generic lock-screen message. Physical receipt requires device confirmation.
+
+Mortgage Outlook compares a common maturity under rising, stable and falling contractual variable-rate assumptions. Historical costs and public rates alone cannot establish a switching decision. Unknown costs stay unknown.
+
+
 ## Spending periods and project shortlists (#361)
 
 **Testing.** Claims and Today share the source-status control. Yearly, monthly and weekly Spending use the selected period and currency. Needs review keeps single and similar-transaction editing. Property Search opens on Following. New denotes an undecided listing. Cards show known beds, living area and an explicitly sourced entrance count. Both project catalogues support a private, manually edited ranking independent of follow decisions, observed facts and deal scores. Unknown values sort last. An older worker can display listings but cannot save a personal ranking.
+
+**Claims and Property presentation (#361).** Claims keeps source health in the shared header control. The source panel distinguishes Gmail, Blue Cross and Desjardins, with last complete reads, attempts, and existing actions. Property exposes sort and manual ranking separately, comparison after selection, and the original listing beside its costs. Supporting evidence and the illustration remain available in the detail sheet.
+
+**FH-UX-005 — Weekly date bounds (Testing).** Today and Weekly share the Vancouver reporting day and the selected transaction scope. Dated posted Plaid activity remains visible when legacy import dates are older. A recorded row can extend the chart without certifying any interval. Bounded Plaid history is specific to the verified account, currency and transaction stream. An incremental cursor, a balance timestamp and a legacy import receipt do not establish that coverage.
+
+**FH-PROPERTY-001 / FH-VEHICLE-001 — Personal ranking by decision (Testing, #361).** Each catalogue keeps independent Following, Not following and New orders. Saving a manual order checks the current section membership. A changed decision starts unranked in its new section. The editor supports touch, pointer and keyboard actions, cancellation and reduced motion. Existing preferred orders are partitioned by recorded decisions on first edit.
 
 ## FH-FIN-036 — Plaid account import (#336)
 
@@ -108,6 +121,8 @@ See `docs/BLUECROSS-HISTORY-CLASSIFICATION.md` for evidence and remaining gates.
 
 ## FH-PROPERTY-001 - Sourced property project shortlist
 
+**Cover photos (Testing, #397).** From the listing details, paired users can choose, replace or remove a cover image. The private PC stores the resized image by stable listing identity, independently of search observations and following decisions. Cards fall back to the attributed listing photo or the labelled illustration when no uploaded cover can be displayed.
+
 [#386](https://github.com/vdskevin009/familyhub/issues/386). Each house has one owner decision: None, Following or Not following. All is a list filter. New listings start at None. Explicit historical decisions survive refresh. Only Following qualifies for followed-property notices.
 
 **FH-PROJECT-BROWSE-001 / FH-PROPERTY-001 / FH-VEHICLE-001 - Testing, #361.** Projects adds illustrated Groceries and Mortgage covers. Property and vehicle cards sort current dated offers by a 0–100 value-and-fit decision score. A separate evidence-coverage indicator and score dialog distinguish strengths, drawbacks, unverified inputs and supporting facts. Missing evidence is neutral and cannot increase confidence; stale or inactive prices are unscored, hard criteria mismatches cap the score. This is not an appraisal. Property market comparisons require the existing qualified closed-sale worksheet. Vehicle price comparisons require documented mandatory fees and at least three matching current local asks; taxes are not included. Legacy records without new optional fields remain valid and unknown. No source data or collection schedule changes.
@@ -200,6 +215,8 @@ Testing ([#309](https://github.com/vdskevin009/familyhub/issues/309)). The priva
 Claims may recognize the exact pre-turn service-tier notice and optional following fallback-metadata notice for its verified priority model. Neither is source evidence. Unknown warnings, missing or mismatched tool results and changed isolation evidence fail the attempt; only fixed diagnostic flags describe rejected events (#309).
 
 Claims collection requires fresh, matching configuration and full plugin inventories before and after each Gmail read. The official plugin inventory may take up to 120 seconds per phase. Configuration remains bounded at 60 seconds and the Gmail action at 120 seconds. The original 15-minute whole-batch limit is superseded only for paired Claims retrieval (#309, #389, Testing). A validated invoice read renews the 12-minute inactivity timer. A separate fixed three-hour retrieval limit spans all accounts. Standalone calls retain their existing batch limit. Missing or changed evidence and an explicitly partial catalogue reject the batch (#309).
+
+For the latest paired Claims Gmail attempt, the private worker records elapsed time, call count, failed calls and maximum duration by retrieval phase, along with attachment caching and invoice application. The summary uses only fixed phase names and numeric measurements, stays local in the existing mail runtime status file, and is written with the terminal result. Configuration and inventory run concurrently, so their durations can overlap. Issue #309 tracks this behavior and installed-worker verification.
 
 In progress. Replace the requested account's Gmail retrieval through the connected plugin while preserving invoices, Important Mail, emailed Blue Cross tables, groceries, original attachments, history/coverage, source identities, deduplication and manual decisions. A local opt-in runtime now connects account-bound plugin retrieval, immutable plans, existing collector/manual routes and original-byte cache/downloads. Source selection fails closed after activation; default legacy remains only for unselected installations. Synthetic lifecycle/security/browser tests cover stale state, cancellation and no-fallback behavior. No production policy, credential, schedule or deployment has changed. Full orchestration, attachment persistence, source parity, browser fallback and cutover remain pending. See [scope, limits and acceptance gates](docs/GMAIL-PLUGIN-MIGRATION.md).
 

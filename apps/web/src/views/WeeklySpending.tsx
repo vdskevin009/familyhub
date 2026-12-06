@@ -1,6 +1,6 @@
 import { useMemo, useRef, type CSSProperties } from "react";
 import type { FinanceState } from "../../../worker/src/finance-model";
-import { weeklySpending, weeklySpendingHref, type SpendingWeek, type WeeklySpendingModel } from "../finance-weekly-spending";
+import { weeklySpending, weeklyToday, weeklySpendingHref, type SpendingWeek, type WeeklySpendingModel } from "../finance-weekly-spending";
 import { useWeeklyMotion, useWeeklyReveal } from "../weekly-motion";
 import "../weekly-spending.css";
 
@@ -54,7 +54,8 @@ export function WeeklySpendingPreview({ state, status, reloading, onOpen }: {
   state: FinanceState | null; status?: string; reloading?: boolean; onOpen?: () => void;
 }) {
   const motion = useWeeklyMotion();
-  const model = useMemo(() => state ? weeklySpending(state, { sourcesUnavailable: true }) : motion?.seed ?? null, [state, motion]);
+  const today = weeklyToday();
+  const model = useMemo(() => state ? weeklySpending(state, { today, sourcesUnavailable: true }) : motion?.seed ?? null, [state, motion, today]);
   const last = model?.weeks.at(-1);
   const link = useRef<HTMLAnchorElement>(null);
   const hasData = model?.weeks.some(week => week.cents !== null) ?? false;
@@ -67,7 +68,7 @@ export function WeeklySpendingPreview({ state, status, reloading, onOpen }: {
     <WeeklyChartSkeleton />
   </section>;
   const caption = status === "error" && model?.through ? "Refresh failed. Showing the last available week."
-    : hasData ? "Coverage not verified. Open for details." : "Spending records unavailable.";
+    : hasData && last && !last.bounded ? "Partial observations · Coverage unverified." : hasData ? "Coverage not verified. Open for details." : "Spending records unavailable.";
   return <a ref={link} href={weeklySpendingHref} className="weekly-preview weekly-shared-surface"
     style={pending ? { "--weekly-opacity": .25 + .75 * progress, "--weekly-drift": `${(1 - progress) * 20}px` } as CSSProperties : undefined}
     aria-label="Explore weekly spending" aria-describedby="today-weekly-description" data-weekly-revealing={pending || undefined}
@@ -83,6 +84,6 @@ export function WeeklySpendingPreview({ state, status, reloading, onOpen }: {
     <div className="weekly-topline"><h2>Weekly spending</h2><strong aria-hidden="true">{cents !== null && model ? money(cents, model.currency, true) : "Not established"}</strong></div>
     <span className="weekly-visually-hidden" id="today-weekly-description">{last && `Week ending ${dateLabel(last.to, true)}. `}{cents !== null && model ? money(cents, model.currency) : "Not established"}. {caption}</span>
     {last && model && <WeekBars model={model} selected={last.to} progress={progress}/>}
-    {(status === "error" || !hasData) && <p className="weekly-preview-note" role="status">{caption}</p>}
+    {(status === "error" || !hasData || (last && !last.bounded)) && <p className="weekly-preview-note" role="status">{caption}</p>}
   </a>;
 }

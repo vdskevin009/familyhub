@@ -1,3 +1,4 @@
+import { TodayProjectAlerts } from "./TodayProjectAlerts";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronRight, CircleDollarSign, Clock3, FileCheck2, HeartHandshake, Home, Info, MessageCircle, RefreshCw, Settings2, ShieldCheck, ShoppingBasket, TrendingDown, WifiOff } from "lucide-react";
 import { SourceStatus, useOnline } from "../ui/SourceStatus";
@@ -43,6 +44,8 @@ function decisionLabel(opportunity: Opportunity) {
 export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, onCommandOpenChange }: Props) {
   const feed = useOpportunities(hub.worker, hub.savings.Reviews);
   const goalScope = useMemo(() => ({}), [hub.worker.Endpoint, hub.worker.ApiKey]);
+  const projectScope = useRef({scope:goalScope, generation:0});
+  if (projectScope.current.scope !== goalScope) projectScope.current = {scope:goalScope, generation:projectScope.current.generation+1};
   const financeSource = feed.sources.find(source => source.id === "finances");
   const checking = feed.loading || feed.refreshing;
   const online = useOnline();
@@ -57,8 +60,11 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
   const [notice, setNotice] = useState("");
   const askGeneration = useRef(0);
   useEffect(() => { askGeneration.current++; setAsking(false); setAnswer(""); setAskError(""); setSelectedId(null); setNotice(""); return () => { askGeneration.current++; }; }, [hub.worker.Endpoint, hub.worker.ApiKey]);
-  const actions = feed.opportunities.filter(item => item.status !== "waiting");
-  const followUps = feed.opportunities.filter(item => item.status === "waiting");
+  const [projectRefresh, setProjectRefresh] = useState(0);
+  const [hasProjectMortgage, setProjectMortgage] = useState(false);
+  const visibleOpportunities = feed.opportunities.filter(item => !(hasProjectMortgage && item.genericMortgageReview));
+  const actions = visibleOpportunities.filter(item => item.status !== "waiting");
+  const followUps = visibleOpportunities.filter(item => item.status === "waiting");
   const managed = feed.allOpportunities.filter(item => item.decision && item.decision !== "seen");
   const selected = feed.allOpportunities.find(item => item.id === selectedId);
   const snoozeWarningId = useId();
@@ -88,6 +94,7 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
   function refreshSources() {
     if (!canRefresh) return;
     setRefreshResult("");
+    setProjectRefresh(n => n + 1);
     feed.refresh();
   }
   const numericPotential = feed.allOpportunities.filter(item => item.benefit.kind === "potential" && item.benefit.amount !== null && item.freshness === "fresh");
@@ -159,6 +166,7 @@ export default function TodayView({ hub, onNavigate, onOpenTarget, commandOpen, 
     {!online && <div className="today-state" role="status"><WifiOff size={20} aria-hidden="true" /><div><strong>Connection interrupted</strong><p>Amounts reflect the last successful read in this session. Reconnect and refresh before relying on them.</p></div></div>}
     {!feed.configured && !feed.loading && <div className="today-empty"><span className="today-empty-icon"><Home size={25} aria-hidden="true" /></span><h2>Find your priorities</h2><p>Connect your PC to see your records and next actions.</p><button type="button" className="button" onClick={() => onNavigate("more")}>Open settings<ArrowRight size={17} aria-hidden="true" /></button></div>}
     {feed.configured && <>
+      <TodayProjectAlerts key={projectScope.current.generation} worker={hub.worker} refresh={projectRefresh} onMortgage={setProjectMortgage} onOpen={onOpenTarget} />
       <div className="today-cockpit">
         <div className="today-metrics">
         <TodayContributionGoals snapshot={feed.contributions} status={feed.contributionsStatus} scopeKey={goalScope}
