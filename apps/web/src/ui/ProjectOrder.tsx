@@ -45,7 +45,7 @@ export function useProjectOrder(config:WorkerConfig,kind:Kind,pool:Card[]) {
     return ()=>{generation.current++;};
   },[config.Endpoint,config.ApiKey,kind]);
   async function open() {
-    const id=generation.current; setBusy(true); setMessage("");
+    const id=++generation.current; setBusy(true); setMessage("");
     try {const current=await readRank(config,kind);if(id===generation.current){setRanking(current);setEditing(true);}}
     catch(e){if(id===generation.current)setMessage((e as Error).message);}
     finally{if(id===generation.current)setBusy(false);}

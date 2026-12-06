@@ -594,9 +594,11 @@ export default function FinancesView({
     const rangeMonths = {min: filterData.scope.from.slice(0,7), max: filterData.scope.to.slice(0,7)};
     const spendingRail = {value:from.slice(0,7), onChange:pickSpendingMonth, ...rangeMonths};
     const yearly = tab==="expenses" && periodMode({from,to})==="year";
+    const previousMonth=useRef("");
+    useEffect(()=>{if(tab==="expenses" && periodMode({from,to})==="month") previousMonth.current=from.slice(5,7);},[tab,from,to]);
     function chooseCalendar(year:boolean) {
         const anchor=(tab==="weekly"?weeklyMonth:from.slice(0,7)) || latestWeeklyMonth || localToday().slice(0,7);
-        const month=year?undefined:yearly && latestWeeklyMonth.startsWith(anchor.slice(0,4))?Number(latestWeeklyMonth.slice(5,7)):Number(anchor.slice(5,7));
+        const month=year?undefined:Number(yearly && previousMonth.current ? previousMonth.current : anchor.slice(5,7));
         const range=calendarPeriod(Number(anchor.slice(0,4)),month);
         switchSpending("expenses");
         setFrom(range.from);setTo(range.to);

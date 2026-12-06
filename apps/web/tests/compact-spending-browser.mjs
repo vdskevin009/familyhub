@@ -103,6 +103,12 @@ try {
         const filters = page.getByRole("button", { name: /^Filters/ }), filterDialog = page.getByRole("dialog", { name: "Finance filters", exact: true });
         assert.equal(await filterDialog.isVisible(), false);
         const total = await page.locator(".finance-totals").first().innerText();
+        const periods=page.getByRole("group",{name:"Spending period"});
+        await periods.getByRole("button",{name:"Yearly",exact:true}).click();
+        await page.getByRole("region",{name:"Yearly savings"}).waitFor();
+        await periods.getByRole("button",{name:"Monthly",exact:true}).click();
+        await page.getByRole("region",{name:"Monthly savings"}).waitFor();
+        assert.equal(await page.locator(".finance-totals").first().innerText(),total);
         for (let i = 0; i < 3; i++) {
             await click(filters); await bounded(filterDialog); assert.equal(await filters.getAttribute("aria-expanded"), "true");
             await page.keyboard.press("Shift+Tab"); assert.equal(await filterDialog.getByRole("button", { name: "View results" }).evaluate(el => el === document.activeElement), true);
