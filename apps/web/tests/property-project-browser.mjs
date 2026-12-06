@@ -68,8 +68,10 @@ try {
   await filter('Not following').click();assert.equal(await page.locator('.property-card').count(),0);
   await filter('New').click();assert.equal(writes,3);
   await page.getByRole('button',{name:'Adresse fictive a',exact:true}).click();await page.getByRole('dialog').waitFor();await page.getByText('About asking prices',{exact:true}).click();assert.ok(await page.getByRole('dialog').getByText('Saved listings show asking prices. Use completed sales to assess the asking price.').isVisible());await page.keyboard.press('Escape');assert.equal(await page.locator('dialog[open]').count(),0);
-  await page.getByLabel('Compare this property').nth(0).check();await page.getByLabel('Compare this property').nth(1).check();await page.getByRole('button',{name:'Compare (2/3)',exact:true}).click();await page.getByRole('dialog').waitFor();assert.ok(await page.getByText('Below budget',{exact:true}).isVisible());await page.getByRole('button',{name:'Close',exact:true}).click();
-  await page.getByRole('button',{name:'Personal ranking',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:/^Compare \(/}).count(),0);
+  await page.getByRole('checkbox',{name:/^Select/}).nth(0).check();assert.ok(await page.getByRole('button',{name:'Compare (1/3)'}).isDisabled());await page.getByRole('checkbox',{name:/^Select/}).nth(1).check();await page.getByRole('button',{name:'Compare (2/3)',exact:true}).click();await page.getByRole('dialog').waitFor();assert.ok(await page.getByText('Below budget',{exact:true}).isVisible());await page.getByRole('button',{name:'Close',exact:true}).click();
+  await page.getByText('Sort',{exact:true}).press('Enter');
+  await page.getByRole('button',{name:'Edit personal ranking',exact:true}).click();
   const editor=page.getByRole('dialog',{name:'Personal ranking'});
   await editor.getByLabel('Add a listing').selectOption('a');
   await editor.getByLabel('Add a listing').selectOption('b');
@@ -91,6 +93,7 @@ try {
   await editor.waitFor({state:'hidden'});assert.deepEqual(ranking.ids,['b','a']);
   await page.reload();await page.getByRole('button',{name:'New',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('.property-card h2')?.textContent.endsWith(' b'));
+  await page.getByText('Sort',{exact:true}).click();
   await page.getByLabel('Order by').selectOption('entrances');
   await page.waitForFunction(()=>document.querySelector('.property-card h2')?.textContent.endsWith(' b'));
   assert.equal(await page.locator('.property-key-facts').last().getByText('Unknown',{exact:true}).count(),2);

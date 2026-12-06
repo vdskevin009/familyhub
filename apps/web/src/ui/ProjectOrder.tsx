@@ -73,10 +73,11 @@ export function useProjectOrder(config:WorkerConfig,kind:Kind,pool:Card[]) {
     });
   }
   const fields:Field[]=kind==="property"?["rank","price","area","beds","entrances","added"]:["rank","price","mileage","year","added"];
-  const controls=<><div className="project-order">
+  const orderFields=<div className="project-order">
     <label>Order by <select value={field} onChange={e=>{const next=e.target.value as Field;setField(next);setDescending(next==="added"||next==="year");}}>{fields.map(f=><option key={f} value={f}>{labels[f]}</option>)}</select></label>
     <button type="button" onClick={()=>setDescending(!descending)} aria-label={"Sort direction: "+(descending?"descending":"ascending")}>{descending?"Descending":"Ascending"}</button>
-    <button type="button" disabled={busy} onClick={()=>void open()}>Personal ranking</button></div>
+    <button type="button" disabled={busy} onClick={()=>void open()}>{kind==="property" ? "Edit personal ranking" : "Personal ranking"}</button></div>;
+  const controls=<>{kind==="property" ? <details className="property-sort"><summary>Sort</summary>{orderFields}</details> : orderFields}
     {message&&<p role="alert">{message}</p>}
     {editing && ranking && <RankEditor pool={pool} initial={ranking.ids} busy={busy} close={()=>{if(!busy)setEditing(false);}} save={ids=>void save(ids)}/>}</>;
   return {sort,controls};

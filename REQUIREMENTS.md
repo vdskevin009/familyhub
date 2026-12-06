@@ -4,6 +4,8 @@
 
 **Testing.** Claims and Today share the source-status control. Yearly, monthly and weekly Spending use the selected period and currency. Needs review keeps single and similar-transaction editing. Property Search opens on Following. New denotes an undecided listing. Cards show known beds, living area and an explicitly sourced entrance count. Both project catalogues support a private, manually edited ranking independent of follow decisions, observed facts and deal scores. Unknown values sort last. An older worker can display listings but cannot save a personal ranking.
 
+**Claims and Property presentation (#361).** Claims keeps source health in the shared header control. The source panel distinguishes Gmail, Blue Cross and Desjardins, with last complete reads, attempts, and existing actions. Property exposes sort and manual ranking separately, comparison after selection, and the original listing beside its costs. Supporting evidence and the illustration remain available in the detail sheet.
+
 ## FH-FIN-036 — Plaid account import (#336)
 
 **Testing.** The owner can connect selected Canadian institution accounts through Plaid Hosted Link and import their available names, types, currencies and cached current balances into the private Accounts view. Persist encrypted Item credentials on the PC. Retain the reported institution scope, immutable account versions and unknown bank freshness. Store no raw provider identifiers in captures. Individual connection snapshots and the existing financial register remain independently evidenced. The paid-plan transition and production bank authorization remain with the owner. Live acceptance requires a read-back production version for an explicitly authorized institution. [Setup and acceptance](docs/FINANCE-PLAID.md)

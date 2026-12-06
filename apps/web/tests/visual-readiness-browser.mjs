@@ -67,7 +67,7 @@ try {
     // Every collapsed native disclosure in the dialog must remain keyboard-reachable.
     const summaries = await dialog.locator('summary:visible').all();
     assert.ok(summaries.length > 0);
-    const expected = await Promise.all(summaries.map(summary => summary.innerText()));
+    const expected = await Promise.all(summaries.map(summary => summary.textContent.trim()));
     const visited = new Set();
     for (let index = 0; index < 65; index++) {
       await page.keyboard.press('Tab');
@@ -119,14 +119,20 @@ try {
   await details.getByText('Remaining',{exact:true}).first().waitFor();
   await flowPage.keyboard.press('Escape');
   assert.equal(await first.evaluate(element => element === document.activeElement), true);
+  const sourcesButton=flowPage.getByRole('button',{name:/^Sources/});
+  const beforeSources=await sourcesButton.boundingBox();
   const beforeCard = await cards.first().boundingBox();
   let finish;
   nextRefresh = new Promise(resolve => { finish = resolve; });
-  await flowPage.getByRole('button',{name:'Refresh reimbursements',exact:true}).click();
+  await flowPage.getByRole('button',{name:/^Sources/}).click();
+  await flowPage.getByText('More options',{exact:true}).click();
+  await flowPage.getByRole('button',{name:'Refresh saved claims',exact:true}).click();
   const loader = flowPage.getByRole('status',{name:'Loading claim cards',exact:true});
   await loader.waitFor();
   await flowPage.getByRole('status',{name:'Loading amount',exact:true}).waitFor();
   assert.equal(await cards.count(),0,'A refresh masks previous amounts, not only the cold path');
+  const checkingSources=await sourcesButton.boundingBox();
+  assert.ok(Math.abs(checkingSources.y-beforeSources.y)<=1 && Math.abs(checkingSources.height-beforeSources.height)<=1);
   const loadingCard = await loader.locator('.claims-loading-card').first().boundingBox();
   assert.ok(Math.abs(beforeCard.height - loadingCard.height) <= 2,'Skeleton keeps the compact card height');
   finish('fail');
@@ -216,6 +222,7 @@ try {
   syncPage.on('pageerror', error => errors.push(error.message));
   await syncPage.goto(base + '?view=reimbursements'); await syncPage.locator('.expense-card').first().waitFor();
   await syncPage.getByRole('button', { name: /^Sources/ }).first().click();
+  await syncPage.locator('[data-source="bluecross"] > summary').click();
   const syncStarted = syncPage.waitForRequest(request => request.url() === api + '/bluecross/sync');
   await syncPage.getByRole('button', { name: 'Retry / update Blue Cross', exact: true }).click(); await syncStarted;
   await syncPage.keyboard.press('Escape');
