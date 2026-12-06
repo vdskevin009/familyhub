@@ -167,7 +167,9 @@ try {
     assert.equal(await sync.getByRole('button',{name:'Apply Blue Cross'}).count(),0);
     await sync.getByText(/Last complete read:/).waitFor();
     await sync.getByText(/Last attempt:/).waitFor();
-    assert.notEqual(await sync.getByText(/Last complete read:/).textContent(),await sync.getByText(/Last attempt:/).textContent());
+    const expectedDates = await page.evaluate(([success, attempt]) => [success, attempt].map(value => new Date(value).toLocaleString('en-CA')), [lastSuccess, lastAttempt]);
+    assert.equal(await sync.getByText(/Last complete read:/).innerText(),'Last complete read: '+expectedDates[0]);
+    assert.equal(await sync.getByText(/Last attempt:/).innerText(),'Last attempt: '+expectedDates[1]);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await page.screenshot({path:join(output,`bluecross-${state}-${width}.png`),fullPage:true,animations:'disabled'});
     assert.equal(posts.length,3,'Viewing an error must not trigger login, collection or apply');

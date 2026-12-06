@@ -100,6 +100,10 @@ try {
       const sources=analysis.getByText('Price and fee sources',{exact:true}).locator('..');
       assert.equal(await sources.getAttribute('open'),null);
       assert.equal(await analysis.getByRole('link',{name:'View listing',exact:true}).getAttribute('href'),rows[0].url);
+      const costs=analysis.locator('.property-costs > div');
+      assert.match(await costs.nth(0).innerText(),/Asking price\s+\$530,000/);
+      assert.match(await costs.nth(1).innerText(),/Monthly strata fees\s+\$350/);
+      await dialog.screenshot({path:out+'/property-overview-'+width+'.png',animations:'disabled'});
       await analysis.getByText('Listing image',{exact:true}).click();
     }
     const photo=analysis.getByRole('img',{name:/Listing photo/});

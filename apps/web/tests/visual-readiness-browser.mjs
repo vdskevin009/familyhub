@@ -67,7 +67,7 @@ try {
     // Every collapsed native disclosure in the dialog must remain keyboard-reachable.
     const summaries = await dialog.locator('summary:visible').all();
     assert.ok(summaries.length > 0);
-    const expected = await Promise.all(summaries.map(summary => summary.textContent.trim()));
+    const expected = await Promise.all(summaries.map(summary => summary.textContent()));
     const visited = new Set();
     for (let index = 0; index < 65; index++) {
       await page.keyboard.press('Tab');

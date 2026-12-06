@@ -2,7 +2,7 @@ import { useOfferTime } from './useOfferTime';
 import type { PropertyCard } from '../property-api';
 import type { VehicleCard } from '../vehicle-api';
 import type { Evidence } from '../../../worker/src/property-model';
-import { criteriaLabel, currentFact, localDay, projectDecision, vehicleAsks } from '../opportunity-analysis';
+import { criteriaLabel, currentFact, localDay, priceQualification, projectDecision, vehicleAsks } from '../opportunity-analysis';
 import { PropertyFacts } from "./PropertyFacts";
 import { ComparableSales } from './ComparableSales';
 import { ListingPhoto } from './ListingPhoto';
@@ -58,8 +58,8 @@ export function OpportunityDossier(props:Props) {
 
     {props.kind === "property" && <>
       <dl className="property-costs">
-        <div><dt>Asking price</dt><dd>{card.priceCad.value == null ? "Unknown" : money(card.priceCad.value)}</dd></div>
-        <div><dt>Monthly strata fees</dt><dd>{props.card.monthlyStrataFeeCad?.value == null ? "Unknown" : money(props.card.monthlyStrataFeeCad.value)}</dd></div>
+        <div><dt>Asking price</dt><dd>{card.priceCad.value == null ? "Unknown" : money(card.priceCad.value)}</dd>{priceQualification(card.priceCad,at) && <dd className="cost-observation">{priceQualification(card.priceCad,at)}</dd>}</div>
+        <div><dt>Monthly strata fees</dt><dd>{props.card.monthlyStrataFeeCad?.value == null ? "Unknown" : money(props.card.monthlyStrataFeeCad.value)}</dd>{props.card.monthlyStrataFeeCad?.value != null && !currentFact(props.card.monthlyStrataFeeCad,at) && <dd className="cost-observation">Reconfirm fee</dd>}</div>
       </dl>
       {/^https?:\/\//i.test(card.url) && <a className="property-listing-link" href={card.url} target="_blank" rel="noopener noreferrer">View listing</a>}
       <PropertyFacts card={props.card}/>

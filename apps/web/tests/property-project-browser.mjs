@@ -44,6 +44,8 @@ try {
   const all=await filters.getByRole('button',{name:'Following',exact:true}).boundingBox(), last=await filters.getByRole('button',{name:'Not following',exact:true}).boundingBox();
   assert.ok(Math.abs(all.width-last.width)<=1 && Math.abs(last.x+last.width-bounds.x-bounds.width)<=1);
   releaseInitial();await page.getByText('No followed properties.').waitFor();assert.equal(await filters.getByRole('button',{name:'Following',exact:true}).getAttribute('aria-pressed'),'true');await filters.getByRole('button',{name:'New',exact:true}).click();await page.locator('article.property-card').first().waitFor();assert.equal(await page.locator('article.property-card').count(),2);assert.equal(writes,0);
+  const firstCard = await page.locator('article.property-card').first().boundingBox();
+  assert.ok(firstCard.y < 844, 'The first listing starts in the viewport');
   assert.deepEqual(await page.locator('article.property-card h2').allTextContents(), ['Adresse fictive a','Adresse fictive b']);
   assert.equal(await page.getByText('Illustration · No listing photo',{exact:true}).count(),2);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
