@@ -126,3 +126,42 @@ test("a separate entrance is not evidence of an entrance count",()=>{
   assert.equal(propertyCard({...fixture(),entranceCount:fact(2)}).entranceCount?.value,2);
   assert.throws(()=>validateProperty({...fixture(),entranceCount:fact(1.5)}));
 });
+
+test("section edits migrate legacy slots and stay independent across decisions and catalogues",async t=>{
+ const directory=await mkdtemp(join(tmpdir(),"fh-sections-"));
+ const properties=new ProjectRanking(join(directory,"property")),vehicles=new ProjectRanking(join(directory,"vehicle"));
+ const ids=["a","b","c","d","e","f"];
+ const groups=["following","none","not-following"] as const;
+ const catalogue={cards:ids.map((listingId,i)=>({listingId,followStatus:groups[i%3] as typeof groups[number]})),
+   followingHistory:[] as {listingId:string;revision:number;followed:boolean;followStatus:typeof groups[number]}[]};
+ async function save(group:typeof groups[number],order:string[],token:string) {
+   return properties.saveSection({section:group,ids:order,token},async()=>catalogue);
+ }
+ await properties.save({expectedRevision:0,ids},new Set(ids));
+ const old=await properties.view(catalogue);
+ assert.deepEqual(old.sections.following.ids,["a","d"]);
+ assert.deepEqual(old.sections.none.ids,["b","e"]);
+ assert.deepEqual(old.sections["not-following"].ids,["c","f"]);
+ const changed=await save("following",["d","a"],old.sections.following.token);
+ assert.deepEqual(changed.ids,["d","b","c","a","e","f"]);
+ await assert.rejects(save("following",["a","d"],old.sections.following.token),/changed/);
+ await assert.rejects(save("none",["b","c"],old.sections.none.token),/changed/);
+ const after=await save("none",["e","b"],old.sections.none.token);
+ assert.deepEqual(after.sections.following.ids,["d","a"]);
+ assert.deepEqual(after.sections["not-following"],old.sections["not-following"]);
+ const reopened=await new ProjectRanking(join(directory,"property")).view(catalogue);
+ assert.deepEqual(reopened,after);
+ assert.deepEqual((await vehicles.view(catalogue)).ids,[]);
+ await assert.rejects(properties.save({expectedRevision:after.revision,ids:["a"]},new Set(ids)),/changed/);
+ catalogue.cards[0].followStatus="not-following";
+ catalogue.followingHistory.push({listingId:"a",revision:1,followed:false,followStatus:"not-following"});
+ const moved=await properties.view(catalogue);
+ assert.deepEqual(moved.sections["not-following"].ids,["c","f"]);
+ assert.ok(moved.sections["not-following"].members.includes("a"));
+ assert.deepEqual(moved.sections.following.ids,["d"]);
+ await assert.rejects(save("not-following",["a","c","f"],after.sections["not-following"].token),/changed/);
+ catalogue.cards[0].followStatus="following";
+ catalogue.followingHistory.push({listingId:"a",revision:2,followed:true,followStatus:"following"});
+ assert.deepEqual((await properties.view(catalogue)).sections.following.ids,["d"]);
+ assert.deepEqual((await properties.view(catalogue)).sections.none.ids,["e","b"]);
+});

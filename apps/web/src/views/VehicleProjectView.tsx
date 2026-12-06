@@ -26,7 +26,7 @@ export default function VehicleProjectView({config,onBack,initialListingId}:{con
  async function compare(){if(locked.current||selected.length<2)return;locked.current=true;const id=generation.current;setBusy(true);setError('');try{const c=await compareVehicles(config,selected);if(generation.current===id)setComparison(c);}catch(e){if(generation.current===id)setError((e as Error).message);}finally{if(generation.current===id){locked.current=false;setBusy(false);}}}
  const [ratingId,setRatingId]=useState<string|null>(null);
  const pool=snapshot?.cards??[];
- const order=useProjectOrder(config,"vehicle",pool);
+ const order=useProjectOrder(config,"vehicle",pool,filter==="followed"?"following":filter==="unfollowed"?"not-following":"none",snapshot?.followingRevision);
  const cards=order.sort(ratedProjectCards(pool.filter(c=>filter==='all'||(filter==='followed'?c.followed:!c.followed)),pool,at)),current=snapshot?.cards.find(c=>c.listingId===detail);
  const selectedRating=cards.find(({card})=>card.listingId===ratingId);
  return <section className="property-project vehicle-project"><button className="property-back" onClick={onBack}><ArrowLeft size={16}/> Projects</button><header className="property-heading"><div><h1>Vehicles</h1></div><button aria-label="Refresh vehicles" disabled={busy} onClick={()=>void reload()}><RefreshCw size={19}/></button></header><ProjectSearchDetails><span>Family SUV</span><span>Metro Vancouver</span><span>Used</span><span>$23K–$30K target before tax</span><span>AWD preferred</span></ProjectSearchDetails>

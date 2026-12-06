@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ProjectDialog } from "./ProjectDialog";
+import { RankEditor } from "./RankEditor";
+import type {RankSection, RankingView} from "../../../worker/src/project-ranking";
 import { workerRequestHeaders } from "../worker-transport";
 import type { WorkerConfig } from "../types";
 import type { PropertyCard } from "../property-api";
@@ -23,44 +24,62 @@ function metric(card:Card, field:Field, ranks:Map<string,number>) {
     case "year": return "title" in card ? card.year.value : null;
   }
 }
-async function readRank(config:WorkerConfig,kind:Kind,change?:{ids:string[];expectedRevision:number}):Promise<Ranking> {
-  const res = await fetch(config.Endpoint.replace(/\/$/,"")+"/"+kind+"-project/personal-ranking",{
+async function readRank(config:WorkerConfig,kind:Kind,change?:{ids:string[]; token:string; section:RankSection}, legacy=false):Promise<Ranking & {sections?:RankingView["sections"]}> {
+  const root=config.Endpoint.replace(/\/$/,"")+"/"+kind+"-project/personal-ranking";
+  const res=await fetch(root+(legacy?"":"/sections"),{
     method:change?"POST":"GET",headers:workerRequestHeaders(config,!!change),body:change?JSON.stringify(change):undefined,
     signal:AbortSignal.timeout(12000),cache:"no-store"});
-  if (!res.ok) throw Error(res.status===409?"Personal ranking changed. Reopen it before saving.":"Personal ranking unavailable. Check the paired PC.");
-  const result = await res.json();
-  if (!result || !Number.isSafeInteger(result.revision) || result.revision<0 || !Array.isArray(result.ids) ||
-      !result.ids.every((id:unknown)=>typeof id==="string") || new Set(result.ids).size!==result.ids.length) throw Error("Personal ranking could not be verified.");
+  if (res.status===404 && !change && !legacy) return readRank(config,kind,undefined,true);
+  if (!res.ok) throw Error(res.status===409?"Listings or ranking changed. Reopen the ranking to review.":"Personal ranking unavailable. Check the paired PC.");
+  const result=await res.json();
+  const ids=(v:unknown):v is string[]=>Array.isArray(v) && v.every(id=>typeof id==="string") && new Set(v).size===v.length;
+  if (!result || !Number.isSafeInteger(result.revision) || result.revision<0 || !ids(result.ids) ||
+    (!legacy && !["following","none","not-following"].every(key=>{
+      const group=result.sections?.[key];
+      return group && ids(group.ids) && ids(group.members) && group.ids.every((id:string)=>group.members.includes(id)) &&
+        typeof group.token==="string" && /^[a-f0-9]{64}$/.test(group.token);
+    }))) throw Error("Personal ranking could not be verified.");
   return result;
 }
-export function useProjectOrder(config:WorkerConfig,kind:Kind,pool:Card[]) {
+export function useProjectOrder(config:WorkerConfig,kind:Kind,pool:Card[],initialSection:RankSection,followingRevision:number|undefined) {
   const [field,setField]=useState<Field>("rank"), [descending,setDescending]=useState(false);
-  const [ranking,setRanking]=useState<Ranking|null>(null), [editing,setEditing]=useState(false);
+  const [ranking,setRanking]=useState<Awaited<ReturnType<typeof readRank>>|null>(null), [editing,setEditing]=useState(false);
   const [message,setMessage]=useState(""),[busy,setBusy]=useState(false);
-  const generation=useRef(0);
+  const generation=useRef(0), pending=useRef(false);
   useEffect(()=>{
     const id=++generation.current;
-    setRanking(null);setEditing(false);setBusy(false);setMessage("");
-    if(config.Endpoint && config.ApiKey) readRank(config,kind).then(result=>{if(id===generation.current)setRanking(result);}).catch(()=>{});
+    pending.current=false;setRanking(null);setEditing(false);setBusy(false);setMessage("");
+    if(config.Endpoint && config.ApiKey && followingRevision!==undefined) readRank(config,kind).then(result=>{if(id===generation.current)setRanking(result);}).catch(()=>{});
     return ()=>{generation.current++;};
-  },[config.Endpoint,config.ApiKey,kind]);
+  },[config.Endpoint,config.ApiKey,kind,followingRevision]);
   async function open() {
-    const id=++generation.current; setBusy(true); setMessage("");
-    try {const current=await readRank(config,kind);if(id===generation.current){setRanking(current);setEditing(true);}}
+    if(pending.current)return;
+    const id=++generation.current; pending.current=true;setBusy(true); setMessage("");
+    try {const current=await readRank(config,kind);if(id===generation.current){
+      setRanking(current);
+      if(!current.sections)throw Error("Update the paired PC to edit section rankings.");
+      const byId=new Map(pool.map(card=>[card.listingId,card.followStatus??(card.followed?"following":"none")]));
+      if(Object.entries(current.sections).some(([section,group])=>group.members.some(id=>byId.get(id)!==section)) ||
+        Object.values(current.sections).reduce((n,group)=>n+group.members.length,0)!==byId.size)
+        throw Error("Listings changed. Refresh the catalogue before editing.");
+      setEditing(true);
+    }}
     catch(e){if(id===generation.current)setMessage((e as Error).message);}
-    finally{if(id===generation.current)setBusy(false);}
+    finally{if(id===generation.current){pending.current=false;setBusy(false);}}
   }
-  async function save(ids:string[]) {
-    if (!ranking || busy) return;
-    const id=generation.current; setBusy(true);setMessage("");
+  async function save(section:RankSection,ids:string[]) {
+    if (!ranking?.sections || pending.current) return;
+    const id=generation.current;pending.current=true;setBusy(true);setMessage("");
     try {
-      const stored=await readRank(config,kind,{ids,expectedRevision:ranking.revision});
+      const stored=await readRank(config,kind,{ids,token:ranking.sections[section].token,section});
       const current=await readRank(config,kind);
       if(id!==generation.current)return;
-      setRanking(current);setEditing(false);
-      if(stored.revision!==current.revision || JSON.stringify(current.ids)!==JSON.stringify(ids)) throw Error("Personal ranking changed. Reopen it to review.");
+      setRanking(current);
+      if(!current.sections || current.sections[section].token!==stored.sections?.[section].token ||
+          JSON.stringify(current.sections[section].ids)!==JSON.stringify(ids)) throw Error("Ranking changed. Reopen it to review.");
+      setEditing(false);
     } catch(e){if(id===generation.current){setEditing(false);setMessage((e as Error).message);}}
-    finally{if(id===generation.current)setBusy(false);}
+    finally{if(id===generation.current){pending.current=false;setBusy(false);}}
   }
   const ranks=new Map((ranking?.ids??[]).map((id,i)=>[id,i]));
   function sort<T extends {card:Card}>(rows:T[]) {
@@ -79,25 +98,6 @@ export function useProjectOrder(config:WorkerConfig,kind:Kind,pool:Card[]) {
     <button type="button" disabled={busy} onClick={()=>void open()}>{kind==="property" ? "Edit personal ranking" : "Personal ranking"}</button></div>;
   const controls=<>{kind==="property" ? <details className="property-sort"><summary>Sort</summary>{orderFields}</details> : orderFields}
     {message&&<p role="alert">{message}</p>}
-    {editing && ranking && <RankEditor pool={pool} initial={ranking.ids} busy={busy} close={()=>{if(!busy)setEditing(false);}} save={ids=>void save(ids)}/>}</>;
+    {editing && ranking?.sections && <RankEditor names={new Map(pool.map(c=>[c.listingId,title(c)]))} groups={ranking.sections} initialSection={initialSection} busy={busy} close={()=>{if(!pending.current)setEditing(false);}} save={(section,ids)=>void save(section,ids)}/>}</>;
   return {sort,controls};
-}
-function RankEditor({pool,initial,busy,close,save}:{pool:Card[];initial:string[];busy:boolean;close:()=>void;save:(ids:string[])=>void}) {
-  const [ids,setIds]=useState(initial);
-  const drag=useRef<string|null>(null);
-  const names=new Map(pool.map(c=>[c.listingId,title(c)]));
-  function move(id:string,before:string) {
-    setIds(previous=>{const next=[...previous],source=next.indexOf(id),target=next.indexOf(before);if(source<0||target<0)return previous;next.splice(source,1);next.splice(target,0,id);return next;});
-  }
-  return <ProjectDialog title="Personal ranking" onClose={close}>
-    <fieldset disabled={busy} className="rank-editor"><legend>Preferred listings</legend>
-    <ol>{ids.map((id,i)=><li key={id} data-rank-id={id}><strong>{names.get(id)??"Unavailable listing"}</strong>
-      <span className="rank-handle" aria-hidden="true" onPointerDown={e=>{drag.current=id;e.currentTarget.setPointerCapture(e.pointerId);}}
-       onPointerCancel={()=>{drag.current=null;}} onPointerUp={e=>{const target=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>("[data-rank-id]")?.dataset.rankId;if(drag.current===id&&target)move(id,target);drag.current=null;}}>⠿</span>
-      <button type="button" disabled={i===0} onClick={()=>move(id,ids[i-1])} aria-label={"Move up "+names.get(id)}>↑</button>
-      <button type="button" disabled={i===ids.length-1} onClick={()=>move(id,ids[i+1])} aria-label={"Move down "+names.get(id)}>↓</button>
-      <button type="button" onClick={()=>setIds(ids.filter(v=>v!==id))} aria-label={"Remove "+names.get(id)}>Remove</button></li>)}</ol>
-    <label>Add a listing <select value="" onChange={e=>{const id=e.target.value;if(id)setIds([...ids,id]);}}><option value="">Choose a listing</option>{pool.filter(c=>!ids.includes(c.listingId)).map(c=><option key={c.listingId} value={c.listingId}>{title(c)}</option>)}</select></label>
-    <button type="button" disabled={JSON.stringify(initial)===JSON.stringify(ids)} onClick={()=>save(ids)}>{busy?"Saving…":"Save personal ranking"}</button></fieldset>
-  </ProjectDialog>;
 }

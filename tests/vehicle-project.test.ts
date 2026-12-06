@@ -55,7 +55,7 @@ test('following survives sold/unknown transitions and restarts; vanished listing
  let state=await new VehicleStore(dir).read(new Date(sold.observedAt));assert.equal(state.cards[0].followed,true);assert.equal(state.cards[0].status,'sold');assert.equal(state.cards[0].available,false);assert.equal(state.cards[0].changes[0].after,'sold');
  const unknown={...fixture(),id:'unknown-1',observedAt:'2026-11-18T10:00:00Z',status:'unknown',statusEvidence:fact(null)};await s.ingest(unknown);
  state=await s.read();assert.equal(state.cards[0].status,'unknown');assert.equal(state.cards[0].followed,true);assert.equal(state.observations.length,3);
- await s.setFollowing({requestId:'follow-2',listingId:'synthetic-listing',followed:false,expectedRevision:1});state=await s.read();assert.equal(state.cards[0].followed,false);assert.equal(state.followingHistory.length,2);
+ await s.setFollowing({requestId:'follow-2',listingId:'synthetic-listing',followed:false,expectedRevision:1});state=await s.read();assert.equal(state.cards[0].followed,false);assert.equal(state.cards[0].followStatus,"not-following");assert.equal(state.followingHistory.length,2);
 });
 test('following optimistic concurrency and request replay prevent lost manual choices',async()=>{
  const s=new VehicleStore(await mkdtemp(join(tmpdir(),'fh-vehicle-concurrent-')));await s.ingest(fixture());const decision={requestId:'request-1',listingId:'synthetic-listing',followed:true,expectedRevision:0};

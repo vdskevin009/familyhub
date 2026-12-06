@@ -378,9 +378,21 @@ const server = createServer(async (request, response) => {
 
   const parts = pathParts(request.url);
   try {
+    if ((parts[0] === "vehicle-project" || parts[0] === "property-project") && parts.length===3 && parts[1]==="personal-ranking" && parts[2]==="sections") {
+      const kind=parts[0], ranking=rankings[kind];
+      const catalogue=()=>kind==="vehicle-project" ? vehicleStore.read() : propertyStore.read();
+      if (request.method==="GET") {json(response,200,await ranking.view(await catalogue()),origin);return;}
+      if (request.method==="POST") {json(response,200,await ranking.saveSection(await readJson(request,360_000),catalogue),origin);return;}
+    }
     if ((parts[0] === "vehicle-project" || parts[0] === "property-project") && parts.length === 2 && parts[1] === "personal-ranking") {
       const ranking = rankings[parts[0]];
-      if (request.method === "GET") { json(response, 200, await ranking.read(), origin); return; }
+      if (request.method === "GET") {
+        const saved=await ranking.read();
+        if (!saved.sections) {json(response,200,saved,origin);return;}
+        const store=parts[0]==="vehicle-project"?vehicleStore:propertyStore;
+        const {ids,revision}=await ranking.view(await store.read());
+        json(response,200,{ids,revision},origin);return;
+      }
       if (request.method === "POST") {
         const store = parts[0] === "vehicle-project" ? vehicleStore : propertyStore;
         const input = await readJson(request, 360_000);

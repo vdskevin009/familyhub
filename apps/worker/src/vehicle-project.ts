@@ -30,7 +30,9 @@ export class VehicleStore {
         if(o.priceCad.value!==prev.priceCad.value)items.push({field:'priceCad',before:prev.priceCad.value,after:o.priceCad.value,observationId:o.id,observedAt:o.observedAt,sourceUrl:o.priceCad.sourceUrl??o.url});
         return items;
       });
-      return {...vehicleCard(p,now),...listingDates(history,now),firstObservedAt:history[0].observedAt,followed:decisions.get(p.listingId)?.followed??false,changes};
+      const decision=decisions.get(p.listingId);
+      const followStatus: "none"|"following"|"not-following" = !decision ? "none" : decision.followed ? "following" : "not-following";
+      return {followStatus,...vehicleCard(p,now),...listingDates(history,now),firstObservedAt:history[0].observedAt,followed:decisions.get(p.listingId)?.followed??false,changes};
     });
     return {observations,cards,followingHistory,followingRevision:followingHistory.length};
   }
