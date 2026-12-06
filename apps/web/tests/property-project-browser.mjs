@@ -24,13 +24,28 @@ try {
   const at=new Date().toISOString(),fact=value=>({value,sourceUrl:value===null?null:'https://example.com/listing',checkedAt:value===null?null:at,note:'Synthetic evidence'});
   const card=(id)=>({id,listingId:id,observedAt:at,address:'Adresse fictive '+id,url:'https://example.com/listing',status:'active',statusEvidence:fact('active'),priceCad:fact(1500000),firstObservedAt:id==='a'?at:new Date(Date.parse(at)-86400000).toISOString(),entranceCount:fact(id==='b'?2:null),livingAreaSqFt:fact(id==='b'?1400:null),bedrooms:fact(3),lowerLonsdale:fact(true),separateEntrances:fact(id==='a'?true:null),airbnb:{status:'unknown',evidence:[]},followStatus:'none',followed:false,changes:[]});
   const cards=[card('b'),card('a')];let revision=0,mode='ready',writes=0; let releaseInitial; const initialGate=new Promise(resolve=>releaseInitial=resolve);
-  nativeWorker=await rankingFixture("property",cards);
+  const worker=nativeWorker=await rankingFixture("property",cards);
+  let coverPhotoVersions={};
   await page.route('https://synthetic-worker.invalid/**',async route=>{
-   const path=new URL(route.request().url()).pathname;
-   if(path.startsWith('/property-project/personal-ranking'))return nativeWorker.route(route);
+   const url=new URL(route.request().url()), path=url.pathname;
+   if(path==='/property-project/cover-photos'){
+    const input=route.request().method()==='POST'?route.request().postDataJSON():undefined;
+    const result=await worker.request('/cover-photos'+url.search,input);
+    const body=Buffer.from(await result.arrayBuffer());
+    if(input && result.ok){
+      // Read back the real worker before completing an edit. Ordinary browser
+      // catalogue reads use this last confirmed state, including during teardown.
+      ({coverPhotoVersions}=await (await worker.request('')).json());
+    }
+    return route.fulfill({status:result.status,contentType:result.headers.get('content-type'),body});
+   }
+   if(path.startsWith('/property-project/personal-ranking'))return worker.route(route);
    if(path==='/property-project/following'){writes++;const input=route.request().postDataJSON();assert.equal((await nativeWorker.request("/following",input)).status,200);if(input.expectedRevision!==revision)return route.fulfill({status:409,json:{error:'Conflict'}});assert.ok(['none','following','not-following'].includes(input.followStatus));Object.assign(cards.find(c=>c.listingId===input.listingId),{followStatus:input.followStatus,followed:input.followStatus==='following'});revision++;return route.fulfill({json:{revision}});}
    if(path==='/property-project/comparison')return route.fulfill({json:{items:[...cards].reverse().map(c=>({...c,budgetHeadroomCad:200000,askingPriceReductionCad:0}))}});
-   if(path==='/property-project'){await initialGate;return route.fulfill({status:mode==='offline'?503:200,json:{cards:mode==='empty'?[]:cards,followingRevision:revision}});}
+   if(path==='/property-project'){
+    await initialGate;
+    return route.fulfill({status:mode==='offline'?503:200,json:{cards:mode==='empty'?[]:cards,followingRevision:revision,coverPhotoVersions}});
+   }
    return route.fulfill({json:{status:'ok',capabilities:[],items:[],records:[],jobs:[],state:'idle'}});
   });
   await page.goto(base+'?view=projects');await page.getByRole('button',{name:'Property search',exact:true}).click();await page.getByRole('status',{name:'Loading properties'}).waitFor();
@@ -69,6 +84,50 @@ try {
   await filter('Not following').click();assert.equal(await page.locator('.property-card').count(),0);
   await filter('New').click();assert.equal(writes,3);
   await page.getByRole('button',{name:'Adresse fictive a',exact:true}).click();await page.getByRole('dialog').waitFor();await page.getByText('About asking prices',{exact:true}).click();assert.ok(await page.getByRole('dialog').getByText('Saved listings show asking prices. Use completed sales to assess the asking price.').isVisible());await page.keyboard.press('Escape');assert.equal(await page.locator('dialog[open]').count(),0);
+  if(width===390){
+   const open=()=>page.getByRole('button',{name:'Adresse fictive a',exact:true}).click();
+   const dialog=page.getByRole('dialog',{name:'Adresse fictive a'});
+   const input=dialog.getByLabel('Cover photo file');
+   const image=page.getByRole('img',{name:'Cover photo · Adresse fictive a'});
+   const jpegRoute='/cover-photos?listingId=a';
+   const savedVersion=async()=>(await (await nativeWorker.request('')).json()).coverPhotoVersions.a;
+   const upload=async width=>{
+    const data=await page.evaluate(width=>{
+     const canvas=document.createElement('canvas');
+     canvas.width=width;canvas.height=80;
+     const ctx=canvas.getContext('2d');ctx.fillStyle='#135b7e';ctx.fillRect(0,0,width,80);
+     return canvas.toDataURL('image/png').split(',')[1];
+    },width);
+    await input.setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
+    await dialog.getByText('Cover photo saved.',{exact:true}).waitFor();
+   };
+   await open();
+   await input.setInputFiles({name:'bad.png',mimeType:'image/png',buffer:Buffer.from('not an image')});
+   await dialog.getByRole('alert').getByText('This photo could not be opened.').waitFor();
+   await upload(1400);
+   const first=await savedVersion();
+   assert.ok(first);
+   await page.keyboard.press('Escape');
+   assert.equal(await image.evaluate(async img=>{await img.decode();return img.naturalWidth;}),1280);
+   await open();
+   await dialog.getByRole('button',{name:'Replace cover photo'}).waitFor();
+   await upload(150);
+   assert.notEqual(await savedVersion(),first);
+   assert.equal((await nativeWorker.request(jpegRoute)).headers.get('cache-control'),'private, no-store');
+   await page.keyboard.press('Escape');
+   const update={...cards[1],id:'fresh-property-a',observedAt:new Date(Date.parse(at)+1).toISOString()};
+   assert.equal((await worker.request('/observations',update)).status,200);
+   ({coverPhotoVersions}=await (await worker.request('')).json());
+   await page.reload();await filter('New').click();
+   assert.equal(await image.evaluate(async img=>{await img.decode();return img.naturalWidth;}),150);
+   assert.equal(await page.getByText('Illustration · No listing photo',{exact:true}).count(),1);
+   await open();
+   await dialog.getByRole('button',{name:'Remove cover photo'}).click();
+   await dialog.getByText('Cover photo removed.',{exact:true}).waitFor();
+   assert.equal((await nativeWorker.request(jpegRoute)).status,404);
+   await page.keyboard.press('Escape');
+   assert.equal(await page.getByText('Illustration · No listing photo',{exact:true}).count(),2);
+  }
   assert.equal(await page.getByRole('button',{name:/^Compare \(/}).count(),0);
   await page.getByRole('checkbox',{name:/^Select/}).nth(0).check();assert.ok(await page.getByRole('button',{name:'Compare (1/3)'}).isDisabled());await page.getByRole('checkbox',{name:/^Select/}).nth(1).check();await page.getByRole('button',{name:'Compare (2/3)',exact:true}).click();await page.getByRole('dialog').waitFor();assert.ok(await page.getByText('Below budget',{exact:true}).isVisible());await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.getByText('Sort',{exact:true}).press('Enter');
@@ -103,5 +162,5 @@ try {
   if(width===390)await checkPopulatedSections(page,"property",nativeWorker,cards[0]);
   assert.deepEqual(errors,[]);await context.close();await nativeWorker.close();nativeWorker=null;
  }
- console.log('Property UI passed: mobile/desktop, following, filtering, evidence dialog, comparison, offline preservation, empty, navigation/back.');
+ console.log('Property UI passed: mobile/desktop, cover photo upload and persistence, following, filtering, evidence dialog, comparison, offline preservation, empty, navigation/back.');
 }finally{if(nativeWorker)await nativeWorker.close();await browser.close();await new Promise(r=>server.close(r));}

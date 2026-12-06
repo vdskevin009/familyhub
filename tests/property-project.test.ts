@@ -36,6 +36,15 @@ test('isolated worker HTTP respects pairing, origin, payload limits and idempote
   assert.equal((await post({...fixture(),address:'Conflicting address'})).status,409);
   assert.equal((await post({...fixture(),extra:'x'.repeat(33000)})).status,400);
   const state=await (await fetch(endpoint,{headers})).json();assert.equal(state.cards.length,1);assert.equal(state.observations.length,1);
+  assert.deepEqual(state.coverPhotoVersions,{});
+  const covers=endpoint+'/cover-photos', cover=covers+'?listingId=synthetic-listing';
+  assert.equal((await fetch(cover)).status,401);
+  assert.equal((await fetch(cover,{headers:{...headers,origin:'https://evil.example'}})).status,403);
+  const saveCover=(body:unknown)=>fetch(covers,{method:'POST',headers,body:JSON.stringify(body)});
+  assert.equal((await saveCover({listingId:'synthetic-listing',expectedVersion:null,photo:'YWJj'})).status,400);
+  assert.equal((await saveCover({listingId:'unknown-listing',expectedVersion:null,photo:null})).status,400);
+  assert.equal((await saveCover({listingId:'synthetic-listing',expectedVersion:'stale',photo:null})).status,409);
+  assert.equal((await fetch(cover,{headers})).status,404);
   const {promisify}=await import('node:util');const {execFile}=await import('node:child_process');const cli=promisify(execFile);
   const input=join(dir,'input.json');await writeFile(input,JSON.stringify([fixture()]));
   const preview=await cli(process.execPath,['scripts/property-ingest.mjs','--file',input],{windowsHide:true});assert.equal(JSON.parse(preview.stdout).writes,0);

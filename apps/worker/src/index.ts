@@ -2,6 +2,7 @@ import { ProjectSyncRuns, ProjectRunConflict } from "./project-sync.js";
 import { ProjectRanking, RankingConflict } from "./project-ranking.js";
 import { VehicleStore, VehicleConflict, validateVehicle } from "./vehicle-project.js";
 import { PropertyStore, PropertyConflict, validateProperty } from "./property-project.js";
+import { CoverPhotoConflict, coverPhotoRequestBytes, PropertyCoverPhotos } from "./property-cover-photos.js";
 import { FINANCE_REGISTER_CAPABILITY, readFinanceRegisterBindings } from "./finance-register-bindings.js";
 import { FinanceSourceExpensesStore, SourceExpensesConflict } from "./finance-source-expenses-store.js";
 import { SOURCE_EXPENSES_CAPABILITY, SOURCE_EXPENSES_LIMITS, SourceExpensesError } from "./finance-source-expenses-model.js";
@@ -107,6 +108,7 @@ const savingsDirectory = join(stateDir, "savings");
 const savingsLibrary = new SavingsLibrary(join(savingsDirectory, "household-contracts.json"));
 const vehicleStore = new VehicleStore(join(stateDir, "vehicle-project", "evidence"));
 const propertyStore = new PropertyStore(join(stateDir, "property-project", "evidence"));
+const propertyCovers = new PropertyCoverPhotos(join(stateDir, "property-project", "cover-photos"));
 const rankings = { "property-project": new ProjectRanking(join(stateDir, "property-project")), "vehicle-project": new ProjectRanking(join(stateDir, "vehicle-project")) };
 const vehicleSync = new ProjectSyncRuns("vehicle", join(stateDir,"vehicle-project","sync-runs"), vehicleStore, validateVehicle);
 const propertySync = new ProjectSyncRuns("property", join(stateDir,"property-project","sync-runs"), propertyStore, validateProperty);
@@ -423,7 +425,37 @@ const server = createServer(async (request, response) => {
       }
       if (parts.length === 2 && parts[1] === "comparison" && request.method === "POST") { json(response,200,await propertyStore.compare(await readJson(request,2_000)),origin);return; }
       if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await propertyStore.setFollowing(await readJson(request,2_000),(state,id)=>rankings["property-project"].preserveLegacySections(state,id)),origin);return; }
-      if (parts.length === 1 && request.method === "GET") { json(response,200,await propertySync.snapshot(),origin);return; }
+      if (parts.length === 2 && parts[1] === "cover-photos") {
+        if (request.method === "POST") {
+          try {
+            const result = await propertyCovers.save(await readJson(request, coverPhotoRequestBytes),
+              async id => (await propertyStore.read()).cards.some(card => card.listingId === id));
+            json(response, 200, result, origin);
+          } catch (error) {
+            if (!(error instanceof CoverPhotoConflict)) throw error;
+            json(response, 409, { error: error.message }, origin);
+          }
+          return;
+        }
+        if (request.method === "GET") {
+          const url = new URL(request.url ?? "/", "http://localhost");
+          const photo = await propertyCovers.read(url.searchParams.get("listingId"));
+          if (!photo) { json(response, 404, { error: "Cover photo unavailable." }, origin); return; }
+          if (origin) response.setHeader("Access-Control-Allow-Origin", origin);
+          response.setHeader("Vary", "Origin");
+          response.setHeader("Content-Type", "image/jpeg");
+          response.setHeader("Cache-Control", "private, no-store");
+          response.end(photo);
+          return;
+        }
+      }
+      if (parts.length === 1 && request.method === "GET") {
+        const snapshot = await propertySync.snapshot();
+        const listingIds = [...new Set(snapshot.observations.map(row => row.listingId))];
+        const coverPhotoVersions = await propertyCovers.versions(listingIds).catch(() => undefined);
+        json(response, 200, { ...snapshot, coverPhotoVersions }, origin);
+        return;
+      }
       if (parts.length === 2 && parts[1] === "observations" && request.method === "POST") { json(response,200,await propertySync.ingest(await readJson(request,32_000)),origin);return; }
     }
     if (parts[0] === "mortgage") {

@@ -29,6 +29,12 @@ POST /property-project/comparison accepts two or three distinct listingIds, read
 
 Production release gates: merge latest main, verify isolated private route behavior and synthetic regression suite, integrate owner-approved visual references, connect existing daily search without duplicate schedule, prove ingestion and independent readback, verify UI on phone and exact deployed commit. Changes remain local pending publication authorization.
 
+## Cover photos (#397)
+
+In **Projects → Property search**, open a property's details and choose **Add cover photo**. The same area supports replacement and removal. Choose a JPG, PNG or WebP file up to 20 MB. The browser resizes it to a JPEG up to 1280 pixels on its longest side and discards the original file metadata.
+
+The paired worker stores the resized copy under the listing's stable ID. It serves the image only through the paired connection. The catalogue returns cover versions separately from sourced observations and never carries the image bytes. Refreshing observations or changing follow status leaves the selected cover in place. The card uses the attributed source photo or the existing labelled illustration when the chosen cover is absent or unavailable. Use an image you can reuse.
+
 ## Existing daily research handoff
 
 After the worker release exposes property-project-v1, the existing daily research may prepare a private JSON array of validated observations and call scripts/property-ingest.mjs. Preview (without --apply) performs no requests or writes. Apply requires the existing key file and paired endpoint, verifies health capability and baseline, checks all input conflicts before writing, and independently reads each persisted observation. Lost responses are never blindly replayed. No schedule is installed by this change, and no live handoff has run yet.
