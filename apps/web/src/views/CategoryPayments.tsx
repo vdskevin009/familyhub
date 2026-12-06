@@ -1,3 +1,4 @@
+import { categoryDetailLabel } from "../finance-review";
 import { displayFinanceError } from "../finance-error-copy";
 import { useEffect, useRef, useState } from "react";
 import { useFinanceDialogHistory } from "../use-finance-dialog-history";
@@ -11,11 +12,11 @@ import { decisionCategoryAllowed, expenseCategories, natures, type ExpenseCatego
 
 const money = (cents: number, currency: string) => new Intl.NumberFormat("en-CA", { style: "currency", currency }).format(cents / 100);
 type Summary = ReturnType<typeof summarizeSpending>;
-export type InlineEntry = { id: string; nature: FinanceDecision["nature"]; category: ExpenseCategory };
+export type InlineEntry = { id: string; note?: string; nature: FinanceDecision["nature"]; category: ExpenseCategory };
 export type InlineResult = { done: string[]; error?: string; stale?: boolean };
 
-export default function CategoryPayments({ category, open, summary, state, accounts, account, currency, from, to, onClose, onEdit, onSave, onReload, onUndo }: {
-    category: ExpenseCategory | null; open: boolean; summary: Summary | null; state: FinanceState | null;
+export default function CategoryPayments({ needsReview=false, category, open, summary, state, accounts, account, currency, from, to, onClose, onEdit, onSave, onReload, onUndo }: {
+    needsReview?:boolean; category: ExpenseCategory | null; open: boolean; summary: Summary | null; state: FinanceState | null;
     accounts: FinanceAccount[]; account: string; currency: string; from: string; to: string;
     onClose: () => void; onEdit: (id: string, queueIds: string[]) => void;
     onSave: (entries: InlineEntry[], sameName: boolean, progress: (done: string[]) => void) => Promise<InlineResult>;
@@ -49,7 +50,7 @@ export default function CategoryPayments({ category, open, summary, state, accou
         // Keep failed/conflicted drafts; they still require explicit review or cancellation.
         setSelected(current => current.filter(id => present.has(id) || drafts[id]));
     }, [state?.revision, category]);
-    const label = category ? expenseCategories[category] : "Category";
+    const label = category ? categoryDetailLabel(category) : "Category";
     const entry = (id: string): InlineEntry | undefined => drafts[id] ?? (() => { const r = summary?.rows.find(r => r.id === id); return r && { id, nature: r.nature, category: r.category }; })();
     const entries = selected.map(entry).filter((r): r is InlineEntry => !!r);
     const scopeIds = new Set(entries.flatMap(e => sameName && state ? categoryScope(state, e.id, { ...e, note: state.decisions[e.id]?.note ?? "", updatedAt: "" }).affected.map(r => r.id) : [e.id]));
@@ -95,8 +96,11 @@ export default function CategoryPayments({ category, open, summary, state, accou
         const label = transactionLabel(r);
         return <div className="finance-inline-payment" key={r.id} data-inline-payment={r.id} role="group" aria-label={`${label}, ${r.date}, ${accounts.find(a => a.id === r.accountId)?.name}, ${money(r.outflowCents, r.currency)}`}>
             <label className="finance-payment-choice"><input type="checkbox" data-payment-select={r.id} aria-label={`Select ${label} from ${r.date}`} checked={selected.includes(r.id)} disabled={busy || stale} onChange={e => setSelected(current => e.target.checked ? [...current, r.id] : current.filter(id => id !== r.id))} /><span className="sr-only">Select</span></label>
-            <button className="finance-service" data-payment-id={r.id} disabled={busy || !!Object.keys(drafts).length} onClick={() => { lastRow.current = r.id; onEdit(r.id, ids); }}>
-                <span><strong>{label}</strong><small>{r.date} · {accounts.find(a => a.id === r.accountId)?.name}</small><small>{r.reviewed ? "Confirmed" : "Suggestion"} · View source</small></span><strong>{money(r.outflowCents, r.currency)}</strong>
+            <button type="button" className="finance-service" aria-haspopup="dialog" data-payment-id={r.id} disabled={busy || !!Object.keys(drafts).length} onClick={() => { lastRow.current = r.id; onEdit(r.id, ids); }}>
+                <span className="payment-row-title"><strong>{label}</strong><small>{r.date} · {accounts.find(a => a.id === r.accountId)?.name}</small></span>
+                <strong className="payment-row-amount">{money(r.outflowCents, r.currency)}</strong>
+                <small className="payment-row-state">{r.reviewed ? "Confirmed" : "Suggestion"}</small>
+                <span className="payment-edit-link"><span>Change category</span><span aria-hidden="true">›</span></span>
             </button>
             <div className="finance-payment-edit">
                 <label>Transaction type<select aria-label="Transaction type" disabled={busy || stale} value={d.nature} onChange={e => edit(r.id, { nature: e.target.value as FinanceDecision["nature"] })}>{Object.entries(natures).filter(([key]) => !(key === "expense" && r.outflowCents < 0) && !(key === "refund" && r.outflowCents >= 0)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
@@ -107,9 +111,9 @@ export default function CategoryPayments({ category, open, summary, state, accou
     const undo = state ? financeUndoOptions(state).slice(0, 5) : [];
     return <Sheet open={open} onClose={close} title={"Payments · " + label} wide footer={selected.length > 0 ? <div className="finance-inline-actions"><button type="button" className="button" disabled={busy || stale} onClick={() => void save(false)}>Save</button><button type="button" className="button secondary" disabled={busy || stale} onClick={() => void save(true)}>Save and next</button></div> : undefined}>
         <div className="view-stack finance-category-payments" data-editing={editMode} ref={content}>
-            <div className="finance-category-overview"><p>{rangeLabel({from,to})} · {account ? accounts.find(a=>a.id===account)?.name : "All accounts"}</p>{!savings && <strong>{all.length ? money(all.reduce((sum,r)=>sum+r.outflowCents,0),currency) : "Not established"}</strong>}</div>
-            <label>Search this category<input type="search" value={search} disabled={busy} onChange={e => setSearch(e.target.value)} /></label>
-            <div className="compact-heading"><small>{visible.length} transaction(s) · Amount, highest first</small>{!savings && <strong>{money(summary?.categories.find(c => c.key === category)?.cents ?? 0, currency)}</strong>}<InfoPopover title="Period and editing"><p>{from} to {to} · {account ? accounts.find(a => a.id === account)?.name : "All accounts"} · {currency}</p><p>{savings ? "Savings and investments are excluded from spending. Inflows and outflows stay separate." : "Spending is net of refunds. Transfers and card payments are shown under Excluded from spending."}</p><p>Selections are saved in the order shown, one revision-checked transaction at a time. If an error interrupts the batch, saved rows stay confirmed and the others stay selected. Applying to the same name updates the category on compatible historical transactions without changing their types or notes.</p><p>Historical notes and the audit trail are retained. The filters remain available when you close this list.</p></InfoPopover></div>
+            {!needsReview && <><div className="finance-category-overview"><p>{rangeLabel({from,to})} · {account ? accounts.find(a=>a.id===account)?.name : "All accounts"}</p>{!savings && <strong>{all.length ? money(all.reduce((sum,r)=>sum+r.outflowCents,0),currency) : "Not established"}</strong>}</div>
+            <label>Search this category<input type="search" value={search} disabled={busy} onChange={e => setSearch(e.target.value)} /></label></>}
+            <div className="compact-heading"><small>{visible.length} transaction(s){!needsReview && " · Amount, highest first"}</small>{!needsReview && !savings && <strong>{money(summary?.categories.find(c => c.key === category)?.cents ?? 0, currency)}</strong>}<InfoPopover title="Period and editing"><p>{from} to {to} · {account ? accounts.find(a => a.id === account)?.name : "All accounts"} · {currency}</p><p>{savings ? "Savings and investments are excluded from spending. Inflows and outflows stay separate." : "Spending is net of refunds. Transfers and card payments are shown under Excluded from spending."}</p><p>Selections are saved in the order shown, one revision-checked transaction at a time. If an error interrupts the batch, saved rows stay confirmed and the others stay selected. Applying to the same name updates the category on compatible historical transactions without changing their types or notes.</p><p>Historical notes and the audit trail are retained. The filters remain available when you close this list.</p></InfoPopover></div>
             {savings && <div className="finance-totals"><div><small>Categorized outflows</small><strong>{money(summary?.savings.outgoingCents ?? 0, currency)}</strong></div><div><small>Categorized inflows</small><strong>{money(summary?.savings.incomingCents ?? 0, currency)}</strong></div></div>}
             <fieldset className="finance-inline-toolbar" disabled={busy || stale}>
                 <legend>{selected.length} selection(s){selected.some(id => !queue.includes(id)) ? ` · ${selected.filter(id => !queue.includes(id)).length} outside the list` : ""}</legend>

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { type FinanceState, type FinanceTransaction } from "../apps/worker/src/finance-model";
 import { reconcileFinanceRegister } from "../apps/web/src/finance-register";
-import { weeklySpending } from "../apps/web/src/finance-weekly-spending";
+import { weeklySpending, weeklyToday } from "../apps/web/src/finance-weekly-spending";
 
 function fixture(): FinanceState {
   return {schema:1, revision:"test", importedAt:"2027-01-02", decisions:{}, decisionHistory:[], imports:[], data:{
@@ -72,4 +72,88 @@ test("as-of date caps future data and disconnected coverage ranges never bridge 
   assert.equal(weeklySpending(s,{today:"2026-12-31"}).weeks[3].delta,null);
   s.data!.collectedOn="2026-12-22";assert.equal(weeklySpending(s,options).through,"2026-12-22");
   s.data!.collectedOn="2026-13-77";assert.deepEqual(weeklySpending(s,options).weeks,[]);
+});
+
+function postedPlaid(state:FinanceState, suffix:string, date:string, cents:number, other:Partial<FinanceTransaction>={}) {
+  const fingerprint=suffix.padStart(64,"0");
+  entry(state,"plaid:"+fingerprint,date,cents,"expense",{fingerprint,
+    sources:[{name:"Plaid Transactions",sha256:"a".repeat(64),page:1,record:1}],...other});
+}
+
+test("dated native postings extend the chart without certifying uncovered days or admitting another stream",()=>{
+  const s=fixture();
+  s.data!.scope={from:"2026-11-01",to:"2026-11-19"};
+  s.data!.collectedOn="2026-11-20";
+  s.data!.coverage.forEach(c=>{c.earliest="2026-11-01";c.latest="2027-01-02";});
+  postedPlaid(s,"1","2026-12-03",541);
+  postedPlaid(s,"2","2026-12-04",800,{accountId:"usd",currency:"USD"});
+  postedPlaid(s,"3","2026-12-18",1700,{status:"pending"});
+  postedPlaid(s,"4","2027-01-11",600);
+  entry(s,"unsupported-scope","2026-12-03",9900);
+  const model=weeklySpending(s,{today:"2026-12-15"});
+  assert.equal(model.through,"2026-12-03");
+  assert.deepEqual(model.weeks.map(w=>w.cents),[null,null,null,541]);
+  assert.equal(model.weeks.at(-1)?.limited,true);
+  assert.equal(model.weeks.at(-1)?.delta,null);
+  assert.equal(weeklySpending(s,{currency:"USD",accountId:"usd",today:"2026-12-15"}).weeks.at(-1)?.cents,800);
+  assert.equal(weeklySpending(s,{accountId:"usd",currency:"CAD",today:"2026-12-15"}).through,"2026-11-19");
+  assert.equal(weeklySpending(s,{today:"2026-11-30"}).through,"2026-11-19");
+});
+
+test("only the same account, currency and transaction stream can establish a whole week",()=>{
+  const s=fixture();
+  s.data!.scope={from:"2026-11-01",to:"2026-11-19"}; s.data!.collectedOn="2026-11-20";
+  postedPlaid(s,"1","2026-12-01",137);
+  s.weeklyPlaidWindows=[{accountId:"cad",currency:"CAD",from:"2026-11-02",through:"2026-12-05"}];
+  const last=()=>weeklySpending(s,{accountId:"cad",today:"2026-12-09"}).weeks.at(-1)!;
+  assert.deepEqual([last().to,last().bounded,last().cents],["2026-12-05",true,137]);
+  s.weeklyPlaidWindows[0].currency="USD";
+  assert.equal(last().bounded,false);
+  s.weeklyPlaidWindows[0].currency="CAD";
+  s.weeklyPlaidWindows[0].accountId="usd";
+  assert.equal(last().bounded,false);
+  s.weeklyPlaidWindows[0].accountId="cad";
+  s.weeklyPlaidWindows[0].from="2026-12-04";
+  assert.equal(last().bounded,false);
+  s.weeklyPlaidWindows[0].from="2026-11-02";
+  entry(s,"archive","2026-11-15",19);
+  assert.equal(last().bounded,false,"A Plaid window does not establish legacy stream coverage");
+  postedPlaid(s,"2","2026-12-03",137);
+  s.decisions["plaid:"+"2".padStart(64,"0")].nature="duplicate";
+  postedPlaid(s,"3","2026-12-04",5500);
+  s.decisions["plaid:"+"3".padStart(64,"0")].nature="transfer";
+  assert.equal(last().cents,137);
+});
+
+test("Weekly uses Vancouver civil dates across the permanent 2026 time change",()=>{
+  for (const [utc,expected] of [
+    ["2025-12-01T07:59:59Z","2025-11-30"], ["2025-12-01T08:00:00Z","2025-12-01"],
+    ["2025-07-01T07:00:00Z","2025-07-01"], ["2026-03-08T07:59:59Z","2026-03-07"],
+    ["2026-03-08T10:00:00Z","2026-03-08"], ["2026-12-01T06:59:59Z","2026-11-30"],
+    ["2026-12-01T07:00:00Z","2026-12-01"], ["2026-12-01T07:59:59Z","2026-12-01"],
+  ]) assert.equal(weeklyToday(new Date(utc)),expected,utc);
+});
+
+test("invalid optional proof cannot hide posted activity or advance the display horizon",()=>{
+  const s=fixture();
+  s.data!.scope.to=s.data!.collectedOn="2026-11-20";
+  postedPlaid(s,"1","2026-12-01",124);
+  postedPlaid(s,"2","2026-12-04",124);
+  s.decisions["plaid:"+"2".padStart(64,"0")].nature="duplicate";
+  postedPlaid(s,"3","2026-12-05",981,{sources:[{name:"Plaid Transactions"}]});
+  s.weeklyPlaidWindows=[null,{accountId:"cad",currency:"CAD",from:12,through:"2026-12-15"}] as unknown as FinanceState["weeklyPlaidWindows"];
+  const result=weeklySpending(s,{today:"2026-12-06"});
+  assert.equal(result.through,"2026-12-01");
+  assert.equal(result.weeks.at(-1)?.cents,124);
+  assert.equal(result.weeks.at(-1)?.bounded,false);
+});
+
+test("an empty month between a legacy and a recent Plaid period retains its dates and unknown totals",()=>{
+  const s=fixture();
+  s.data!.scope={from:"2026-10-01",to:"2026-10-19"};
+  s.data!.collectedOn="2026-10-20";
+  postedPlaid(s,"1","2026-12-01",124);
+  const november=weeklySpending(s,{today:"2026-11-30",throughMonth:"2026-11"});
+  assert.equal(november.through,"2026-11-30");
+  assert.ok(november.weeks.every(w=>w.cents===null && !w.bounded && w.delta===null));
 });

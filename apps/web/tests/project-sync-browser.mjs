@@ -120,6 +120,7 @@ async function checkProject(browser, kind) {
     });
     await page.goto(origin+'/familyhub/?view=projects');
     await page.getByRole('button', {name:sectionName[kind], exact:true}).click();
+    if(kind==='property'){await page.getByRole('button',{name:'New',exact:true}).click();await page.locator('.project-sync-compact summary').click();}
     const receipt = page.getByRole('region',{name:'Listing sync'});
     const card = page.locator('.property-card');
     const refresh = page.getByRole('button',{name:kind === 'property' ? 'Refresh properties' : 'Refresh vehicles'});
@@ -137,7 +138,7 @@ async function checkProject(browser, kind) {
     };
     const dates = card.locator('.project-listing-dates');
     await heading('Sync status unknown');
-    await expect(receipt).toContainText('No sync receipt is available to confirm success or failure.');
+    if(kind==='property') await expect(receipt).not.toContainText('No sync receipt'); else await expect(receipt).toContainText('No sync receipt is available to confirm success or failure.');
     await expect(receipt.locator('time')).toHaveCount(0);
 
     // Previously stored listings have no terminal run evidence and no invented publication/change date.
@@ -209,7 +210,7 @@ async function checkProject(browser, kind) {
     await oldShapeRead;
     await heading('Sync status unknown');
     await expect(receipt.locator('time')).toHaveCount(0);
-    await expect(receipt).toContainText('No sync receipt is available to confirm success or failure.');
+    if(kind==='property') await expect(receipt).not.toContainText('No sync receipt'); else await expect(receipt).toContainText('No sync receipt is available to confirm success or failure.');
     await expect(receipt).not.toContainText(/0 new listings/);
     await expect(card).toHaveCount(2);
     await expect(dates).toHaveCount(0);

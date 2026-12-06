@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, open, rename, unlink, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { validateProperty, propertyCard, date, text, type PropertyObservation } from "./property-model.js";
+import { validateProperty, propertyCard, date, text, isPropertyFollowStatus, type PropertyFollowStatus, type PropertyObservation } from "./property-model.js";
 export { validateProperty, propertyCard } from "./property-model.js";
 export class PropertyConflict extends Error {}
 function canonical(v: unknown): string { if(Array.isArray(v))return '['+v.map(canonical).join(',')+']'; if(v && typeof v==='object')return '{'+Object.entries(v).sort(([a],[b])=>a.localeCompare(b)).map(([k,x])=>JSON.stringify(k)+':'+canonical(x)).join(',')+'}'; return JSON.stringify(v); }
@@ -30,7 +30,8 @@ export class PropertyStore {
         if(o.priceCad.value!==prev.priceCad.value)items.push({field:'priceCad',before:prev.priceCad.value,after:o.priceCad.value,observationId:o.id,observedAt:o.observedAt,sourceUrl:o.priceCad.sourceUrl??o.url});
         return items;
       });
-      return {...propertyCard(p,now),...listingDates(history,now),followed:decisions.get(p.listingId)?.followed??false,changes};
+      const followStatus = decisions.get(p.listingId)?.followStatus ?? 'none';
+      return {...propertyCard(p,now),...listingDates(history,now),firstObservedAt:history[0].observedAt,followStatus,followed:followStatus === 'following',changes};
     });
     return {observations,cards,followingHistory,followingRevision:followingHistory.length};
   }
@@ -50,19 +51,22 @@ export class PropertyStore {
         missingCosts:['property-tax','insurance','maintenance','financing','closing-costs']};
     })};
   }
-  async setFollowing(input:unknown) {
+  async setFollowing(input:unknown,beforeMove?:(state:Awaited<ReturnType<PropertyStore["read"]>>,id:string)=>Promise<void>) {
     if(!input || typeof input!=='object')throw Error('Invalid following decision');
-    const v=input as {requestId:string;listingId:string;followed:boolean;expectedRevision:number};
-    if(!text(v.requestId,160)||!text(v.listingId,160)||typeof v.followed!=='boolean'||!Number.isSafeInteger(v.expectedRevision)||v.expectedRevision<0)throw Error('Invalid following decision');
+    const v=input as {requestId:string;listingId:string;followed?:unknown;followStatus?:unknown;expectedRevision:number};
+    const followStatus = decisionStatus(v);
+    if(!text(v.requestId,160)||!text(v.listingId,160)||!Number.isSafeInteger(v.expectedRevision)||v.expectedRevision<0)throw Error('Invalid following decision');
     await mkdir(this.directory,{recursive:true});const lock=join(this.directory,'following.lock');
     try{await mkdir(lock);}catch(e){if((e as NodeJS.ErrnoException).code==='EEXIST')throw new PropertyConflict('Following busy; refresh before retry');throw e;}
     let temp:string|undefined;
     try {
       const state=await this.read();const prior=state.followingHistory.find(d=>d.requestId===v.requestId);
-      if(prior){if(prior.listingId!==v.listingId||prior.followed!==v.followed)throw new PropertyConflict('Following request ID conflict');return {duplicate:true,revision:prior.revision};}
+      if(prior){if(prior.listingId!==v.listingId||prior.followStatus!==followStatus)throw new PropertyConflict('Following request ID conflict');return {duplicate:true,revision:prior.revision};}
       if(state.followingRevision!==v.expectedRevision)throw new PropertyConflict('Following changed; refresh before retry');
-      if(!state.cards.some(c=>c.listingId===v.listingId))throw Error('Unknown listing; no following decision saved');
-      const decision:FollowingDecision={requestId:v.requestId,listingId:v.listingId,followed:v.followed,revision:state.followingRevision+1,recordedAt:new Date().toISOString()};
+      const card=state.cards.find(c=>c.listingId===v.listingId);
+      if(!card)throw Error('Unknown listing; no following decision saved');
+      if(beforeMove && card.followStatus!==followStatus)await beforeMove(state,v.listingId);
+      const decision:FollowingDecision={requestId:v.requestId,listingId:v.listingId,followStatus,followed:followStatus === 'following',revision:state.followingRevision+1,recordedAt:new Date().toISOString()};
       const file=join(this.directory,'following-'+createHash('sha256').update(v.requestId).digest('hex')+'.json');temp=file+'.'+randomUUID()+'.tmp';
       const f=await open(temp,'wx',0o600);try{await f.writeFile(canonical(decision),'utf8');await f.sync();}finally{await f.close();}
       await rename(temp,file);return {duplicate:false,revision:decision.revision};
@@ -81,8 +85,18 @@ export class PropertyStore {
   }
 }
 
-export type FollowingDecision = {requestId:string;listingId:string;followed:boolean;revision:number;recordedAt:string};
+export type FollowingDecision = {requestId:string;listingId:string;followStatus:PropertyFollowStatus;followed:boolean;revision:number;recordedAt:string};
+function decisionStatus(value: {followStatus?:unknown; followed?:unknown}): PropertyFollowStatus {
+  if (value.followStatus === undefined && typeof value.followed === 'boolean') {
+    return value.followed ? 'following' : 'not-following';
+  }
+  if (!isPropertyFollowStatus(value.followStatus) ||
+      (value.followed !== undefined && value.followed !== (value.followStatus === 'following'))) {
+    throw Error('Invalid following decision');
+  }
+  return value.followStatus;
+}
 function validateFollowing(input:unknown):FollowingDecision {
  if(!input||typeof input!=='object')throw Error('Invalid following history');const d=input as FollowingDecision;
- if(!text(d.requestId,160)||!text(d.listingId,160)||typeof d.followed!=='boolean'||!Number.isSafeInteger(d.revision)||d.revision<1||!date(d.recordedAt))throw Error('Invalid following history');return {requestId:d.requestId,listingId:d.listingId,followed:d.followed,revision:d.revision,recordedAt:d.recordedAt};
+ if(!text(d.requestId,160)||!text(d.listingId,160)||typeof d.followed!=='boolean'||!Number.isSafeInteger(d.revision)||d.revision<1||!date(d.recordedAt))throw Error('Invalid following history');return {requestId:d.requestId,listingId:d.listingId,followStatus:decisionStatus(d),followed:d.followed,revision:d.revision,recordedAt:d.recordedAt};
 }

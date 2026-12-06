@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, CircleDollarSign, ExternalLink, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleDollarSign, ExternalLink } from "lucide-react";
 import { dateLabel } from "../domain";
 import { googleBridge } from "../google";
 import { buildInvoiceHistoryCases, excludeAssignedUnmatched, filterInvoiceHistoryCases, filterReimbursementWorkflowCases, healthcareTitle, insurerEvidenceExpenseCases, mergeInvoiceItems, mergeReconciliationHistory, namedInsurerReimbursementAmount, primaryReimbursementAmount, reimbursementActionLabel, reimbursementCaseStatus, reimbursementEvidenceSources, reimbursementInvoicePdfOptions, reimbursementWorkflowStatus, reimbursementWorkflowSummary, secondaryReimbursementAmount } from "../invoice-state";
@@ -8,6 +8,9 @@ import type { HubState } from "../state";
 import type { MatchAssignment, ReconciliationCase, ReimbursementItem, ReimbursementWorkflowStatus, UnmatchedReimbursement } from "../types";
 import { fetchInvoices, fetchBlueCrossStatus, syncBlueCross, fetchDesjardinsStatus, syncDesjardins, manualReconciliationWorkerVersion, setManualMatch, setMatchDecision, setReimbursementWorkflowStatus, setUnmatchedIgnored, testWorker, viewWorkerAttachment, workerVersionAtLeast } from "../worker";
 import type { BlueCrossSyncStatus, BlueCrossSyncResult, DesjardinsSyncStatus, DesjardinsSyncResult } from "../worker";
+import { SourceStatus, useOnline } from "../ui/SourceStatus";
+import GmailSourceReview, { gmailSourceCaption, gmailSyncStatus } from "./GmailSourceReview";
+import type { InvoiceSnapshot } from "../worker";
 import ReconciliationQueue from "./ReconciliationQueue";
 import { manualMatchExpenseId, manualMatchUnavailableReason } from "../reconciliation-triage";
 import ClaimCard, { claimNeedsAttention } from "./ClaimCard";
@@ -84,6 +87,9 @@ export default function ReimbursementsView({ hub }: Props) {
   const [error, setError] = useState("");
   const [refreshError, setRefreshError] = useState("");
   const [invoiceNotice, setInvoiceNotice] = useState<string | null>(null);
+  const [gmailSnapshot, setGmailSnapshot] = useState<InvoiceSnapshot | null>(null);
+  const [messageKey, setMessageKey] = useState("");
+  const closeSources = () => { setSourcesOpen(false); setMessageKey(""); };
   const [lastSuccess, setLastSuccess] = useState("");
   const [savingId, setSavingId] = useState("");
   const [savedMessage, setSavedMessage] = useState("");
@@ -158,6 +164,7 @@ export default function ReimbursementsView({ hub }: Props) {
       });
       setLastSuccess(snapshot.lastSuccess || "");
       setInvoiceNotice(invoiceCollectionNotice(snapshot));
+      setGmailSnapshot(snapshot);
     } catch (err) {
       if (epoch !== refreshEpoch.current || connection !== activeConnection.current) return;
       if (quiet) throw err;
@@ -182,6 +189,7 @@ export default function ReimbursementsView({ hub }: Props) {
   useEffect(() => {
     let stopped = false;
     activeConnection.current = paired ? { worker: hub.worker } : null;
+    setGmailSnapshot(null); setMessageKey(""); setInvoiceNotice(null);
     setWorkerVersion(""); setBlueCrossStatus(null); setDesjardinsStatus(null); setLastSuccess("");
     setBlueCrossBusy(false); setDesjardinsBusy(false);
     if (!paired) { setBusy(false); setRefreshError(""); setInvoiceNotice(null); return; }
@@ -504,6 +512,21 @@ export default function ReimbursementsView({ hub }: Props) {
   const coverageWarnings = ([["Desjardins", desjardinsStatus], ["Blue Cross", blueCrossStatus]] as const).flatMap(([name, status]) => {
     const now = Date.now(), message = insurerCoverageNotice(status, now); return message ? [{ name, status, message, summary: insurerCoverageSummary(status, now) }] : [];
   });
+  const online=useOnline();
+  const indicator=(id:string,read:boolean,warning:boolean,checking=false)=>({
+    id,status:!paired?"unpaired":busy||checking?"loading":refreshError||!read?"error":"ready",coverage:{complete:!warning}
+  });
+  const claimSources=[
+    indicator("gmail",!!gmailSnapshot,!!invoiceNotice||gmailSnapshot?.coverage?.complete===false,!!gmailSnapshot?.busy),
+    indicator("blue-cross",!!blueCrossStatus,coverageWarnings.some(w=>w.name==="Blue Cross"),blueCrossBusy),
+    indicator("desjardins",!!desjardinsStatus,coverageWarnings.some(w=>w.name==="Desjardins"),desjardinsBusy)
+  ];
+  const gmailCaption = gmailSnapshot && gmailSourceCaption(gmailSnapshot);
+  const gmailStatus = gmailSnapshot
+    ? gmailCaption === "Source details" ? gmailSyncStatus(gmailSnapshot) : gmailCaption
+    : paired ? "Status unavailable" : "PC unpaired";
+  const blueCrossWarning = coverageWarnings.find(entry => entry.name === "Blue Cross");
+  const desjardinsWarning = coverageWarnings.find(entry => entry.name === "Desjardins");
   const coveragePanel = coverageWarnings.length > 0 && <section className="collection-coverage coverage-overview" aria-label="Insurer collection coverage">
     <details><summary><AlertTriangle size={18} aria-hidden="true" /><span><strong>{coverageWarnings.length} source{coverageWarnings.length === 1 ? "" : "s"} to review</strong><small>{coverageWarnings.map(entry => `${entry.name}: ${entry.summary}`).join(" · ")}</small></span></summary>
       {coverageWarnings.map(({ name, status, message }) => <div className="collection-warning" key={name} role="status"><div><strong>{name}</strong><p>{message}</p><small>{status?.lastSuccess ? `Last complete read: ${new Date(status.lastSuccess).toLocaleString("en-CA")}` : "No complete read confirmed"}</small></div></div>)}
@@ -517,40 +540,50 @@ export default function ReimbursementsView({ hub }: Props) {
       {reviewingExpense && <ClaimDossier key={reviewingExpense + ":" + reviewingCase?.NextInsurer} expenseId={reviewingExpense} initialInsurer={insurerFor(reviewingCase)} config={hub.worker} remaining={reviewingCase?.PotentialRemaining} sourceRevision={dossierRevision(reviewingCase)} preparationAllowed={Boolean(reviewingCase && reimbursementWorkflowStatus(reviewingCase) === "open" && !reviewingCase.InferredFromInsurer)} onPrepare={insurer => beginPreparation(reviewingExpense, insurer)} />}
     </Sheet>
     <PageHeader title={linkedRecord ? "Reimbursement" : "Claims"} subtitle={linkedCase ? `${healthcareTitle(linkedCase)} · ${linkedCase.Member === "unknown" ? "Member to confirm" : linkedCase.Member} · ${dossierDate(linkedCase.ServiceDate)}` : paired ? lastSuccess ? `Updated ${new Date(lastSuccess).toLocaleTimeString("en-CA", { hour: "2-digit", minute: "2-digit" })}` : "Saved results" : "Saved on this device"}>
-      <button type="button" className={paired && busy ? "today-source-status claims-source-checking" : "button secondary"} onClick={() => setSourcesOpen(true)} aria-haspopup="dialog">{paired && busy ? <><span className="source-indicators" aria-hidden="true"><span className="source-dot loading" /></span><span role="status">Checking sources…</span></> : <>Sources{paired && coverageWarnings.length ? " · !" : ""}</>}</button>
-      <button type="button" className="icon-button" aria-label="Refresh reimbursements" disabled={!paired || busy || pending.length > 0 || bulkIgnoring} onClick={() => void refresh()}><RefreshCw size={18} className={busy ? "spin" : ""} /></button>
+      <SourceStatus claims sources={claimSources} online={online} checking={paired && (busy || claimSources.some(s=>s.status==="loading"))} configured={paired} onOpen={()=>setSourcesOpen(true)}/>
     </PageHeader>
 
-    {paired && !linkedRecord && coveragePanel}
-    <Sheet open={sourcesOpen} onClose={() => setSourcesOpen(false)} title="Sources & sync" className="claims-review-sheet" description="Update collects a preview and uses automatic sign-in when configured. Reconnect opens the PC browser for verification. Review before applying changes.">
+    <Sheet open={sourcesOpen} onClose={closeSources} title={messageKey ? "Message summary" : "Sources & sync"} className="claims-review-sheet claims-sources-sheet">
       <div className="source-tools">
+      <details className="claims-source-details" data-source="gmail">
+        <summary hidden={Boolean(messageKey)}>Gmail <span>{gmailStatus}</span></summary>
+        {!messageKey && gmailSnapshot?.lastSuccess && <small>Last complete read: {new Date(gmailSnapshot.lastSuccess).toLocaleString("en-CA")}</small>}
+        {!messageKey && gmailSnapshot?.lastAttempt && <small>Last attempt: {new Date(gmailSnapshot.lastAttempt).toLocaleString("en-CA")}</small>}
+      {sourcesOpen && paired && gmailSnapshot && <GmailSourceReview key={hub.worker.Endpoint}
+        worker={hub.worker} snapshot={gmailSnapshot} selected={messageKey} select={setMessageKey}
+        updated={next => { setGmailSnapshot(next); setInvoiceNotice(invoiceCollectionNotice(next)); }}
+        refreshClaims={() => refresh(true)} blocked={busy || pending.length > 0 || blueCrossBusy || desjardinsBusy || portalBusy} />}
+      </details>
+      {!messageKey && <>
       {refreshError && <Notice error>{refreshError}</Notice>}
       {error && <Notice error onDismiss={() => setError("")}>{error}</Notice>}
 
-      <p>Saved records appear in DJ/BC. Claims may move to Closed; only unmatched records enter To reconcile.</p>
-      <button type="button" className="button secondary" disabled={!paired || busy} onClick={() => { setSourcesOpen(false); void refresh(); }}>Refresh saved claims</button>
+    <details className="claims-source-details" data-source="bluecross">
+      <summary>Blue Cross <span>{blueCrossBusy ? "Updating…" : blueCrossWarning?.summary || (blueCrossStatus?.lastSuccess ? "Complete read recorded" : "Status unverified")}</span></summary>
+      {blueCrossWarning?.message && <p className="claims-source-warning">{blueCrossWarning?.message}</p>}
     <section className="bluecross-sync" aria-label="Blue Cross portal sync">
-      <button type="button" className="button secondary compact-button" disabled={!paired || !workerVersionAtLeast(workerVersion, "2.14.0") || pending.length > 0 || blueCrossBusy || desjardinsBusy || portalBusy} onClick={() => void reconnect("bluecross")}>Reconnect Blue Cross on PC</button>
-      {reconnects.bluecross?.state === "running" && <small role="status">Complete sign-in and any verification in the Blue Cross window on your PC. The preview continues automatically; you can reopen this panel to check progress.</small>}
-      {reconnects.bluecross?.state === "error" && <small role="alert">{reconnects.bluecross?.error}</small>}
-
       <button type="button" className="button secondary compact-button" disabled={!paired || pending.length > 0 || blueCrossBusy || desjardinsBusy || portalBusy || !!workerVersion && !workerVersionAtLeast(workerVersion, "2.9.0")}
-        onClick={() => void runBlueCrossSync(false)}>{blueCrossBusy ? "Synchronisation Blue Cross…" : "Retry / update Blue Cross"}</button>
+        onClick={() => void runBlueCrossSync(false)}>{blueCrossBusy ? "Updating Blue Cross…" : "Retry / update Blue Cross"}</button>
       {applicableInsurerPreview(blueCrossStatus, blueCrossResult) &&
         <button type="button" className="button secondary compact-button" disabled={blueCrossBusy || desjardinsBusy || portalBusy || pending.length > 0} onClick={() => void runBlueCrossSync(true)}>Apply Blue Cross</button>}
       <small>{blueCrossStatus?.loginConfigured === true ? "Automatic sign-in configured on PC" : blueCrossStatus?.loginConfigured === false ? "Automatic sign-in not configured" : ""}</small>
       <small role="status">{insurerSyncMessage(blueCrossStatus, blueCrossResult, blueCrossBusy)}</small>
       {blueCrossStatus?.lastSuccess && <small>Last complete read: {new Date(blueCrossStatus.lastSuccess).toLocaleString("en-CA")}</small>}
       {blueCrossStatus?.lastAttempt && <small>Last attempt: {new Date(blueCrossStatus.lastAttempt).toLocaleString("en-CA")}</small>}
+      <details><summary>Sign-in options</summary>
+      <button type="button" className="button secondary compact-button" disabled={!paired || !workerVersionAtLeast(workerVersion, "2.14.0") || pending.length > 0 || blueCrossBusy || desjardinsBusy || portalBusy} onClick={() => void reconnect("bluecross")}>Reconnect Blue Cross on PC</button>
+      {reconnects.bluecross?.state === "running" && <small role="status">Complete sign-in and any verification in the Blue Cross window on your PC. The preview continues automatically; you can reopen this panel to check progress.</small>}
+      {reconnects.bluecross?.state === "error" && <small role="alert">{reconnects.bluecross?.error}</small>}
+      </details>
     </section>
+    </details>
 
+    <details className="claims-source-details" data-source="desjardins">
+      <summary>Desjardins <span>{desjardinsBusy ? "Updating…" : desjardinsWarning?.summary || (desjardinsStatus?.lastSuccess ? "Complete read recorded" : "Status unverified")}</span></summary>
+      {desjardinsWarning?.message && <p className="claims-source-warning">{desjardinsWarning?.message}</p>}
     <section className="bluecross-sync" aria-label="Desjardins portal sync">
-      <button type="button" className="button secondary compact-button" disabled={!paired || !workerVersionAtLeast(workerVersion, "2.14.0") || pending.length > 0 || blueCrossBusy || desjardinsBusy || portalBusy} onClick={() => void reconnect("desjardins")}>Reconnect Desjardins on PC</button>
-      {reconnects.desjardins?.state === "running" && <small role="status">Complete sign-in and any verification in the Desjardins window on your PC. The preview continues automatically; you can reopen this panel to check progress.</small>}
-      {reconnects.desjardins?.state === "error" && <small role="alert">{reconnects.desjardins?.error}</small>}
-
       <button type="button" className="button secondary compact-button" disabled={!paired || pending.length > 0 || blueCrossBusy || desjardinsBusy || portalBusy || !!workerVersion && !workerVersionAtLeast(workerVersion, "2.10.0")}
-        onClick={() => void runDesjardinsSync(false)}>{desjardinsBusy ? "Synchronisation Desjardins…" : "Retry / update Desjardins"}</button>
+        onClick={() => void runDesjardinsSync(false)}>{desjardinsBusy ? "Updating Desjardins…" : "Retry / update Desjardins"}</button>
       {desjardinsStatus?.applicable && applicableInsurerPreview(desjardinsStatus, desjardinsResult) && desjardinsStatus.previewAt && Date.now() - Date.parse(desjardinsStatus.previewAt) < 24 * 60 * 60_000 &&
         <button type="button" className="button secondary compact-button" disabled={blueCrossBusy || desjardinsBusy || portalBusy || pending.length > 0} onClick={() => void runDesjardinsSync(true)}>Apply Desjardins</button>}
       <small>{desjardinsStatus?.loginConfigured === true ? "Automatic sign-in configured on PC" : desjardinsStatus?.loginConfigured === false ? "Automatic sign-in not configured" : ""}</small>
@@ -558,18 +591,28 @@ export default function ReimbursementsView({ hub }: Props) {
       {desjardinsStatus?.lastSuccess && <small>Last complete read: {new Date(desjardinsStatus.lastSuccess).toLocaleString("en-CA")}</small>}
       {desjardinsStatus?.lastRecoveryAt && <small>Selected payments recovered: {desjardinsStatus.recoveredRows} · {new Date(desjardinsStatus.lastRecoveryAt).toLocaleString("en-CA")}. Full-history coverage remains separate.</small>}
       {desjardinsStatus?.lastAttempt && <small>Last attempt: {new Date(desjardinsStatus.lastAttempt).toLocaleString("en-CA")}</small>}
+      <details><summary>Sign-in options</summary>
+      <button type="button" className="button secondary compact-button" disabled={!paired || !workerVersionAtLeast(workerVersion, "2.14.0") || pending.length > 0 || blueCrossBusy || desjardinsBusy || portalBusy} onClick={() => void reconnect("desjardins")}>Reconnect Desjardins on PC</button>
+      {reconnects.desjardins?.state === "running" && <small role="status">Complete sign-in and any verification in the Desjardins window on your PC. The preview continues automatically; you can reopen this panel to check progress.</small>}
+      {reconnects.desjardins?.state === "error" && <small role="alert">{reconnects.desjardins?.error}</small>}
+      </details>
     </section>
+    </details>
 
+      <details className="claims-source-details"><summary>More options</summary>
+      <p>Saved records appear in DJ/BC. Claims may move to Closed; only unmatched records enter To reconcile.</p>
+      <button type="button" className="button secondary" disabled={!paired || busy || pending.length > 0 || bulkIgnoring} onClick={() => { setSourcesOpen(false); void refresh(); }}>Refresh saved claims</button>
         <details className="data-coverage"><summary>Set up automatic sign-in</summary><p>On the PC, run <code>scripts/Set-InsurerLogin.ps1</code> from the worker folder with its existing DataDirectory. Enter your login only in the masked local prompts. The same tool can replace or delete it. Worker 2.16.0 or later is required.</p><p>Update then tries one sign-in when the saved session expires. If verification is requested, use Reconnect on PC; collection continues after you finish signing in.</p></details>
         <details className="data-coverage"><summary>Invoice-search coverage</summary><p>{hub.reimbursements.InvoiceCoverage?.complete
           ? "Potential invoice search completed since June 1, 2025 for connected accounts. Scanned images and unreadable attachments may still need review."
           : "Historical collection since June 1, 2025 is not yet confirmed complete. Run the PC collection to resume it."} Insurance coverage is not confirmed by a receipt.</p></details>
+      </details>
         {!paired && <p className="privacy-note">Connect your PC in More → Settings and tools to refresh or update sources. Saved records remain available offline.</p>}
+      </>}
       </div>
     </Sheet>
 
     {refreshError && <div className="claims-refresh-error" role="status"><span>{model.cases.length || model.unmatched.length ? "Showing saved claims" : "Could not refresh claims"}</span><button type="button" className="text-action" onClick={() => void refresh()}>Try again</button></div>}
-    {invoiceNotice && <Notice error>{invoiceNotice}</Notice>}
     {error && <Notice error onDismiss={() => setError("")}>{error}</Notice>}
     {workerVersion && !manualActionsAvailable && <div className="banner error" role="status"><AlertTriangle size={17} />PC worker {workerVersion} is outdated for manual reimbursement matching. Update/restart the FamilyHub worker to {manualReconciliationWorkerVersion} or later, then refresh this page.</div>}
     {savedMessage && <Notice success onDismiss={() => setSavedMessage("")}>{savedMessage}</Notice>}

@@ -157,7 +157,7 @@ try {
     await page.keyboard.press("Escape"); const notice = (await lib.read()).events.find(e => e.kind === "deadline"); await open(`view=notifications&notice=${notice.id}`); await page.waitForFunction(id => document.activeElement?.id === `notice-${id}`, notice.id); await page.locator(`#notice-${notice.id}`).getByRole("link", { name: "Open record" }).click();
     await page.getByRole("dialog").filter({ has: page.getByText("Original contract price", { exact: false }) }).waitFor();
     const visibleDetails = page.locator("dialog[open]"); await visibleDetails.getByRole("button", { name: "Edit", exact: true }).click(); const form = page.getByRole("dialog", { name: "Edit contract", exact: true }); await form.getByText("Promotions, discounts and notes", { exact: true }).click(); await form.getByLabel("Confirmed promotion end", { exact: true }).fill("2026-11-01"); await form.getByLabel("Source of this date", { exact: true }).fill("Synthetic contract page 4"); await form.getByRole("button", { name: "Save contract", exact: true }).click(); await page.getByText("Contract saved on this device and your paired PC.", { exact: true }).waitFor(); assert.equal((await savings.list()).records[0].contract.promotionEnd.date, "2026-11-01");
-    await open("view=finances&record=subscription2"); await page.getByRole("dialog", { name: /Review transaction/ }).waitFor(); await page.keyboard.press("Escape"); assert.equal(await page.locator(".finance-tabs button").count(), 4); await page.getByRole("button", { name: "Trends", exact: true }).waitFor();
+    await open("view=finances&record=subscription2"); await page.getByRole("dialog", { name: /Change category/ }).waitFor(); await page.keyboard.press("Escape"); assert.equal(await page.locator(".finance-tabs button").count(), 4); await page.getByRole("button", { name: "Trends", exact: true }).waitFor();
     await open("view=finances&from=2026-10-05&to=2026-10-11&currency=USD"); await openFinanceFilters(page); await page.getByLabel("From", { exact: true }).waitFor(); assert.equal(await page.getByLabel("From", { exact: true }).inputValue(), "2026-10-05"); assert.equal(await page.getByLabel("To", { exact: true }).inputValue(), "2026-10-11"); assert.equal(await page.getByLabel("Currency", { exact: true }).inputValue(), "USD"); await noOverflow();
     await page.evaluate(() => { sessionStorage.setItem("familyhub.ui.claims.query", JSON.stringify("Saved unrelated query")); sessionStorage.setItem("familyhub.ui.claims.person", JSON.stringify("Jasmine")); });
     await open("view=reimbursements&record=claim-synthetic");
@@ -190,6 +190,30 @@ try {
       await settings.getByText(/blocked in browser settings/).waitFor(); assert.equal(await settings.getByRole("button", { name: "Enable on this device", exact: true }).isDisabled(), true); assert.deepEqual(await page.evaluate(() => window.__notificationCalls), []); await page.keyboard.press("Escape");
       emptyHistory = true; await open(); await page.getByText("No updates available", { exact: true }).waitFor(); assert.equal(await page.locator(".notification-card").count(), 0); await noOverflow();
     }
+    emptyHistory = false; configured = true;
+    const before = await lib.read();
+    await lib.mutate({action:"project-price-push",enabled:true,expectedRevision:before.revision},projectNow);
+    const lower = {...propertyProof,observations:[...propertyProof.observations,...projectEvidence("property",1100000,"2026-11-23T15:00:00Z").observations]};
+    await lib.scan({projects:{property:lower}},[],projectNow);
+    await page.clock.setFixedTime(projectNow);
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.goto(base+"?view=today");
+    const projects=page.getByRole("region",{name:"Project alerts"});
+    const card=projects.getByRole("button",{name:/Property Search/});
+    await card.focus();await page.keyboard.press("Enter");
+    const detail=page.getByRole("dialog");
+    await detail.getByRole("button",{name:"Mark as read"}).click();
+    await projects.getByRole("button",{name:"Undo"}).click();
+    await card.waitFor();await noOverflow();
+    await page.screenshot({path:join(output,"today-project-"+width+".png")});
+    const coverage=await page.evaluate(async()=>{
+      const img=new Image();img.src=new URL("notification-badge.png",document.baseURI).href;await img.decode();
+      const canvas=document.createElement("canvas");canvas.width=img.width;canvas.height=img.height;
+      const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0);const data=ctx.getImageData(0,0,img.width,img.height).data;
+      let solid=0,clear=0;for(let i=0;i<data.length;i+=4){if(data[i+3]===0)clear++;if(data[i+3]===255&&data[i]===255&&data[i+1]===255&&data[i+2]===255)solid++;}
+      return {solid,clear};
+    });
+    assert.ok(coverage.solid>100 && coverage.clear>1000);
     await page.evaluate(() => localStorage.removeItem("familyhub.worker.v1")); await context.close(); assert.deepEqual(errors, []); assert.deepEqual(external, []); assert.ok(posts >= 7);
     console.log(`PASS notification history, preferences, enrollment lifecycle and source links at ${width}px`);
   }

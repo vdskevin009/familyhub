@@ -16,7 +16,9 @@ export function transactionPeriod(state: FinanceState, today: string) {
     let from = data.scope.from;
     let to = data.scope.to < data.collectedOn ? data.scope.to : data.collectedOn;
     for (const row of data.transactions) {
-        if (row.status !== "posted" || row.date > today || row.date > data.collectedOn) continue;
+        const fromVerifiedSync = Boolean(state.plaidSyncHead) && /^plaid:[a-f0-9]{64}$/.test(row.id)
+            && row.sources.some(source => source.name === "Plaid Transactions");
+        if (row.status !== "posted" || row.date > today || (!fromVerifiedSync && row.date > data.collectedOn)) continue;
         if (row.date < from) from = row.date;
         if (row.date > to) to = row.date;
     }

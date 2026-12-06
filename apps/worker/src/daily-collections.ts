@@ -1,3 +1,4 @@
+export const INVOICE_PHASE_LIMIT_MS = 3 * 60 * 60_000;
 type InvoiceProgress = { error?: string; window?: unknown; invoiceHistoryWindow?: unknown; healthReceiptRepairVersion?: number };
 export type DailyResponse = { continuationReady?: boolean; error?: string; busy?: boolean; setupRequired?: boolean; capabilities?: string[];
   progress?: Record<string, InvoiceProgress>; incomplete?: boolean; lastSuccess?: string; lastAttempt?: string;
@@ -24,7 +25,7 @@ export async function runDailyCollections(call: DailyCall,
     let previousSuccess = initial.lastSuccess;
     let observingInitialBusy = !!initial.busy;
     if (!observingInitialBusy) await call("/invoices/collect", "POST");
-    const deadline = now() + 3 * 60 * 60_000;
+    const deadline = now() + INVOICE_PHASE_LIMIT_MS;
     for (;;) {
       await pause();
       const state = await call("/invoices");

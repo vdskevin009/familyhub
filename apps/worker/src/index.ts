@@ -1,6 +1,8 @@
 import { ProjectSyncRuns, ProjectRunConflict } from "./project-sync.js";
+import { ProjectRanking, RankingConflict } from "./project-ranking.js";
 import { VehicleStore, VehicleConflict, validateVehicle } from "./vehicle-project.js";
 import { PropertyStore, PropertyConflict, validateProperty } from "./property-project.js";
+import { CoverPhotoConflict, coverPhotoRequestBytes, PropertyCoverPhotos } from "./property-cover-photos.js";
 import { FINANCE_REGISTER_CAPABILITY, readFinanceRegisterBindings } from "./finance-register-bindings.js";
 import { FinanceSourceExpensesStore, SourceExpensesConflict } from "./finance-source-expenses-store.js";
 import { SOURCE_EXPENSES_CAPABILITY, SOURCE_EXPENSES_LIMITS, SourceExpensesError } from "./finance-source-expenses-model.js";
@@ -27,10 +29,12 @@ import { FinanceAccountCapturesStore, AccountCapturesConflict } from "./finance-
 import { ACCOUNT_CAPTURES_CAPABILITY, ACCOUNT_CAPTURES_LIMITS, AccountCapturesError } from "./finance-account-captures-model.js";
 import { readFinanceAccountHistory } from "./finance-account-history.js";
 import { ACCOUNT_HISTORY_CAPABILITY } from "./finance-account-history-model.js";
+import { PlaidTransactionRefresh, PlaidRefreshError } from "./finance-plaid-transaction-refresh.js";
 import { PlaidAccountConnections } from "./finance-plaid-connections.js";
 import { PLAID_ACCOUNTS_CAPABILITY, plaidId, PlaidAccountError } from "./finance-plaid-provider.js";
 import { importFinanceAccountCapture } from "./finance-account-captures-api.js";
 import { importFinanceSourceInventory } from "./finance-source-inventory-api.js";
+import { readWeeklyPlaidWindows } from "./contribution-plaid-proof.js";
 import { readContributionsView } from "./contributions-view.js";
 import { NotificationLibrary, NotificationConflict, notificationClientSnapshot } from "./notification-library.js";
 import { OpportunityActions, OpportunityActionsConflict } from "./opportunity-actions.js";
@@ -57,7 +61,7 @@ import { confirmedGovernmentReimbursement, confirmGovernmentReimbursement } from
 import { blueCrossClaimCauseAnswer, confirmBlueCrossClaimCause } from "./bluecross-claim-cause.js";
 import { confirmedInvoicePractitioner, confirmInvoicePractitioner } from "./claim-practitioner-answers.js";
 import { confirmedInvoiceIllness, confirmInvoiceIllness } from "./claim-invoice-answers.js";
-import { initializeInvoices, initializeBlueCrossStatus, getBlueCrossStatus, syncBlueCrossPortal, initializeDesjardinsStatus, getDesjardinsStatus, syncDesjardinsPortal, backfillDesjardinsPayments, invoiceSnapshot, configureInvoiceMailAccess, correctInvoice, updateInvoiceStatus, undoInvoiceDecision, invoiceAttachment, invoiceAttachmentIdentity, setDocumentsIgnored, setExpenseIgnored, setManualMatch, setMatchDecision, setReimbursementWorkflowStatus, setUnmatchedIgnored } from "./invoices.js";
+import { initializeInvoices, initializeBlueCrossStatus, getBlueCrossStatus, syncBlueCrossPortal, initializeDesjardinsStatus, getDesjardinsStatus, syncDesjardinsPortal, backfillDesjardinsPayments, invoiceSnapshot, configureInvoiceMailAccess, correctInvoice, updateInvoiceStatus, undoInvoiceDecision, invoiceAttachment, invoiceAttachmentIdentity, setDocumentsIgnored, setHeldMessageDismissed, setExpenseIgnored, setManualMatch, setMatchDecision, setReimbursementWorkflowStatus, setUnmatchedIgnored } from "./invoices.js";
 
 type WorkerTaskType = "general" | "meal-plan" | "research" | "financial-review" | "admin-classify";
 type WorkerTask = {
@@ -104,6 +108,8 @@ const savingsDirectory = join(stateDir, "savings");
 const savingsLibrary = new SavingsLibrary(join(savingsDirectory, "household-contracts.json"));
 const vehicleStore = new VehicleStore(join(stateDir, "vehicle-project", "evidence"));
 const propertyStore = new PropertyStore(join(stateDir, "property-project", "evidence"));
+const propertyCovers = new PropertyCoverPhotos(join(stateDir, "property-project", "cover-photos"));
+const rankings = { "property-project": new ProjectRanking(join(stateDir, "property-project")), "vehicle-project": new ProjectRanking(join(stateDir, "vehicle-project")) };
 const vehicleSync = new ProjectSyncRuns("vehicle", join(stateDir,"vehicle-project","sync-runs"), vehicleStore, validateVehicle);
 const propertySync = new ProjectSyncRuns("property", join(stateDir,"property-project","sync-runs"), propertyStore, validateProperty);
 const mortgageStore = new MortgageStore(join(stateDir, "mortgage", "evidence"));
@@ -112,6 +118,7 @@ const financeLibrary = new FinanceLibrary(join(stateDir, "finances"));
 const financeAccountCaptures = new FinanceAccountCapturesStore(stateDir);
 const plaidCaptures = new FinanceAccountCapturesStore(stateDir, "plaid");
 const plaidConnections = new PlaidAccountConnections(stateDir, plaidCaptures);
+const plaidTransactionRefresh = new PlaidTransactionRefresh(stateDir, financeLibrary, plaidConnections);
 const financeSourceInventory = new FinanceSourceInventoryStore(stateDir, (previous, incoming, now, commit) => financeAccountCaptures.withLegacyReplacement(previous, incoming, now, commit));
 const financeSourceExpenses = new FinanceSourceExpensesStore(stateDir);
 const pushConfiguration = new PushConfiguration(stateDir);
@@ -373,6 +380,28 @@ const server = createServer(async (request, response) => {
 
   const parts = pathParts(request.url);
   try {
+    if ((parts[0] === "vehicle-project" || parts[0] === "property-project") && parts.length===3 && parts[1]==="personal-ranking" && parts[2]==="sections") {
+      const kind=parts[0], ranking=rankings[kind];
+      const catalogue=()=>kind==="vehicle-project" ? vehicleStore.read() : propertyStore.read();
+      if (request.method==="GET") {json(response,200,await ranking.view(await catalogue()),origin);return;}
+      if (request.method==="POST") {json(response,200,await ranking.saveSection(await readJson(request,360_000),catalogue),origin);return;}
+    }
+    if ((parts[0] === "vehicle-project" || parts[0] === "property-project") && parts.length === 2 && parts[1] === "personal-ranking") {
+      const ranking = rankings[parts[0]];
+      if (request.method === "GET") {
+        const saved=await ranking.read();
+        if (!saved.sections) {json(response,200,saved,origin);return;}
+        const store=parts[0]==="vehicle-project"?vehicleStore:propertyStore;
+        const {ids,revision}=await ranking.view(await store.read());
+        json(response,200,{ids,revision},origin);return;
+      }
+      if (request.method === "POST") {
+        const store = parts[0] === "vehicle-project" ? vehicleStore : propertyStore;
+        const input = await readJson(request, 360_000);
+        const known = new Set((await store.read()).cards.map(card => card.listingId));
+        json(response, 200, await ranking.save(input, known), origin); return;
+      }
+    }
     if (parts[0] === "vehicle-project") {
       if (parts[1] === "sync-runs") {
         if (parts.length === 2 && request.method === "POST") { json(response,200,await vehicleSync.apply(await readJson(request,3_250_000)),origin);return; }
@@ -382,7 +411,7 @@ const server = createServer(async (request, response) => {
         }
       }
       if (parts.length === 2 && parts[1] === "comparison" && request.method === "POST") { json(response,200,await vehicleStore.compare(await readJson(request,2_000)),origin);return; }
-      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await vehicleStore.setFollowing(await readJson(request,2_000)),origin);return; }
+      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await vehicleStore.setFollowing(await readJson(request,2_000),(state,id)=>rankings["vehicle-project"].preserveLegacySections(state,id)),origin);return; }
       if (parts.length === 1 && request.method === "GET") { json(response,200,await vehicleSync.snapshot(),origin);return; }
       if (parts.length === 2 && parts[1] === "observations" && request.method === "POST") { json(response,200,await vehicleSync.ingest(await readJson(request,32_000)),origin);return; }
     }
@@ -395,8 +424,38 @@ const server = createServer(async (request, response) => {
         }
       }
       if (parts.length === 2 && parts[1] === "comparison" && request.method === "POST") { json(response,200,await propertyStore.compare(await readJson(request,2_000)),origin);return; }
-      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await propertyStore.setFollowing(await readJson(request,2_000)),origin);return; }
-      if (parts.length === 1 && request.method === "GET") { json(response,200,await propertySync.snapshot(),origin);return; }
+      if (parts.length === 2 && parts[1] === "following" && request.method === "POST") { json(response,200,await propertyStore.setFollowing(await readJson(request,2_000),(state,id)=>rankings["property-project"].preserveLegacySections(state,id)),origin);return; }
+      if (parts.length === 2 && parts[1] === "cover-photos") {
+        if (request.method === "POST") {
+          try {
+            const result = await propertyCovers.save(await readJson(request, coverPhotoRequestBytes),
+              async id => (await propertyStore.read()).cards.some(card => card.listingId === id));
+            json(response, 200, result, origin);
+          } catch (error) {
+            if (!(error instanceof CoverPhotoConflict)) throw error;
+            json(response, 409, { error: error.message }, origin);
+          }
+          return;
+        }
+        if (request.method === "GET") {
+          const url = new URL(request.url ?? "/", "http://localhost");
+          const photo = await propertyCovers.read(url.searchParams.get("listingId"));
+          if (!photo) { json(response, 404, { error: "Cover photo unavailable." }, origin); return; }
+          if (origin) response.setHeader("Access-Control-Allow-Origin", origin);
+          response.setHeader("Vary", "Origin");
+          response.setHeader("Content-Type", "image/jpeg");
+          response.setHeader("Cache-Control", "private, no-store");
+          response.end(photo);
+          return;
+        }
+      }
+      if (parts.length === 1 && request.method === "GET") {
+        const snapshot = await propertySync.snapshot();
+        const listingIds = [...new Set(snapshot.observations.map(row => row.listingId))];
+        const coverPhotoVersions = await propertyCovers.versions(listingIds).catch(() => undefined);
+        json(response, 200, { ...snapshot, coverPhotoVersions }, origin);
+        return;
+      }
       if (parts.length === 2 && parts[1] === "observations" && request.method === "POST") { json(response,200,await propertySync.ingest(await readJson(request,32_000)),origin);return; }
     }
     if (parts[0] === "mortgage") {
@@ -473,6 +532,18 @@ const server = createServer(async (request, response) => {
     if (parts.length === 2 && parts[0] === "finance" && parts[1] === "account-history" && request.method === "GET") {
       json(response, 200, await readFinanceAccountHistory(join(stateDir, "finances"), (await financeLibrary.read()).imports), origin); return;
     }
+    if (parts.length === 3 && parts[0] === "finance" && parts[1] === "plaid" && parts[2] === "transactions" && request.method === "POST") {
+      try {
+        const result = await plaidTransactionRefresh.request(await readJson(request, 1024));
+        json(response, 200, result, origin);
+      } catch (error) {
+        const reason = error instanceof PlaidRefreshError ? error.status : "invalid-request";
+        json(response, reason === "invalid-request" ? 400 : 409, {
+          status: "blocked", reason, ...(error instanceof PlaidRefreshError && error.detail ? {detail:error.detail} : {})
+        }, origin);
+      }
+      return;
+    }
     if (parts[0] === "finance" && parts[1] === "plaid") {
       try {
         if (parts.length === 2 && request.method === "GET") {
@@ -513,7 +584,14 @@ const server = createServer(async (request, response) => {
         return;
       }
       if (parts.length === 2 && parts[1] === "changes" && request.method === "POST") { json(response, 200, await financeLibrary.change(await readJson(request)), origin); return; }
-      if (parts.length === 1 && request.method === "GET") { json(response, 200, await financeLibrary.read(), origin); return; }
+      if (parts.length === 1 && request.method === "GET") {
+        const state = await financeLibrary.read();
+        if (request.headers.accept === "application/vnd.familyhub.weekly+json") {
+          const weeklyPlaidWindows = await readWeeklyPlaidWindows(stateDir,state).catch(() => []);
+          json(response, 200, {...state,weeklyPlaidWindows}, origin);
+        } else json(response, 200, state, origin);
+        return;
+      }
       if (parts.length === 2 && parts[1] === "import" && request.method === "POST") { json(response, 200, await financeLibrary.import(await readJson(request, 20_000_000)), origin); return; }
       if (parts.length === 2 && parts[1] === "decision" && request.method === "POST") { json(response, 200, await financeLibrary.decide(await readJson(request)), origin); return; }
     }
@@ -702,6 +780,11 @@ const server = createServer(async (request, response) => {
         const body = await readJson<{ message?: unknown; apply?: unknown }>(request, 28_000_000);
         json(response, 200, await importConnectorMessage(body.message, body.apply), origin); return;
       }
+      if (request.method === "POST" && parts.length === 3 && parts[1] === "held" && parts[2] === "review") {
+        const body = await readJson<{ key?: unknown; dismissed?: unknown }>(request);
+        await setHeldMessageDismissed(body.key, body.dismissed);
+        json(response, 200, { saved: true }, origin); return;
+      }
       if (request.method === "POST" && parts.length === 3 && parts[1] === "documents" && parts[2] === "ignore") {
         const body = await readJson<{ documentIds?: unknown; ignored?: unknown }>(request);
         await setDocumentsIgnored(body.documentIds, body.ignored);
@@ -788,7 +871,7 @@ const server = createServer(async (request, response) => {
       }
     }
     if (request.method === "GET" && parts.length === 1 && parts[0] === "health") {
-      json(response, 200, { status: "ok", codex: "sdk-ready", version, capabilities: [PLAID_LABEL_CAPABILITY, "finance-transaction-refresh-v1", "worker-startup-preservation-v1", FINANCE_REGISTER_CAPABILITY, ACCOUNT_HISTORY_CAPABILITY, ACCOUNT_CAPTURES_CAPABILITY, PLAID_ACCOUNTS_CAPABILITY, SOURCE_EXPENSES_CAPABILITY, SOURCE_INVENTORY_CAPABILITY, "finance-balance-observations-v1", "contribution-progress-v1", "bluecross-import-jobs-v1", "attachment-preparation-v1", "grocery-purchase-four-retailers-v1", "grocery-purchase-estimates-v1", "grocery-purchase-resolution-v1", "household-events-v1", "opportunity-actions-v1", "notification-lifecycle-v1", "actionable-push-v1", "project-price-notices-v1", "insurance-reference-v1", "vehicle-project-v1", "property-project-v1", "project-sync-receipts-v1", "mortgage-evidence-v1", "mortgage-contacts-v1", "mortgage-assistant-v1", "grocery-collection-v1", "grocery-source-type-v1", "grocery-fulfillment-v1", "grocery-comparison-evidence-v1", "grocery-source-estimates-v1", "grocery-receipts-v1", "grocery-planning-v1", "grocery-weekly-v1", groceryExpandedListCapability] }, origin);
+      json(response, 200, { status: "ok", codex: "sdk-ready", version, capabilities: ["claims-gmail-held-review-v1", PLAID_LABEL_CAPABILITY, "finance-transaction-refresh-v1", "worker-startup-preservation-v1", FINANCE_REGISTER_CAPABILITY, ACCOUNT_HISTORY_CAPABILITY, ACCOUNT_CAPTURES_CAPABILITY, PLAID_ACCOUNTS_CAPABILITY, SOURCE_EXPENSES_CAPABILITY, SOURCE_INVENTORY_CAPABILITY, "finance-balance-observations-v1", "contribution-progress-v1", "bluecross-import-jobs-v1", "attachment-preparation-v1", "grocery-purchase-four-retailers-v1", "grocery-purchase-estimates-v1", "grocery-purchase-resolution-v1", "household-events-v1", "opportunity-actions-v1", "notification-lifecycle-v1", "actionable-push-v1", "project-price-notices-v1", "insurance-reference-v1", "vehicle-project-v1", "property-project-v1", "project-sync-receipts-v1", "mortgage-evidence-v1", "mortgage-contacts-v1", "mortgage-assistant-v1", "grocery-collection-v1", "grocery-source-type-v1", "grocery-fulfillment-v1", "grocery-comparison-evidence-v1", "grocery-source-estimates-v1", "grocery-receipts-v1", "grocery-planning-v1", "grocery-weekly-v1", groceryExpandedListCapability] }, origin);
       return;
     }
 
@@ -857,7 +940,7 @@ const server = createServer(async (request, response) => {
   } catch (error) {
     const grocery = parts[0] === "groceries";
     const sourceInventory = parts[0] === "finance" && parts[1] === "source-inventory";
-    json(response, error instanceof ProjectRunConflict || error instanceof VehicleConflict || error instanceof PropertyConflict || error instanceof MortgageConflict || error instanceof SavingsConflict || error instanceof FinanceConflict || error instanceof SourceExpensesConflict || error instanceof SourceInventoryConflict || error instanceof AccountCapturesConflict || error instanceof NotificationConflict || error instanceof OpportunityActionsConflict || error instanceof GroceryConflict ? 409 : 400, { error: parts[0] === "finance" && ["account-captures", "account-history"].includes(parts[1]) && !(error instanceof AccountCapturesError) ? "Account snapshots unavailable. Saved data is preserved." : parts[0] === "finance" && parts[1] === "source-expenses" && !(error instanceof SourceExpensesError) ? "Source expenses unavailable. Saved data is preserved." : sourceInventory && !(error instanceof SourceInventoryError) ? "Source inventory unavailable. Saved data is preserved." : grocery && !(error instanceof GroceryError) ? "Grocery action unavailable. Saved data is preserved. Refresh before trying again." : error instanceof Error ? error.message : "Request failed." }, origin);
+    json(response, error instanceof RankingConflict || error instanceof ProjectRunConflict || error instanceof VehicleConflict || error instanceof PropertyConflict || error instanceof MortgageConflict || error instanceof SavingsConflict || error instanceof FinanceConflict || error instanceof SourceExpensesConflict || error instanceof SourceInventoryConflict || error instanceof AccountCapturesConflict || error instanceof NotificationConflict || error instanceof OpportunityActionsConflict || error instanceof GroceryConflict ? 409 : 400, { error: parts[0] === "finance" && ["account-captures", "account-history"].includes(parts[1]) && !(error instanceof AccountCapturesError) ? "Account snapshots unavailable. Saved data is preserved." : parts[0] === "finance" && parts[1] === "source-expenses" && !(error instanceof SourceExpensesError) ? "Source expenses unavailable. Saved data is preserved." : sourceInventory && !(error instanceof SourceInventoryError) ? "Source inventory unavailable. Saved data is preserved." : grocery && !(error instanceof GroceryError) ? "Grocery action unavailable. Saved data is preserved. Refresh before trying again." : error instanceof Error ? error.message : "Request failed." }, origin);
   }
 });
 

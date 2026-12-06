@@ -2,7 +2,7 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile, mkdtemp, mkdir, rm } from "node:fs/promises";
+import { readFile, mkdtemp, mkdir, rm, cp } from "node:fs/promises";
 import { join, resolve, extname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { once } from "node:events";
@@ -23,10 +23,10 @@ let browser;
 try {
     browser = await chromium.launch({ ...(process.env.FAMILYHUB_TEST_BROWSER_CHANNEL ? { channel: process.env.FAMILYHUB_TEST_BROWSER_CHANNEL } : {}), headless: true });
     for (const width of [320, 390, 768, 1440]) {
-        const finance = new FinanceLibrary(join(temp, String(width)));
+        let finance = new FinanceLibrary(join(temp, String(width)));
         let initial = (await finance.import({ bundle: categoryFixture(), apply: true, expectedRevision: "empty" })).state;
         for (const [id, decision] of Object.entries(categoryDecisions)) initial = await finance.decide({ id, decision, expectedRevision: initial.revision });
-        const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", reducedMotion: "reduce", hasTouch: width < 500 });
+        const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: "dark", serviceWorkers: "block", reducedMotion: "reduce", hasTouch: width < 500 });
         const page = await context.newPage(), errors = [], requests = [];
         let mode = "normal", release, gets = 0, failGet = false;
         page.on("pageerror", error => errors.push(error.message)); page.setDefaultTimeout(10000);
@@ -66,7 +66,7 @@ try {
         const total = page.locator(".compact-finance-totals"), box = await total.boundingBox();
         assert.ok(box.height <= 120, `Total too tall: ${box.height}px at ${width}`);
         assert.equal(await total.locator(":scope > div").count(), 1);
-        assert.equal(await total.evaluate(el => el.closest("section")?.querySelector(".finance-bars") !== null), true);
+        assert.equal(await total.evaluate(el => el.closest("section")?.querySelector(".expense-group-list") !== null), true);
         assert.doesNotMatch(await total.innerText(), /unconfirmed suggestions|transactions to review/);
         await total.getByRole("button", { name: /How spending is calculated/ }).click();
         await page.getByRole("dialog", { name: "How spending is calculated", exact: true }).getByText(/unconfirmed suggestions/).waitFor();
@@ -78,9 +78,87 @@ try {
         await filters.getByLabel("To", { exact: true }).fill("2026-09-30");
         await filters.getByLabel("Account", { exact: true }).selectOption("card");
         await filters.getByRole("button", { name: "View results" }).click();
+        if (width <= 390) {
+            // Give this workflow its own synthetic ledger so the legacy register scenarios retain their original state.
+            const originalLedger = finance, scenarioDir = join(temp, "payment-review-" + width);
+            await cp(join(temp,String(width)),scenarioDir,{recursive:true});
+            finance = new FinanceLibrary(scenarioDir);
+            const group = page.locator('[data-expense-group="Needs review"]');
+            await group.locator("summary").click();
+            await group.getByRole("button", {name:/^Uncategorized/}).click();
+            const payments = page.getByRole("dialog", {name:"Payments · Uncategorized",exact:true});
+            const action = payments.getByRole("button",{name:/MAPLE MARKET 01.*Change category/}).first();
+            await action.waitFor();
+            assert.equal(await page.locator("html").getAttribute("data-theme"),"dark");
+            assert.equal(await payments.getByRole("searchbox",{name:"Search this category"}).count(),0);
+            assert.equal(await payments.locator(".finance-category-overview").count(),0);
+            assert.doesNotMatch(await payments.locator(".compact-heading").innerText(),/Amount, highest first/);
+            const visibleLabel=action.getByText("Change category",{exact:true});
+            assert.ok(await visibleLabel.isVisible());
+            const capture=async (screen,name)=>{
+                assert.ok(await screen.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+                await page.screenshot({path:join(output,`${name}-${width}.png`),animations:"disabled"});
+            };
+            await capture(payments,"payments");
+            await action.focus(); await page.keyboard.press("Enter");
+            const change=page.getByRole("dialog",{name:"Change category",exact:true});
+            const search=change.getByRole("searchbox",{name:"Search categories"});
+            await search.waitFor();
+            assert.ok(await change.getByRole("button",{name:/Uncategorized Current/}).getAttribute("aria-pressed")==="true");
+            await change.getByRole("button",{name:"Groceries",exact:true}).click();
+            assert.equal(await change.getByRole("button",{name:"Groceries",exact:true}).getAttribute("aria-pressed"),"true");
+            await capture(change,"change-category");
+            await search.fill("travel");
+            await change.getByRole("button",{name:"Travel",exact:true,pressed:false}).waitFor();
+            await search.fill("");
+            const next=change.getByRole("button",{name:"Review similar transactions",exact:true});
+            await next.press("Enter");
+            const review=page.getByRole("dialog",{name:"Review similar transactions",exact:true});
+            await review.getByRole("heading",{name:"Original transaction"}).waitFor();
+            const checks=review.getByRole("checkbox");
+            for(let i=1;i<await checks.count();i++) await checks.nth(i).uncheck();
+            await review.getByText("1 similar selected + original",{exact:true}).waitFor();
+            await capture(review,"review-similar-selection");
+            await review.getByRole("button",{name:"Change selection",exact:true}).scrollIntoViewIfNeeded();
+            await capture(review,"review-similar");
+            assert.equal(requests.length,0,"opening and selecting cannot write");
+            await review.getByRole("button",{name:"Change selection",exact:true}).click();
+            await page.waitForFunction(()=>document.activeElement?.textContent==="Review similar transactions");
+            await page.keyboard.press("Escape"); await payments.waitFor();
+            await page.waitForFunction(()=>document.activeElement?.hasAttribute("data-payment-id"));
+            await action.press("Enter");
+            await change.getByRole("button",{name:"Groceries",exact:true}).click();
+            await next.click();
+            await review.getByRole("button",{name:"Save original only",exact:true}).click();
+            await payments.waitFor();
+            assert.equal(requests.length,1); assert.equal(requests[0].id,"a"); assert.equal(requests[0].allSameName,false);
+            await payments.getByText("History and undo",{exact:true}).click();
+            await payments.getByRole("button",{name:"Undo 1 decision(s)",exact:true}).first().click();
+            await action.waitFor(); assert.deepEqual((await finance.read()).decisions,initial.decisions);
+            await action.click(); await change.getByRole("button",{name:"Groceries",exact:true}).click(); await next.click();
+            for(let i=1;i<await checks.count();i++) await checks.nth(i).uncheck();
+            const before=requests.length;
+            await review.getByRole("button",{name:"Apply to 2 transactions",exact:true}).click(); await payments.waitFor();
+            const applied=requests.slice(before);
+            assert.equal(applied.length,2); assert.ok(applied.every(r=>!r.allSameName));
+            const ids=new Set(applied.map(r=>r.id)); assert.ok(ids.has("a")); assert.equal(ids.size,2);
+            const result=await finance.read();
+            assert.deepEqual(result.data,initial.data);
+            for (const row of initial.data.transactions) {
+                if(!ids.has(row.id)) assert.deepEqual(result.decisions[row.id],initial.decisions[row.id]);
+            }
+            await payments.getByRole("button",{name:"Close category",exact:true}).click();
+            finance=originalLedger;
+            requests.length=0;
+            await page.reload(); await page.getByRole("heading",{name:"Where is the money going?",exact:true}).waitFor();
+            const reset=await openFinanceFilters(page);
+            await reset.getByLabel("View",{exact:true}).selectOption("custom");
+            await reset.getByLabel("From",{exact:true}).fill("2026-09-01"); await reset.getByLabel("To",{exact:true}).fill("2026-09-30");
+            await reset.getByLabel("Account",{exact:true}).selectOption("card"); await reset.getByRole("button",{name:"View results"}).click();
+        }
         await openFinanceRegister(page);
         const register = page.getByRole("heading", { name: "Transactions", exact: true }).locator("..").locator(".finance-register");
-        const editor = page.getByRole("dialog", { name: "Review transaction", exact: true });
+        const editor = page.getByRole("dialog", { name: "Change category", exact: true });
         const open = async () => { await openFinanceRegister(page); await register.getByRole("button").filter({ hasText: /MAPLE MARKET 01/ }).first().click(); await editor.waitFor(); };
         // Optional amount order retains the original classification workflow.
         await page.getByLabel("Sort transactions").selectOption("amount");
@@ -90,7 +168,7 @@ try {
         assert.deepEqual(filterOptions.slice(1), alphabetical(filterOptions.slice(1)), "Category filter is alphabetical (French), excluding All");
 
         await open();
-        const checkbox = editor.getByRole("checkbox", { name: /Apply the category/ });
+        const checkbox = editor.getByRole("checkbox", { name: /Review similar transactions/ });
         assert.equal(await checkbox.isChecked(), false);
         const editorOptions = await editor.getByLabel("Category", { exact: true }).locator("option").allTextContents();
         assert.deepEqual(editorOptions, alphabetical(editorOptions), "Editor category names are ascending alphabetical");
@@ -180,7 +258,7 @@ try {
         await editor.waitFor({ state: "hidden" });
         assert.equal((await finance.read()).operations.at(-1).count, 1);
         await open(); await checkbox.check();
-        await editor.getByRole("button", { name: "Save 11 transactions", exact: true }).click();
+        await editor.getByRole("button", { name: "Apply to 11", exact: true }).click();
         await editor.waitFor({ state: "hidden" });
         const school = await finance.read();
         assert.equal(school.decisions.confirmed.category, "jasmine-school");
@@ -188,11 +266,29 @@ try {
         assert.equal(school.decisions.repayment.nature, "repayment");
         assert.deepEqual(school.data, initial.data);
         await page.reload(); await page.getByRole("heading", { name: "Where is the money going?", exact: true }).waitFor();
+        await page.locator('[data-expense-group="Family & Health"] > summary').click();
         await page.getByRole("button", { name: /^Jasmine school/ }).waitFor();
         await open(); assert.equal(await category.inputValue(), "jasmine-school");
         assert.equal(await editor.evaluate(el => el.scrollWidth > el.clientWidth), false);
         await page.keyboard.press("Escape");
         assert.deepEqual(errors, []);
+        // Change one original plus one chosen match through the same reviewed entry point.
+        await open(); await editor.getByLabel("Search categories").fill("Trav");
+        await category.selectOption("travel"); await checkbox.check();
+        const choices=editor.locator(".similar-transactions input:not(:disabled)");
+        const beforeSelection=await finance.read(), firstRequest=requests.length;
+        for(let i=1;i<await choices.count();i++) await choices.nth(i).uncheck();
+        await editor.getByRole("button",{name:"Apply to 2",exact:true}).click();
+        await editor.waitFor({state:"hidden"});
+        const afterSelection=await finance.read(), applied=requests.slice(firstRequest);
+        assert.equal(applied.length,2);
+        assert(applied.every(request=>!request.allSameName));
+        const selectedIds=new Set(applied.map(request=>request.id));
+        assert.equal(selectedIds.size,2);
+        for(const [id,value] of Object.entries(beforeSelection.decisions)) {
+          if(!selectedIds.has(id)) assert.deepEqual(afterSelection.decisions[id],value);
+        }
+        assert.deepEqual(beforeSelection.data,afterSelection.data);
         console.log(`Finance changes ${width}px: bulk Save & Next, amount/category sorting, undo/retry/conflict, compact total and school persistence passed`);
         await context.close();
     }

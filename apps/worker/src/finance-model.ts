@@ -167,7 +167,10 @@ export type FinanceImportGap = {
 export type FinanceRefreshReceipt = {
     sourceKey: string; evidenceHash: string; retrievedAt: string; accountKeys: string[]; run: FinanceImportGap;
 };
+/** Read-only evidence attached to the authenticated Weekly view. Never written to the ledger. */
+export type PlaidSpendingWindow = { accountId:string; currency:string; from:string; through:string };
 export type FinanceState = {
+    weeklyPlaidWindows?: PlaidSpendingWindow[];
     schema: 1;
     revision: string;
     importedAt: string | null;
@@ -175,6 +178,8 @@ export type FinanceState = {
     decisions: Record<string, FinanceDecision>;
     decisionHistory: FinanceAuditEvent[];
     operations?: FinanceOperation[];
+    /** Immutable private checkpoint digest. Provider cursors and scope evidence stay off the API. */
+    plaidSyncHead?: string;
     transactionRefreshes?: FinanceRefreshReceipt[];
     transactionGaps?: FinanceImportGap[];
     plaidLabelReviews?: {archiveHash: string; evidenceHash: string; at: string}[];

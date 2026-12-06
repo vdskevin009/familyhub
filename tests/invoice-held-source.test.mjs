@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const scenarios = {
+  review: 'paired review and undo never release held source coverage or create an invoice',
+  calendar: 'fresh invoice metadata resolves an old calendar hold, preserves billing and never invents an invoice',
   progress: 'held invoices preserve verified coverage while new scans progress and bounded retries rotate',
   history: 'a held historical source survives restart and recovers with its original historical purpose',
   repair: 'held amount repair retains its purpose and never changes a manually protected sibling',
@@ -89,7 +91,80 @@ if (process.argv[2] !== '--fixture') {
   api.configureInvoiceMailAccess({ accounts: async () => [{ ...account, sourceMode: 'plugin', collections: ['invoices'] }],
     status: () => ({ busy: false, sourceMode: 'plugin' }), attachment: forbidden });
 
-  if (process.argv[3] === 'progress') {
+  if (process.argv[3] === 'review') {
+    await seed();
+    const original = held('synthetic-held-message');
+    await run(planAt(at), { messages: [original.message], holds: [original.hold], incremental: [original.message.id] });
+    const before = await api.invoiceSnapshot();
+    const [review] = before.heldReview;
+    assert.deepEqual(review.preview, { subject: 'Synthetic receipt', sender: 'billing@example.test', receivedAt: new Date(at*1000).toISOString(), excerpt: ['CAD 40.'] });
+    const { heldMailExcerpt } = await import('../apps/worker/dist/held-mail-excerpt.js');
+    assert.deepEqual(heldMailExcerpt(raw('s', 'First synthetic line.\nSecond synthetic line.\nHidden third line.')), ['First synthetic line.', 'Second synthetic line.']);
+    const longLine = heldMailExcerpt(raw('s','X'.repeat(1000)));
+    assert.equal(Array.from(longLine[0]).length,78);
+    assert.equal(heldMailExcerpt(raw('s','<b>Markup</b>')),undefined);
+    assert.equal(heldMailExcerpt(raw('s','https://example.invalid/')),undefined);
+    assert.deepEqual(heldMailExcerpt(raw('s','Example.\n> Prior private reply.')),['Example.']);
+    const html = raw('s','Plain-looking HTML');
+    html.payload.mimeType = 'text/html'; html.snippet = 'Unverified snippet';
+    assert.equal(heldMailExcerpt(html),undefined);
+    const attached = raw('s','File body'); attached.payload.filename = 'note.txt';
+    assert.equal(heldMailExcerpt(attached),undefined);
+    const ambiguous = {payload:{mimeType:'multipart/mixed',parts:[raw('a').payload,raw('b').payload]}};
+    assert.equal(heldMailExcerpt(ambiguous),undefined);
+    const invalid = raw('invalid'); invalid.payload.body.data=Buffer.from([0xff]).toString('base64url');
+    assert.equal(heldMailExcerpt(invalid),undefined);
+    assert.deepEqual(Object.keys(review).sort(), ['key','preview','dismissed','attachmentTypes','attachmentCount'].sort());
+    await assert.rejects(api.setHeldMessageDismissed('0'.repeat(64), true), /changed/);
+    await api.setHeldMessageDismissed(review.key, true);
+    await api.initializeInvoices(true);
+    const excluded = await api.invoiceSnapshot();
+    assert.equal(excluded.heldReview[0].dismissed, true);
+    assert.deepEqual(excluded.coverage, before.coverage);
+    assert.deepEqual(excluded.items, before.items);
+    assert.deepEqual(planAt(at+86400).heldMessageIds, [original.message.id]);
+    await api.setHeldMessageDismissed(review.key, false);
+    assert.deepEqual((await api.invoiceSnapshot()).heldReview, before.heldReview);
+  } else if (process.argv[3] === 'calendar') {
+    const id='fixture-event', invite=held(id);
+    invite.message.payload.headers=raw(id,'','Appointment confirmation').payload.headers;
+    const note=raw(id,'Your appointment is booked.','Appointment confirmation').payload;
+    invite.message.payload.parts[0]={...note,headers:[]};
+    await seed();
+    await run(planAt(at),{messages:[invite.message,raw('unrelated')],incremental:[id,'unrelated'],holds:[invite.hold]});
+    const before=await saved();
+    assert.equal((await api.invoiceSnapshot()).coverage.heldMessages,1);
+    await api.initializeInvoices(true);
+    const plan=planAt(at+86400);
+    assert.deepEqual(plan.heldMessageIds,[id]);
+    await assert.rejects(run(plan,{messages:[]}, {classify:forbidden}),/evidence/i);
+    assert.deepEqual(await saved(),before,'missing fresh parent cannot release an old hold');
+    await run(plan,{messages:[invite.message],incremental:[id]}, {classify:forbidden,historicalClassify:forbidden});
+    let state=await saved();
+    assert.deepEqual(state.items,before.items);
+    assert.equal((await api.invoiceSnapshot()).coverage.heldMessages,0);
+    assert.deepEqual(planAt(at+2*86400).heldMessageIds,[]);
+    await run(planAt(at+2*86400),{messages:[invite.message],incremental:[id]}, {classify:forbidden});
+    assert.deepEqual((await saved()).items,before.items);
+    const billing=held('body-receipt').message;
+    billing.payload.headers=invite.message.payload.headers;
+    billing.payload.parts[0]={...raw('body-receipt','Paid CAD 40. Receipt for service.').payload,headers:[]};
+    await run(planAt(at+3*86400),{messages:[billing],incremental:[billing.id]}, {
+      classify:async mail=>{assert.deepEqual(mail.attachments,[]);assert.match(mail.text,/Paid CAD/);return classify();}
+    });
+    state=await saved();assert.equal(state.items.filter(x=>x.SourceMessageId===billing.id).length,1);
+    assert.equal(state.items.some(x=>x.SourceMessageId===id),false);
+    for (const change of [
+      part=>{part.mimeType='application/octet-stream';},
+      part=>{part.filename='document.pdf';},
+      part=>{part.headers=[{name:'Content-Type',value:'application/pdf'}];},
+      part=>{part.readAttachmentSupported=undefined;},
+      part=>{part.body.size=0;},
+    ]) {
+      const copy=structuredClone(invite.message);change(copy.payload.parts[1]);
+      assert.throws(()=>createPluginBatchTransport(batchFor(planAt(at+4*86400),{messages:[copy]}),account.email,{allowHeldMessages:true}));
+    }
+  } else if (process.argv[3] === 'progress') {
     await seed();
     const originals = Array.from({ length: 12 }, (_, i) => held('held-' + String(i).padStart(2, '0')));
     const first = planAt(at);

@@ -109,7 +109,7 @@ try {
             await page.screenshot({ path: join(output, "register-390.png"), animations: "disabled" });
         }
         await button.click();
-        const editor = page.getByRole("dialog", { name: "Review transaction", exact: true });
+        const editor = page.getByRole("dialog", { name: "Change category", exact: true });
         await editor.getByText(label, { exact: true }).waitFor();
         const original = editor.getByText(/Categories and name matching use the original description/);
         assert.ok((await original.innerText()).includes(old.description), "Show the exact original statement text separately.");

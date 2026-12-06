@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -55,11 +55,11 @@ test('ordinary paired helper retains verified outcomes and counts distinct new l
   for(const project of ['vehicle','property']){
     const url=endpoint+'/'+project+'-project';
     const get=async()=>{const r=await fetch(url,{headers});assert.equal(r.status,200);return r.json();};
-    const apply=async(input,preview=false)=>{
+    const apply=async(input,preview=false,extra=[])=>{
       const file=join(dir,'batch-'+(++seq)+'.json');await writeFile(file,JSON.stringify(input));
       const args=['scripts/'+project+'-ingest.mjs','--file',file];
       if(!preview)args.push('--apply','--endpoint',endpoint,'--key-file',keyFile);
-      return JSON.parse((await cli(process.execPath,args,{windowsHide:true})).stdout);
+      return JSON.parse((await cli(process.execPath,[...args,...extra],{windowsHide:true})).stdout);
     };
     const row=fixture(project);
     const start=manifest(project,'first',1,'success',[row,{...row,id:'obs-2'}]);
@@ -93,6 +93,28 @@ test('ordinary paired helper retains verified outcomes and counts distinct new l
     assert.equal((await get()).sync.latestAttempt.newListings,null);
     assert.deepEqual((await get()).sync.lastSuccess,prior);
     assert.equal((await get()).cards.length,2);
+    const audit=[ '--audit-dir',dir,'--helper-revision','a'.repeat(40) ];
+    const extra=(id,coverage)=>[...audit,'--run-id',id,...(coverage?['--search-coverage',coverage]:[])];
+    const visibleSync=(await get()).sync;
+    assert.equal((await apply([],true,extra('preview','complete'))).writes,0);
+    const receipt=(await apply([row,{...row,id:'audit-observation',observedAt:day(9)},{...row,id:'audit-new',listingId:'new-listing',observedAt:day(9)}],false,extra('first','complete'))).receipt;
+    assert.equal(receipt.status,'success');
+    assert.equal(receipt.readback,'verified');
+    assert.equal(receipt.addedListings,1);
+    assert.equal(receipt.updatedListings,1);
+    assert.equal(receipt.duplicateObservations,1);
+    assert.equal(receipt.helperRevision,'a'.repeat(40));
+    assert.equal((await apply([],false,extra('no-changes','complete'))).receipt.status,'no-changes');
+    assert.equal((await apply([],false,extra('unverified'))).receipt.status,'partial');
+    await assert.rejects(apply([],false,extra('first','complete')), /no write/);
+    await assert.rejects(apply([{...row,listingId:'conflict'}],false,extra('conflict','complete')), /no batch write/);
+    const prefix=project+'-'+createHash('sha256').update('first').digest('hex');
+    assert.deepEqual(JSON.parse(await readFile(join(dir,prefix+'.finished.json'),'utf8')),receipt);
+    const badPrefix=project+'-'+createHash('sha256').update('conflict').digest('hex');
+    assert.equal(JSON.parse(await readFile(join(dir,badPrefix+'.finished.json'),'utf8')).status,'failed');
+    assert.equal((await readdir(dir)).filter(n=>n.startsWith(project+'-')&&n.endsWith('.finished.json')).length,4);
+    assert.deepEqual((await get()).sync,visibleSync);
+    assert.equal((await get()).cards.length,3);
   }
 });
 test('unconfirmed receipt and partially applied batch remain uncounted across restart and retries',async t=>{

@@ -5,18 +5,20 @@ import FinanceMonthlyAccounts from "./FinanceMonthlyAccounts";
 import { useFinanceAccountCaptures } from "../use-finance-account-captures";
 import { initialAccountSelection, type MonthlyAccountSelection } from "../finance-monthly-accounts";
 import ContributionsView from "./ContributionsView";
+import { weeklyPeriod, weeklyToday } from "../finance-weekly-spending";
 import WeeklySpending from "./WeeklySpendingDetail";
 import { useDashboardContributions } from "../useDashboardContributions";
-import { GoalProgressSummary } from "../ui/GoalProgressSummary";
-import { contributionGaps } from "../contributions";
+import { ExpenseGroups, SavingsCard } from "./SpendingBreakdown";
+import { reviewRows, savingsComposition } from "../finance-review";
 import FinanceRegisterSources, { RegisterProvenance } from "./FinanceRegisterSources";
 import { reconcileFinanceRegister, filterFinanceRegister, transactionLabel, transactionMatchesSearch } from "../finance-register";
 import { useFinanceRegisterBindings } from "../use-finance-register-bindings";
 import {useSourceExpenses} from "../use-source-expenses";
 import { useEffect, useMemo, useRef, useState } from "react";
+import PaymentCategorySteps from "./PaymentCategorySteps";
 import CategoryPayments, { type InlineEntry, type InlineResult } from "./CategoryPayments";
 import { byAmountDescending, sortedExpenseCategories } from "../finance-order";
-import FinanceTrends from "./FinanceTrends";
+import FinanceTrends, { FinanceTrendsSkeleton } from "./FinanceTrends";
 import { trendEntryMonth } from "../finance-trend-attribution";
 import { localToday, monthEnd, spendingTrend } from "../finance-trends";
 import { useAnimatedGoalCents } from "../ui/useAnimatedGoalCents";
@@ -42,7 +44,7 @@ import {
     type FinanceState,
     type FinanceDecision,
 } from "../../../worker/src/finance-model";
-import { calendarPeriod, defaultPeriod } from "../finance-periods";
+import { calendarPeriod, defaultPeriod, periodMode } from "../finance-periods";
 import PeriodNavigator from "./PeriodNavigator";
 import FinanceScope from "./FinanceScope";
 import ReceivedBalanceEvolution from "./ReceivedBalanceEvolution";
@@ -168,7 +170,7 @@ export default function FinancesView({
     const [contributionRefreshSlot, setContributionRefreshSlot] = useState<HTMLSpanElement | null>(null);
     const [chosenWeeklyMonth, setChosenWeeklyMonth] = useState("");
     const [registerReadFailed, setRegisterReadFailed] = useState(false);
-    const goals = useDashboardContributions(hub.worker, weeklyRefresh, tab === "weekly");
+    const goals = useDashboardContributions(hub.worker, weeklyRefresh, ["weekly", "expenses", "trends"].includes(tab));
     const goalScope = useMemo(() => ({}), [hub.worker.Endpoint, hub.worker.ApiKey]);
     const [trendMonth, setTrendMonth] = useState(trendEntryMonth);
     const [operationsOpen, setOperationsOpen] = useState(false);
@@ -181,6 +183,7 @@ export default function FinancesView({
         url.searchParams.set("tab", view);
         url.searchParams.delete("record");
         history.replaceState(history.state, "", url);
+        requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
     }
     const [operationSort, setOperationSort] = useState<"date" | "amount">("date");
     function showOperations() { setOperationsOpen(true); requestAnimationFrame(() => document.getElementById("finance-operations-title")?.focus()); }
@@ -209,24 +212,28 @@ export default function FinancesView({
     const savingDecision = useRef(false);
     const inlineAttempt = useRef<{ intent: string; requestId: string; input: object } | null>(null);
     const categoryQueue = useRef<string[] | null>(null);
+    const [categoryQuery,setCategoryQuery] = useState("");
+    const [excludedSimilar,setExcludedSimilar] = useState<string[]>([]);
     const [allSameName, setAllSameName] = useState(false), [staleDraft, setStaleDraft] = useState(false);
     const attempt = useRef<{ intent: string; requestId: string } | null>(null);
     const categoryTrigger = useRef<HTMLElement | null>(null);
-    function openCategory(category: ExpenseCategory) {
+    const [reviewCategory,setReviewCategory]=useState(false);
+    function openCategory(category: ExpenseCategory, group?:string) {
+        setReviewCategory(group==="Needs review");
         categoryTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         setCategoryPayments(category);
     }
     function closeCategory() {
         setCategoryPayments(null);
         requestAnimationFrame(() => {
-            // A saved category can move out of the leading five; return to it without focusing a hidden control.
+            // Restoring focus also needs a visible destination when the last payment leaves a category.
             const current = tab === "expenses" ? [...document.querySelectorAll<HTMLButtonElement>(".finance-expense-charts [data-finance-bar]")].find(el => el.dataset.financeBar === categoryPayments) : null;
             if (current) {
                 const disclosure = current.closest<HTMLDetailsElement>(".finance-more-categories");
                 if (disclosure) disclosure.open = true;
                 current.focus();
             } else if (categoryTrigger.current?.isConnected && categoryTrigger.current.getClientRects().length) categoryTrigger.current.focus();
-            else (document.querySelector<HTMLElement>(tab === "trends" ? "#trends-month-title, .trend-months button.selected" : ".finance-expense-charts [data-finance-bar]") ?? document.querySelector<HTMLElement>(".finance-category-total button"))?.focus();
+            else (document.querySelector<HTMLElement>(tab === "trends" ? "#trends-month-title, .trend-months button.selected" : ".finance-expense-charts [data-expense-group] > summary") ?? document.querySelector<HTMLElement>(".finance-category-total button"))?.focus();
         });
     }
     const [bundle, setBundle] = useState<unknown>(null),
@@ -296,7 +303,7 @@ export default function FinancesView({
         [from, to, account, currency, category, search, reviewOnly, operationScope, operationSort],
     );
     async function refresh() {
-        if (tab === "weekly") setWeeklyRefresh(id => id + 1);
+        if (["weekly", "expenses", "trends"].includes(tab)) setWeeklyRefresh(id => id + 1);
         setMessage("");
         setLoading(true);
         setError("");
@@ -366,8 +373,24 @@ export default function FinancesView({
             setBusy(false);
         }
     }
-    async function saveDecision(next = false) {
+    async function saveDecision(next = false, includeSimilar = allSameName) {
         if (!editing || !state || savingDecision.current || staleDraft) return;
+        if (includeSimilar && scope && excludedSimilar.some(id=>scope.affected.some(row=>row.id===id))) {
+            const chosen = scope.affected.filter(row=>row.id===editing || !excludedSimilar.includes(row.id));
+            const entries = chosen.sort((a,b)=>Number(b.id===editing)-Number(a.id===editing)).map(row=>({
+                id:row.id,nature:row.id===editing?decision.nature:row.nature,category:decision.category,
+                ...(row.id===editing ? {note:decision.note} : {}),
+            }));
+            const result = await saveInline(entries,false,()=>{});
+            if (result.error) {
+                setStaleDraft(true);
+                setError(result.done.length + " confirmed. Reload before reviewing the remaining selections. " + result.error);
+            } else {
+                setEditing(null);
+                setMessage(result.done.length+" decisions saved on your PC. Individual changes are available in Recent changes.");
+            }
+            return;
+        }
         savingDecision.current = true;
         setBusy(true);
         setError("");
@@ -377,7 +400,7 @@ export default function FinancesView({
         // Both Save and Save & Next use the same bulk decision and atomic worker write.
         // Skip the entire explicitly affected group when advancing: otherwise the category
         // drill-down could immediately reopen a row just saved by this bulk operation.
-        const bulkScope = allSameName ? categoryScope(state, editing, decision, classified) : null;
+        const bulkScope = includeSimilar ? categoryScope(state, editing, decision, classified) : null;
         const affectedIds = new Set(bulkScope?.affected.map(row => row.id) ?? [editing]);
         const ids = queue ?? rows.map(row => row.id);
         const currentIndex = ids.indexOf(editing);
@@ -386,7 +409,7 @@ export default function FinancesView({
             : [...ids.slice(currentIndex + 1), ...ids.slice(0, Math.max(currentIndex, 0))];
         try {
             setMessage("");
-            const input = { kind: "decision", id: editing, decision, allSameName, ...(bulkScope ? { expectedCount: bulkScope.affected.length } : {}) };
+            const input = { kind: "decision", id: editing, decision, allSameName: includeSimilar, ...(bulkScope ? { expectedCount: bulkScope.affected.length } : {}) };
             const intent = JSON.stringify(input);
             if (attempt.current?.intent !== intent) attempt.current = { intent, requestId: crypto.randomUUID() };
             const requestId = attempt.current.requestId;
@@ -429,7 +452,7 @@ export default function FinancesView({
             for (const entry of entries) {
                 if (done.has(entry.id)) continue;
                 confirmed = false;
-                const decision: FinanceDecision = { nature: entry.nature, category: entry.category, note: current.decisions[entry.id]?.note ?? "", updatedAt: "" };
+                const decision: FinanceDecision = { nature: entry.nature, category: entry.category, note: entry.note ?? current.decisions[entry.id]?.note ?? "", updatedAt: "" };
                 const group = sameName && !grouped.has(entry.id) ? categoryScope(current, entry.id, decision) : null;
                 const input = { kind: "decision", id: entry.id, decision, allSameName: Boolean(group), ...(group ? { expectedCount: group.affected.length } : {}) };
                 const intent = JSON.stringify({ entry, sameName, note: decision.note });
@@ -475,16 +498,20 @@ export default function FinancesView({
     },[state,data,sourceExpenses.snapshots,from,to]);
     useEffect(()=>{if(!from && sourceThrough){const p=calendarPeriod(Number(sourceThrough.slice(0,4)),Number(sourceThrough.slice(5,7)));setFrom(p.from);setTo(p.to);}},[sourceThrough,from]);
     const classified = useMemo(() => state ? classifiedRows(state) : [], [state]);
+    const prepared = useMemo(() => state ? reviewRows(state, goals.contributions) : [], [state, goals.contributions]);
     const trendToday = localToday();
-    const trend = useMemo(() => tab === "trends" && state?.data && trendMonth ? spendingTrend(state, trendMonth, account, currency, trendToday) : null, [tab, state, trendMonth, account, currency, trendToday]);
+    const trend = useMemo(() => tab === "trends" && state?.data && trendMonth ? spendingTrend(state, trendMonth, account, currency, trendToday, prepared) : null, [tab, state, trendMonth, account, currency, trendToday, prepared]);
     const scope = useMemo(() => state && editing ? categoryScope(state, editing, decision, classified) : null, [state, editing, decision, classified]);
     const undoOptions = useMemo(() => state ? financeUndoOptions(state) : [], [state]);
+    const displayRows = useMemo(() => prepared.filter(row =>
+        (!category || row.category === category) && (!reviewOnly || !row.reviewed) && transactionMatchesSearch(row, search)),
+        [prepared, category, reviewOnly, search]);
     const summary = useMemo(
         () =>
             state
-                ? summarizeSpending(state, from, to, account, currency, classified.filter(r => (!category || r.category === category) && (!reviewOnly || !r.reviewed) && transactionMatchesSearch(r, search)))
+                ? summarizeSpending(state, from, to, account, currency, displayRows)
                 : null,
-        [state, from, to, account, currency, classified, category, reviewOnly, search],
+        [state, from, to, account, currency, displayRows],
     );
     const includedIds = new Set(summary?.included.map(r => r.id));
     const rows =
@@ -497,13 +524,16 @@ export default function FinancesView({
             )
             .sort(operationSort === "amount" ? byAmountDescending : (a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id)) ?? [];
     const editRow = classified.find((r) => r.id === editing);
+    const paymentEditor = Boolean(categoryPayments) && (tab === "expenses" || tab === "weekly");
+    const selectedSimilar = scope?.affected.filter(row => row.id !== editing && !excludedSimilar.includes(row.id)).length ?? 0;
+
     function openDecision(id: string, saved = state, queueIds?: string[]) {
         if (!saved) return;
         const row = classifiedRows(saved).find(r => r.id === id);
         if (!row) return;
         categoryQueue.current = queueIds ?? null;
         setEditing(id); setError("");
-        setAllSameName(false); setStaleDraft(false); attempt.current = null;
+        setAllSameName(false); setExcludedSimilar([]); setCategoryQuery(""); setStaleDraft(false); attempt.current = null;
         setDecision({ nature: row.nature, category: row.category, note: saved.decisions[id]?.note ?? "", updatedAt: "" });
     }
     async function reloadDecision() {
@@ -559,17 +589,67 @@ export default function FinancesView({
         gic = data?.gics
             .filter((g) => g.accountId === selected?.id)
             .sort((a, b) => b.issueDate.localeCompare(a.issueDate))[0];
-    const latestWeeklyMonth = data ? [localToday(), data.scope.to, data.collectedOn].sort()[0].slice(0,7) : "";
-    const weeklyMonth = chosenWeeklyMonth || latestWeeklyMonth;
+    const weeklyDay = weeklyToday();
+    const weeklyRange = useMemo(() => state ? weeklyPeriod(state, account, currency, weeklyDay) : null,
+        [state, account, currency, weeklyDay]);
+    const latestWeeklyMonth = weeklyRange?.through?.slice(0,7) ?? "";
+    const earliestWeeklyMonth = weeklyRange?.from?.slice(0,7) ?? "";
+    const weeklyMonth = chosenWeeklyMonth && chosenWeeklyMonth >= earliestWeeklyMonth && chosenWeeklyMonth <= latestWeeklyMonth
+        ? chosenWeeklyMonth : latestWeeklyMonth;
     const pickSpendingMonth = (value: string) => { const range = calendarPeriod(Number(value.slice(0,4)), Number(value.slice(5,7))); setFrom(range.from); setTo(range.to); };
     const rangeMonths = {min: filterData.scope.from.slice(0,7), max: filterData.scope.to.slice(0,7)};
     const spendingRail = {value:from.slice(0,7), onChange:pickSpendingMonth, ...rangeMonths};
-    const expenseValues = summary?.categories.filter(c => c.count).sort((a, b) => b.cents - a.cents).map(c => ({ id: c.key, label: expenseCategories[c.key], cents: c.cents })) ?? [];
-    const expenseScale = Math.max(1, ...expenseValues.map(c => Math.abs(c.cents)));
+    const yearly = tab==="expenses" && periodMode({from,to})==="year";
+    const previousMonth=useRef("");
+    useEffect(()=>{if(tab==="expenses" && periodMode({from,to})==="month") previousMonth.current=from.slice(5,7);},[tab,from,to]);
+    function chooseCalendar(year:boolean) {
+        const anchor=(tab==="weekly"?weeklyMonth:from.slice(0,7)) || latestWeeklyMonth || localToday().slice(0,7);
+        const month=year?undefined:Number(yearly && previousMonth.current ? previousMonth.current : anchor.slice(5,7));
+        const range=calendarPeriod(Number(anchor.slice(0,4)),month);
+        switchSpending("expenses");
+        setFrom(range.from);setTo(range.to);
+    }
+    const monthlySavings = savingsComposition(displayRows, from, to, account, currency);
     const expenseGaps = from && to ? gapsInPeriod(state?.transactionGaps, from, to) : state?.transactionGaps ?? [];
     const observedMonths = new Set(summary?.rows.map(row => row.date.slice(0, 7)));
     const partialMonth = (month: string) => !observedMonths.has(month) ||
         gapsInPeriod(expenseGaps, month + "-01", monthEnd(month)).length > 0;
+    const yearlyMonths = yearly ? Array.from({length:12},(_,index)=>{
+        const range=calendarPeriod(Number(from.slice(0,4)),index+1);
+        const recorded=summary?.included.filter(row=>row.date>=range.from && row.date<=range.to) ?? [];
+        const saved=savingsComposition(displayRows,range.from,range.to,account,currency);
+        return {id:range.from.slice(0,7),label:new Intl.DateTimeFormat("en-CA",{month:"short",timeZone:"UTC"}).format(new Date(range.from+"T12:00:00Z")),expenses:recorded.length?recorded.reduce((sum,row)=>sum+row.outflowCents,0):null,savings:saved.total};
+    }):[];
+    const natureField = editRow && (<label>
+                            Transaction type
+                            <select
+                                aria-label="Transaction type"
+                                disabled={busy || staleDraft}
+                                value={decision.nature}
+                                onChange={(e) =>
+                                    setDecision({
+                                        ...decision,
+                                        nature: e.target.value as Nature,
+                                    })
+                                }
+                            >
+                                {Object.entries(natures).map(([k, v]) => (
+                                    <option
+                                        key={k}
+                                        value={k}
+                                        disabled={
+                                            !decisionCategoryAllowed(decision.category, k) ||
+                                            (k === "refund" &&
+                                                editRow.outflowCents >= 0) ||
+                                            (k === "expense" &&
+                                                editRow.outflowCents < 0)
+                                        }
+                                    >
+                                        {v}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>);
     return (
         <section className={`view-stack finance-view${tab === "expenses" && operationsOpen ? " finance-operations-open" : ""}`}>
             <PageHeader
@@ -600,12 +680,13 @@ export default function FinancesView({
                 })}
             </nav>
             {(tab === "weekly" || (tab === "expenses" && !operationsOpen)) && <div className="segment-tabs finance-spending-period" role="group" aria-label="Spending period">
-                <button type="button" className={tab === "expenses" ? "active" : ""} aria-pressed={tab === "expenses"} onClick={() => switchSpending("expenses")}>Monthly</button>
+                <button type="button" className={yearly?"active":""} aria-pressed={yearly} onClick={()=>chooseCalendar(true)}>Yearly</button>
+                <button type="button" className={tab==="expenses"&&!yearly?"active":""} aria-pressed={tab==="expenses"&&!yearly} onClick={()=>{if(tab!=="expenses"||yearly)chooseCalendar(false);}}>Monthly</button>
                 <button type="button" className={tab === "weekly" ? "active" : ""} aria-pressed={tab === "weekly"} onClick={() => switchSpending("weekly")}>Weekly</button>
             </div>}
             {tab === "contributions" && <ContributionsView worker={hub.worker} embedded refreshSlot={contributionRefreshSlot} />}
             {paired && tab === "expenses" && <FinanceImportNotice gaps={expenseGaps} />}
-            {paired && tab === "trends" && !trend && <FinanceImportNotice gaps={state?.transactionGaps ?? []} />}
+            {paired && tab === "trends" && !trend && !loading && state && <FinanceImportNotice gaps={state?.transactionGaps ?? []} />}
 
             {error && !importOpen && <Notice error>{error}</Notice>}
             {message && (
@@ -626,7 +707,7 @@ export default function FinancesView({
                     </button>
                 </div>
             )}
-            {paired && tab !== "contributions" && tab !== "investments" && tab !== "weekly" && !loading && !data && !error && (
+            {paired && tab !== "contributions" && tab !== "investments" && tab !== "weekly" && !loading && !data && !error && (tab !== "trends" || state) && (
                 <div className="surface">
                     <h2>No imported history</h2>
                     <p>
@@ -641,43 +722,32 @@ export default function FinancesView({
                 {bindingRead.status === "unsupported" && sourceExpenses.snapshots.length>0 && <p>Update the worker to recognize archived matches. Source transactions still need reconciliation.</p>}
                 {bindingRead.status === "error" && <p>Matches are unavailable. No identities are assumed.</p>}
             </div>}
-            {paired && tab === "expenses" && !data && sourceExpenses.snapshots.length>0 && <section className="surface view-stack"><h2>Transaction register</h2><p>No subtotal is available: the historical register has no reconciled transactions.</p><FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={{from,to}} monthFilter={spendingRail} onPeriod={range=>{setFrom(range.from);setTo(range.to);}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency}/><label>Search for a transaction<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label><FinanceRegisterSources result={unifiedResult}/></section>}
+            {paired && tab === "expenses" && !data && sourceExpenses.snapshots.length>0 && <section className="surface view-stack"><h2>Transaction register</h2><p>No subtotal is available: the historical register has no reconciled transactions.</p><FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={{from,to}} monthFilter={yearly?undefined:spendingRail} onPeriod={range=>{setFrom(range.from);setTo(range.to);}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency}/><label>Search for a transaction<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label><FinanceRegisterSources result={unifiedResult}/></section>}
             {paired && tab === "investments" && <div hidden={Boolean(investmentDetail)}><FinanceMonthlyAccounts read={accountCaptures} history={accountHistory} historicalAccountIds={data?.accounts.filter(a => a.type !== "credit-card").map(a => a.id) ?? []} selection={accountSelection} onSelection={setAccountSelection} onOpenHistorical={openInvestment} legacy={<FinanceReceivedAccounts data={data ?? null} inventory={sourceInventory} onOpen={openInvestment} historicalOpen={historicalAccountsOpen} onHistoricalOpen={setHistoricalAccountsOpen} />} /></div>}
             {tab === "weekly" && <>
                 {paired && data && <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s => s.rows.map(r => r.currency))}
-                    monthFilter={{value:weeklyMonth,onChange:setChosenWeeklyMonth,...rangeMonths,max:latestWeeklyMonth}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} onPeriod={range => { setFrom(range.from); setTo(range.to); }} />}
-                    <WeeklySpending throughMonth={chosenWeeklyMonth || undefined} loading={loading && !state} state={state ?? emptyState} accountId={account} currency={currency} register={unified}
+                    monthFilter={{value:weeklyMonth,onChange:setChosenWeeklyMonth,min:earliestWeeklyMonth,max:latestWeeklyMonth}} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} onPeriod={range => { setFrom(range.from); setTo(range.to); }} />}
+                    <WeeklySpending prepared={prepared} throughMonth={chosenWeeklyMonth && weeklyMonth || undefined} loading={loading && !state} state={state ?? emptyState} accountId={account} currency={currency} register={unified}
                         scopeKey={goalScope} refreshing={loading || sourceExpenses.status === "loading" || bindingRead.status === "loading"}
-                        registerReadFailed={registerReadFailed} sourcesUnavailable={registerReadFailed || sourceExpenses.status !== "ready" || bindingRead.status !== "ready" || Boolean(bindingRead.value?.unavailableArchiveCount)}>
-                        {paired && <section className="weekly-context" aria-label="Contribution goals"><h3>Contribution goals</h3>
-                            {goals.contributions?.plans.map(plan => <GoalProgressSummary key={plan.kind} variant="compact" plan={plan}
-                                evaluatedOn={goals.contributions!.evaluatedOn} hasImportGap={contributionGaps(plan, goals.contributions!).length > 0}
-                                scopeKey={goalScope} onOpen={() => onNavigate("contributions")} />)}
-                            {goals.contributionsStatus === "error" && <p role="status">{goals.contributions ? "Could not refresh the goals. Showing the last received values." : "Contribution goals are unavailable."}</p>}
-                            {goals.contributionsStatus === "loading" && !goals.contributions && <SkeletonList label="Loading contribution goals" count={1} />}
-                            {goals.contributionsStatus === "ready" && goals.contributions?.plans.length === 0 && <p>No contribution goals were returned.</p>}
-                        </section>}
-                        <nav aria-label="Related household areas" className="weekly-destinations">
-                            <button type="button" onClick={() => onNavigate("reimbursements")}>Reimbursements</button>
-                            <button type="button" onClick={() => onNavigate("projects")}>Projects</button>
-                        </nav>
-                    </WeeklySpending>
+                        registerReadFailed={registerReadFailed} sourcesUnavailable={registerReadFailed || sourceExpenses.status !== "ready" || bindingRead.status !== "ready" || Boolean(bindingRead.value?.unavailableArchiveCount)} />
             </>}
+            {paired && tab === "trends" && (loading || (!state && !error)) && !data && <FinanceTrendsSkeleton month={trendMonth} placeholderRail />}
             {tab !== "weekly" && tab !== "contributions" && data && state && summary && (
                 <>
                     {tab === "investments" ? investmentDetail && <details className="finance-journey-controls"><summary>Activity period: {from} au {to}</summary><PeriodNavigator range={{ from, to }} scope={data.scope} onChange={range => { setFrom(range.from); setTo(range.to); }} /></details> :
-                        <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={tab === "expenses" ? { from, to } : undefined} monthFilter={tab === "trends" ? { value: trendMonth, onChange: setTrendMonth } : spendingRail} onOperations={tab === "expenses" && !operationsOpen ? showOperations : undefined} onImport={tab === "expenses" ? openImport : undefined} onPeriod={range => { setFrom(range.from); setTo(range.to); }} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} />}
+                        <FinanceScope data={filterData} additionalAccounts={sourceAccountOptions} currencies={sourceExpenses.snapshots.flatMap(s=>s.rows.map(r=>r.currency))} range={tab === "expenses" ? { from, to } : undefined} monthFilter={tab === "trends" ? { value: trendMonth, onChange: setTrendMonth } : yearly ? undefined : spendingRail} onOperations={tab === "expenses" && !operationsOpen ? showOperations : undefined} onImport={tab === "expenses" ? openImport : undefined} onPeriod={range => { setFrom(range.from); setTo(range.to); }} account={account} currency={currency} onAccount={setAccount} onCurrency={setCurrency} />}
                     {tab !== "trends" && from > to && (
                         <Notice error>
                             The start date must be before the end date.
                         </Notice>
                     )}
-                    {tab === "trends" && trend ? <FinanceTrends state={state} trend={trend} account={account} currency={currency} onCategory={openCategory} unresolvedCount={filterFinanceRegister(unified,{from:trend.from,to:trend.to,currency,accountId:account}).unresolved.length} /> : tab === "expenses" ? (
+                    {tab === "trends" && loading ? <FinanceTrendsSkeleton month={trendMonth} /> : tab === "trends" && trend ? <FinanceTrends state={state} trend={trend} account={account} currency={currency} onCategory={openCategory} unresolvedCount={filterFinanceRegister(unified,{from:trend.from,to:trend.to,currency,accountId:account}).unresolved.length} /> : tab === "expenses" ? (
                         <>
                             <div className="finance-chart-grid finance-expense-charts">
                                 <section className="surface view-stack">
+                                    <h2>Expenses</h2>
                                     <div className="finance-totals compact-finance-totals finance-category-total"><div>
-                                        <AnimatedSpendingAmount cents={summary.included.length ? summary.totalCents : null} currency={currency} revision={to}/><InfoPopover title="How spending is calculated">
+                                        <AnimatedSpendingAmount cents={summary?.included.length ? summary.totalCents : null} currency={currency} revision={to}/><InfoPopover title="How spending is calculated">
                                         <p className="muted">
                                 Transfers, card payments, income and investments are excluded based on their proposed or confirmed classification. Principal and interest are not split. Each view shows one currency without conversion. Automatic categories remain provisional.
                             </p>
@@ -685,21 +755,17 @@ export default function FinancesView({
                                         <p>{summary.reviewCount} transactions to review · {summary.unreviewedCount} unconfirmed suggestions.</p>
                                         <p>These are transactions in the selected period, not an available bank balance.</p>
                                     </InfoPopover></div></div>
-                                    <h2 className="sr-only">Where is the money going?</h2>
-                                    {summary.included.length ? (
-                                        <>
-                                            <Bars key={from + to + currency + account + JSON.stringify(expenseValues.map(item=>[item.id,item.cents]))} motion currency={currency} values={expenseValues.slice(0, 5)} scale={expenseScale} signed={expenseValues.some(value => value.cents < 0)} onSelect={key => openCategory(key as ExpenseCategory)} />
-                                            {expenseValues.length > 5 && <details className="finance-more-categories"><summary>Other categories ({expenseValues.length - 5})</summary>
-                                                <Bars key={from + to + currency + account + JSON.stringify(expenseValues.map(item=>[item.id,item.cents]))} motion currency={currency} values={expenseValues.slice(5)} scale={expenseScale} signed={expenseValues.some(value => value.cents < 0)} onSelect={key => openCategory(key as ExpenseCategory)} />
-                                            </details>}
-                                        </>
-                                    ) : (
-                                        <p>
-                                            No posted spending matches this filter.
-                                        </p>
-                                    )}
+                                    <ExpenseGroups rows={summary.included} register={unified} currency={currency} onCategory={openCategory} />
+                                    {Boolean(summary.rows.filter(row => row.nature === "review").length) && <p>Needs review · {summary.rows.filter(row => row.nature === "review").length} transactions excluded</p>}
+                                    <h3 className="sr-only">Where is the money going?</h3>
+                                    {!summary.included.length && <p>No posted spending matches this filter.</p>}
                                 </section>
+                            <SavingsCard composition={monthlySavings} currency={currency} label={yearly?"Yearly savings":"Monthly savings"} period={from+" – "+to} />
                             </div>
+                            {yearly && <details className="surface yearly-spending-breakdown"><summary>Monthly breakdown</summary>
+                                <table><thead><tr><th>Month</th><th>Expenses</th><th>Savings</th></tr></thead><tbody>{yearlyMonths.map(m=><tr key={m.id}><th scope="row">{m.label}</th>
+                                <td>{m.expenses===null?"—":money(m.expenses,currency)}</td><td>{m.savings===null?"—":money(m.savings,currency)}</td></tr>)}</tbody></table>
+                                <p>A dash means no matching recorded amount. Months with incomplete coverage include observed transactions only.</p></details>}
                             {operationsOpen && <div className="finance-operations-panel">                            <section className="surface view-stack">
                                 <button className="button secondary finance-operations-back" onClick={closeOperations}>Back to spending</button><h2 id="finance-operations-title" tabIndex={-1}>Transactions</h2><label>Sort transactions<select value={operationSort} onChange={event => setOperationSort(event.target.value as "date" | "amount")}><option value="date">Date, newest first</option><option value="amount">Amount, highest first</option></select></label>
                                 {undoOptions.length > 0 && <details className="finance-edit-history">
@@ -1102,7 +1168,7 @@ export default function FinancesView({
                     )}
                 </>
             )}
-            <CategoryPayments category={categoryPayments} open={Boolean(categoryPayments) && !editing} summary={tab === "trends" ? trend?.summary ?? null : summary} state={state} onSave={saveInline} onReload={reloadInline} onUndo={id => undoChange(id, true)} accounts={data?.accounts ?? []} account={account} currency={currency} from={tab === "trends" ? trend?.from ?? "" : from} to={tab === "trends" ? trend?.to ?? "" : to} onClose={closeCategory} onEdit={(id, queueIds) => openDecision(id, state, queueIds)} />
+            <CategoryPayments needsReview={reviewCategory} category={categoryPayments} open={Boolean(categoryPayments) && !editing} summary={tab === "trends" ? trend?.summary ?? null : summary} state={state} onSave={saveInline} onReload={reloadInline} onUndo={id => undoChange(id, true)} accounts={data?.accounts ?? []} account={account} currency={currency} from={tab === "trends" ? trend?.from ?? "" : from} to={tab === "trends" ? trend?.to ?? "" : to} onClose={closeCategory} onEdit={(id, queueIds) => openDecision(id, state, queueIds)} />
             {paired && tab === "investments" && investmentDetail && state && data && <FinanceCollectionNote state={state} />}
             {paired && tab === "investments" && investmentDetail && <details className="surface finance-source-panel">
                 <summary>{sourceInventory.status === "ready" && sourceInventory.snapshot ? `${sourceInventory.snapshot.accounts.length} unreconciled accounts and other data` : "Accounts and other source data"}</summary>
@@ -1201,16 +1267,31 @@ export default function FinancesView({
             <Sheet
                 open={Boolean(editing)}
                 onClose={() => !busy && setEditing(null)}
-                title="Review transaction"
+                title={paymentEditor && allSameName ? "Review similar transactions" : "Change category"}
+                className={paymentEditor ? "payment-category-sheet" : undefined}
+                resetScrollOnOpen={paymentEditor}
+                footer={paymentEditor && editRow ? <div className="payment-save-bar">
+                    <small aria-live="polite">{allSameName ? `${selectedSimilar} similar selected + original` : "Applies to this transaction only"}</small>
+                    <button type="button" className="button" disabled={busy || staleDraft} onClick={()=>void saveDecision(false,allSameName)}>
+                        {busy ? "Saving…" : allSameName ? `Apply to ${selectedSimilar+1} ${selectedSimilar ? "transactions" : "transaction"}` : "Save category"}
+                    </button>
+                    {allSameName && <button type="button" className="payment-text-action" disabled={busy || staleDraft} onClick={()=>void saveDecision(false,false)}>Save original only</button>}
+                </div> : undefined}
             >
                 {editRow && (
                     <form
                         className="view-stack finance-decision-form"
                         onSubmit={(e) => {
                             e.preventDefault();
-                            void saveDecision();
+                            if (!paymentEditor) void saveDecision();
                         }}
                     >
+                        {paymentEditor ? <PaymentCategorySteps key={editRow.id} row={editRow} category={decision.category} scope={scope}
+                            review={allSameName} disabled={busy || staleDraft} excluded={excludedSimilar}
+                            onChoose={category=>{if (category!==decision.category) setExcludedSimilar([]);setDecision(previous=>({...previous,category,nature:decisionCategoryAllowed(category,previous.nature) ? previous.nature : "investment"}));}}
+                            onReview={setAllSameName}
+                            onToggle={(id,checked)=>setExcludedSimilar(previous=>checked?previous.filter(key=>key!==id):[...previous,id])}
+                        /> : <>
                         <p>
                             <strong>{transactionLabel(editRow)}</strong>
                             <br />
@@ -1222,36 +1303,9 @@ export default function FinancesView({
                         </p>
                         {editRow.displayDescription && editRow.displayDescription !== editRow.description &&
                             <p className="muted">Categories and name matching use the original description, “{editRow.description}”.</p>}
-                        <label>
-                            Transaction type
-                            <select
-                                aria-label="Transaction type"
-                                disabled={busy || staleDraft}
-                                value={decision.nature}
-                                onChange={(e) =>
-                                    setDecision({
-                                        ...decision,
-                                        nature: e.target.value as Nature,
-                                    })
-                                }
-                            >
-                                {Object.entries(natures).map(([k, v]) => (
-                                    <option
-                                        key={k}
-                                        value={k}
-                                        disabled={
-                                            !decisionCategoryAllowed(decision.category, k) ||
-                                            (k === "refund" &&
-                                                editRow.outflowCents >= 0) ||
-                                            (k === "expense" &&
-                                                editRow.outflowCents < 0)
-                                        }
-                                    >
-                                        {v}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
+                        {natureField}
+                        <p>Current category: {expenseCategories[editRow.category]}</p>
+                        <label>Search categories<input type="search" value={categoryQuery} disabled={busy || staleDraft} onChange={e=>setCategoryQuery(e.target.value)}/></label>
                         <label>
                             Category
                             <select
@@ -1266,7 +1320,7 @@ export default function FinancesView({
                                     })
                                 }
                             >
-                                {sortedExpenseCategories.map(
+                                {sortedExpenseCategories.filter(([k,v])=>k===decision.category || v.toLowerCase().includes(categoryQuery.trim().toLowerCase())).map(
                                     ([k, v]) => (
                                         <option key={k} value={k}>
                                             {v}
@@ -1276,11 +1330,22 @@ export default function FinancesView({
                             </select>
                         </label>
                         {scope && scope.key && scope.matching > 1 && <div className="finance-bulk-choice">
-                            <label><input type="checkbox" checked={allSameName} disabled={busy || staleDraft} onChange={e => setAllSameName(e.target.checked)} />Apply the category to all transactions with the same name</label>
-                            <p id="finance-bulk-scope" aria-live="polite">{scope.affected.length} {scope.affected.length === 1 ? "transaction" : "transactions"} {allSameName ? "to save" : "eligible"} out of {scope.matching} with the same name across all available history, accounts and currencies. The current filters do not limit this action.</p>
+                            <label><input type="checkbox" checked={allSameName} disabled={busy || staleDraft} onChange={e => {setAllSameName(e.target.checked);setExcludedSimilar([]);}} />Review similar transactions</label>
+                            {allSameName && <fieldset className="similar-transactions"><legend>Apply this category to</legend>{scope.affected.map(row=><label key={row.id}>
+                                <input type="checkbox" disabled={busy || staleDraft || row.id===editing} checked={row.id===editing || !excludedSimilar.includes(row.id)}
+                                    onChange={event=>setExcludedSimilar(prev=>event.target.checked?prev.filter(id=>id!==row.id):[...prev,row.id])}/>
+                                <span>{transactionLabel(row)}<small>{row.date} · {money(row.outflowCents,row.currency)} {row.currency}{row.id===editing?" · Selected transaction":""}</small></span></label>)}</fieldset>}
+                            <p id="finance-bulk-scope" aria-live="polite">{allSameName ? scope.affected.filter(row=>row.id===editing || !excludedSimilar.includes(row.id)).length : scope.affected.length} {scope.affected.length === 1 ? "transaction" : "transactions"} {allSameName ? "to save" : "eligible"} out of {scope.matching} with the same name across all available history, accounts and currencies. The current filters do not limit this action.</p>
                             <details><summary>Scope and safeguards</summary><p className="muted">Only the category is copied to other transactions. Their types, notes and amounts are kept. Transfers and card payments remain excluded from spending. Spaces and letter case are ignored; digits, accents and punctuation must match. Confirmed decisions in this category are kept.</p></details>
                             {scope.incompatible > 0 && <p>{scope.incompatible} {scope.incompatible === 1 ? "transaction excluded" : "transactions excluded"} : this category is incompatible with their transaction type. Other confirmed decisions in this category are kept.</p>}
                         </div>}
+                        </>}
+                        {paymentEditor && !allSameName && <details className="payment-edit-details">
+                            <summary>Transaction details</summary>
+                            {natureField}<p>{editRow.reason}. The amount and source stay unchanged.</p>
+                            {editRow.displayDescription && editRow.displayDescription!==editRow.description && <p>Original description: {editRow.description}</p>}
+                        </details>}
+                        {(!paymentEditor || !allSameName) && <>
                         {decision.category === "savings-investments" && <p className="muted">Excluded from spending. Choose Transfer for a movement between accounts, Investment or contribution for a contribution, or Needs review if unsure. Inflows and outflows stay separate. Returns are not calculated.</p>}
                         {decision.category === "groceries" && <p className="muted">Check the receipt for mixed purchases of food and other items. The merchant suggestion does not establish what was in the purchase.</p>}
                         {decision.category === "pets" && <p className="muted">Pet food, vet care, medication, grooming and insurance. Confirm the purchase type against the receipt, not just the merchant name.</p>}
@@ -1300,15 +1365,18 @@ export default function FinancesView({
                         </label></details>
                         <Sources sources={editRow.sources} />
                         <RegisterProvenance observations={unified.provenance.get(editRow.id) ?? []}/>
-                        <div className="finance-decision-actions">
+                        </>}
+                        {!paymentEditor && <div className="finance-decision-actions">
                             <button className="button" type="submit" disabled={busy || staleDraft} aria-describedby={allSameName ? "finance-bulk-scope" : undefined}>
                                 {busy
                                     ? "Saving…"
-                                    : allSameName ? `Save ${scope?.affected.length ?? 1} transactions` : "Save decision"}
+                                    : allSameName ? `Apply to ${scope?.affected.filter(row=>row.id===editing || !excludedSimilar.includes(row.id)).length ?? 1}` : "Save decision"}
                             </button>
-                            <button className="button secondary" type="button" disabled={busy || staleDraft} aria-describedby={allSameName ? "finance-bulk-scope" : undefined} onClick={() => void saveDecision(true)}>{allSameName ? `Save and next (${scope?.affected.length ?? 1} transactions)` : "Save and next"}</button>
+                            <button className="button secondary" type="button" disabled={busy || staleDraft || (allSameName && excludedSimilar.length>0)} aria-describedby={allSameName ? "finance-bulk-scope" : undefined} onClick={() => void saveDecision(true)}>{allSameName ? `Save and next (${scope?.affected.filter(row=>row.id===editing || !excludedSimilar.includes(row.id)).length ?? 1} transactions)` : "Save and next"}</button>
                         </div>
-                        {categoryPayments && <button className="button secondary" type="button" disabled={busy} onClick={() => setEditing(null)}>Back to category payments</button>}
+                        }
+                        {paymentEditor && <details><summary>More actions</summary><button type="button" className="button secondary" disabled={busy || staleDraft || (allSameName && excludedSimilar.length>0)} onClick={()=>void saveDecision(true,allSameName)}>Save and next</button></details>}
+                        {categoryPayments && (!paymentEditor || !allSameName) && <button className="button secondary" type="button" disabled={busy} onClick={() => setEditing(null)}>Back to category payments</button>}
                         {staleDraft && <button className="button secondary" type="button" disabled={busy} onClick={() => void reloadDecision()}>Reload the decision from your PC and replace this draft</button>}
                         {busy && <p role="status">{staleDraft ? "Refreshing from your PC…" : "Saving on your PC…"}</p>}
                         {message && staleDraft && <Notice>{message}</Notice>}

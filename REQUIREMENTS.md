@@ -1,5 +1,22 @@
 # FamilyHub - Canonical Requirements
 
+## Today project alerts and Mortgage Outlook (#170, #236)
+
+FH-NOTIF-001/002 and the Mortgage daily decision share a durable project event across Today, history and private push. New eligible followed-property decreases and material dated mortgage decisions honour category settings, device consent, quiet hours and the existing daily budget. Reading an event is reversible and independent of the project action. Older history is never enrolled for push on upgrade. The Android notification uses a monochrome transparent badge and a generic lock-screen message. Physical receipt requires device confirmation.
+
+Mortgage Outlook compares a common maturity under rising, stable and falling contractual variable-rate assumptions. Historical costs and public rates alone cannot establish a switching decision. Unknown costs stay unknown.
+
+
+## Spending periods and project shortlists (#361)
+
+**Testing.** Claims and Today share the source-status control. Yearly, monthly and weekly Spending use the selected period and currency. Needs review keeps single and similar-transaction editing. Property Search opens on Following. New denotes an undecided listing. Cards show known beds, living area and an explicitly sourced entrance count. Both project catalogues support a private, manually edited ranking independent of follow decisions, observed facts and deal scores. Unknown values sort last. An older worker can display listings but cannot save a personal ranking.
+
+**Claims and Property presentation (#361).** Claims keeps source health in the shared header control. The source panel distinguishes Gmail, Blue Cross and Desjardins, with last complete reads, attempts, and existing actions. Property exposes sort and manual ranking separately, comparison after selection, and the original listing beside its costs. Supporting evidence and the illustration remain available in the detail sheet.
+
+**FH-UX-005 — Weekly date bounds (Testing).** Today and Weekly share the Vancouver reporting day and the selected transaction scope. Dated posted Plaid activity remains visible when legacy import dates are older. A recorded row can extend the chart without certifying any interval. Bounded Plaid history is specific to the verified account, currency and transaction stream. An incremental cursor, a balance timestamp and a legacy import receipt do not establish that coverage.
+
+**FH-PROPERTY-001 / FH-VEHICLE-001 — Personal ranking by decision (Testing, #361).** Each catalogue keeps independent Following, Not following and New orders. Saving a manual order checks the current section membership. A changed decision starts unranked in its new section. The editor supports touch, pointer and keyboard actions, cancellation and reduced motion. Existing preferred orders are partitioned by recorded decisions on first edit.
+
 **FH-NOTIF-001/002 and FH-VEHICLE-001 — New vehicle alert cost basis (Testing, #361).** The actionable new-vehicle notice must use the documented pre-tax cost including mandatory fees for both the budget and the comparison with three independent local asking prices. Require dated price and fee evidence per listing, including explicit evidence for zero extra fees. Suppress the notice when the budget is exceeded or the evidence cannot establish the comparison. Preserve the existing listing identity, notification preferences and delivery limits.
 
 ## FH-FIN-036 — Plaid account import (#336)
@@ -35,7 +52,7 @@ FH-SAV-008, candidat du 27 novembre 2026, suivi #163. Un débit rapproché de so
 
 ## Partial mail sources and recovery - issue #309
 
-**FH-MAIL-009 — Testing.** One original attachment explicitly unsupported by the configured Gmail connector must not indefinitely prevent other valid invoice mail from being processed. The invoice path may retain a strictly validated whole message as a durable held source, including exact source identity, attachment metadata and original processing purposes. Missing, malformed, oversized, conflicting or otherwise untrusted evidence still fails closed; an unsupported attachment tool must never be called and direct Gmail must never be used as an implicit fallback. Grocery and other whole-batch consumers retain their existing strict contracts.
+**FH-MAIL-009 — Testing.** Claims separates held-message review from sync. A paired summary uses verified, bounded header and attachment metadata and up to two short lines from an unambiguous verified inline plain-text body. Missing excerpts remain explicitly unavailable. A reversible local queue decision leaves source coverage and claims intact. A retry requires a new terminal result to report completion. One original attachment explicitly unsupported by the configured Gmail connector must not indefinitely prevent other valid invoice mail from being processed. The invoice path may retain a strictly validated whole message as a durable held source, including exact source identity, attachment metadata and original processing purposes. Missing, malformed, oversized, conflicting or otherwise untrusted evidence still fails closed; an unsupported attachment tool must never be called and direct Gmail must never be used as an implicit fallback. Grocery and other whole-batch consumers retain their existing strict contracts. On the invoice path, strictly identified calendar MIME leaves are excluded from claim documents. A prior hold requires a fresh account-bound full message and a valid current collection plan before release. Independent billing evidence continues through ordinary classification. Other unsupported originals stay held and independent collection interruptions remain visible. (#309)
 
 Keep enumeration progress separate from verified coverage. Held identities are retried deterministically within bounded plans even when absent from later searches, including after restart. Newer messages remain discoverable while a hold persists. Preserve historical/health-repair semantics and all manual financial authority. A hold clears only after exact supported source processing succeeds. Held-only work cannot trigger an automatic continuation loop. Last complete success and verified watermarks must not advance while unresolved holds remain; expose the held count and incomplete coverage without claiming missing facts as known.
 
@@ -106,6 +123,10 @@ See `docs/BLUECROSS-HISTORY-CLASSIFICATION.md` for evidence and remaining gates.
 
 ## FH-PROPERTY-001 - Sourced property project shortlist
 
+**Cover photos (Testing, #397).** From the listing details, paired users can choose, replace or remove a cover image. The private PC stores the resized image by stable listing identity, independently of search observations and following decisions. Cards fall back to the attributed listing photo or the labelled illustration when no uploaded cover can be displayed.
+
+[#386](https://github.com/vdskevin009/familyhub/issues/386). Each house has one owner decision: None, Following or Not following. All is a list filter. New listings start at None. Explicit historical decisions survive refresh. Only Following qualifies for followed-property notices.
+
 **FH-PROJECT-BROWSE-001 / FH-PROPERTY-001 / FH-VEHICLE-001 - Testing, #361.** Projects adds illustrated Groceries and Mortgage covers. Property and vehicle cards sort current dated offers by a 0–100 value-and-fit decision score. A separate evidence-coverage indicator and score dialog distinguish strengths, drawbacks, unverified inputs and supporting facts. Missing evidence is neutral and cannot increase confidence; stale or inactive prices are unscored, hard criteria mismatches cap the score. This is not an appraisal. Property market comparisons require the existing qualified closed-sale worksheet. Vehicle price comparisons require documented mandatory fees and at least three matching current local asks; taxes are not included. Legacy records without new optional fields remain valid and unknown. No source data or collection schedule changes.
 
 
@@ -143,7 +164,7 @@ still retain existing English strings. Full localization is not yet verified.
 Accepted A+B; **PR #294 merged and deployed at 844f991; complete CI and public runtime verified**.
 Open the selected month or current month directly. Keep compact monthly
 navigation and account/currency filters. Show observed net spending, the signed
-available reference difference, and the daily observed/reference curve. Rank the
+available reference difference, and daily observed/reference data (the default curve now shows the observed series; see FH-UX-012). Rank the
 categories that explain the difference. Open the full signed category attribution in
 an accessible panel with a shared axis around zero and category-operation access.
 All categories, or a reconciled Autres, must sum to the displayed headline difference.
@@ -190,6 +211,14 @@ projection with synthetic regression tests. API/UI integration, approved-image i
 Testing. Courses exposes only Achats, retaining per-purchase comparisons and original source tools. A read-only monthly chart separates verified final receipts from confirmation estimates, deduplicates explicit order identities across accounts and excludes contradictory or unusable evidence. Unknown months and incomplete mailbox/refund coverage remain explicit. See [FH-GROCERY-015](docs/requirements/FH-GROCERY-015.md). This supersedes the Catalogue/Moins cher navigation, not the underlying preserved records or comparison logic.
 
 ## Gmail plugin migration - FH-MAIL-008
+
+Testing ([#309](https://github.com/vdskevin009/familyhub/issues/309)). The private worker may pin a validated model for Claims invoice collection only. Keep the existing isolation and evidence checks. Report unavailable model separately from incomplete catalogue or failed Gmail evidence.
+
+Claims may recognize the exact pre-turn service-tier notice and optional following fallback-metadata notice for its verified priority model. Neither is source evidence. Unknown warnings, missing or mismatched tool results and changed isolation evidence fail the attempt; only fixed diagnostic flags describe rejected events (#309).
+
+Claims collection requires fresh, matching configuration and full plugin inventories before and after each Gmail read. The official plugin inventory may take up to 120 seconds per phase. Configuration remains bounded at 60 seconds and the Gmail action at 120 seconds. The original 15-minute whole-batch limit is superseded only for paired Claims retrieval (#309, #389, Testing). A validated invoice read renews the 12-minute inactivity timer. A separate fixed three-hour retrieval limit spans all accounts. Standalone calls retain their existing batch limit. Missing or changed evidence and an explicitly partial catalogue reject the batch (#309).
+
+For the latest paired Claims Gmail attempt, the private worker records elapsed time, call count, failed calls and maximum duration by retrieval phase, along with attachment caching and invoice application. The summary uses only fixed phase names and numeric measurements, stays local in the existing mail runtime status file, and is written with the terminal result. Configuration and inventory run concurrently, so their durations can overlap. Issue #309 tracks this behavior and installed-worker verification.
 
 In progress. Replace the requested account's Gmail retrieval through the connected plugin while preserving invoices, Important Mail, emailed Blue Cross tables, groceries, original attachments, history/coverage, source identities, deduplication and manual decisions. A local opt-in runtime now connects account-bound plugin retrieval, immutable plans, existing collector/manual routes and original-byte cache/downloads. Source selection fails closed after activation; default legacy remains only for unselected installations. Synthetic lifecycle/security/browser tests cover stale state, cancellation and no-fallback behavior. No production policy, credential, schedule or deployment has changed. Full orchestration, attachment persistence, source parity, browser fallback and cutover remain pending. See [scope, limits and acceptance gates](docs/GMAIL-PLUGIN-MIGRATION.md).
 
@@ -1036,7 +1065,7 @@ Published in PR #287 (5f45ca2cfce23133b029725cd00494a340536828); its visible gro
 
 **Status: Testing.** Tracked in [#356](https://github.com/vdskevin009/familyhub/issues/356). This is a read-only presentation and ranking change, not a collection, bank connection, transaction, or saved listing change.
 
-- Accounts, Spending and Trends share the horizontal month selector and Filters control. Accounts shows the observed total, animated amounts, and expandable Bank accounts, Investments and Credit cards groups. Hide connection management and the separate assets/debts summary on this screen, with connection management under Settings and tools. Use a compact local retrieval time, not a bank as-of date. Show month-over-month change only for comparable observations, with a sign and text as well as color.
+- Accounts, Spending and Trends share the horizontal month selector and Filters control. Accounts shows the observed total, animated amounts, and expandable Bank accounts, Investments and Credit cards groups. Hide connection management and the separate assets/debts summary on this screen, with connection management under Settings and tools. Use a compact local retrieval time, not a bank as-of date. Show month-over-month change only for comparable observations. The Accounts balance card aligns the total, signed difference and timestamp at the leading edge; the comparison period stays accessible to assistive technology rather than appearing next to the amount. The existing help explains what is compared. Tracked in #371.
 - Spending retains its existing monthly graph and total, animates bar growth, and uses equally sized Monthly/Weekly tabs on mobile. Secondary links and verbose status copy are not on this view; underlying data and tools remain available.
 - Trends places the selected month in the spending card. The six-month reference window of FH-FIN-019 is superseded for Trends by the three calendar months immediately before the selected month. Preserve the count of observed months and compare matching elapsed days for a partial month; never assume a zero for missing data. Horizontal touch scrubbing shows day and amount without obstructing vertical page scrolling.
 - Page titles share a compact type scale; access Notifications from More instead of the persistent header bell. Native dialogs enter from below without changing focus or positioning, and reduced motion stays immediate.
@@ -1129,3 +1158,25 @@ Testing. Finances shows the observed or sent amount on the left and the progress
 ## FH-UX-011 - Claims action-first workspace (Issue #361)
 
 Candidate; verification and production release remain separate. Claims opens on compact, priority-grouped open records. Keep member filters, closed history, reconciliation, source accuracy and explicit review actions. After a foreground paired refresh, use neutral amount and card placeholders even with saved records, then restore current results or show saved results with a retry on a failure. Keep the silent post-mutation sync unchanged. Use the existing native sheet for evidence, preparation and manual matching; never submit or infer a match automatically. This supersedes the saved-cards-visible-on-refresh presentation in FH-UX-008, not its recovery math or its saved-data fallback. No worker, store, insurer or scheduler changes. Implementation: the Claims view, cards, reconciliation sheet, shared skeleton and browser regression tests.
+
+
+## FH-UX-012 - Trends mobile chart and day explorer (Issue #369)
+
+Testing. Keep the shared month rail and Filters, with a stable neutral loading frame. Show the selected month and the observed total prominently, with the signed difference at top right and no redundant baseline caption. Reveal the observed cumulative curve and animate settled amounts, with equivalent immediate reduced-motion presentation. Place the day slider and single-day steps below the plot, synchronize the point and exact amount, and preserve vertical touch scrolling. Report missing data as unavailable and keep the baseline values, coverage, method and category drill-down accessible behind details. Existing financial arithmetic, sources, persistence and worker behavior do not change. Implementation: FinanceTrends, FinancesView, the scoped Trends styles and browser regression.
+
+## FH-FIN-039 — Incremental Plaid transaction recovery (#373)
+
+**Testing.** The existing authorised Plaid Item may supply posted transactions independently of balance captures. A complete verified page chain and the exact selected account mapping are required. Use a case-sensitive provider identity. Preserve existing categorization and the private sending-side evidence for contribution goals. Publish the ledger and its private checkpoint together, with a recoverable pre-write copy. An incomplete run keeps its previous checkpoint. First use requires a proven historical boundary and a bounded overlapping recovery. If original bytes are unavailable, a separately selected bounded review may use the verified original seal and a fresh exact-ID overlap covering every selected account before requesting a cursor. No pre-window coverage is inferred. The private review and activation steps are described in [Plaid transaction recovery](docs/PLAID-TRANSACTION-RECOVERY.md).
+
+## Finance review — FH-FIN-040 (Testing, #361)
+
+Accounts shows its total and signed month change to the nearest dollar. Weekly and Monthly separate expenses and identified outgoing savings by period, account and currency. Trends uses the same savings selector and keeps the keyboard day explorer with the chart. Display groups preserve source categories and decisions. The Contributions goal toggle qualifies a remainder calculated from partial evidence. RRSP and TFSA estimates use five consistent, active posted payments to one goal and end at its deadline. Estimated amounts do not advance recorded goal progress. Supersedes the older Weekly contribution shortcuts and single-assumption forecast for these screens.
+
+### FH-FIN-040 mobile review follow-up (#361)
+
+Accounts abbreviates the header total and comparable signed change using the same compact currency format as the balance groups. Account details retain their cents. Balance details distinguishes local receipt time from bank updates. Spending groups expand in place. Recorded savings split by destination and other identified savings. Each Spending payment visibly opens Change category. Its searchable grouped choices distinguish the recorded and selected categories. A separate review lists the original and eligible similar transactions with explicit exclusions, a selected count and an original-only save option. Changes to selected similar transactions require an explicit confirmation using the revision-checked decision writer. Monthly trends keep cumulative point labels separate from month totals. Goal history separates posted transfers from estimates. Disjoint active series need five posted observations each, permit one day of timing variation and never advance actual goal progress.
+
+### Claims and Mortgage mobile review (#361, #236)
+
+- FH-UX-011: Review match gives invoice search priority by provider, service or invoice reference. The date window is a separate control. Preview only an available original when paired. Matching, ignoring and restoring an ignored item each require an explicit action.
+- FH-MORTGAGE-008: Overview shows the dated loan and maturity with one actionable next step. Personal offers and contacts stay together, with quote terms in a drawer. Market owns public rate details and dated observations, preserving observation gaps. Compare uses documented net costs at current maturity. Activity shows deadlines, recorded follow-up states, reports and existing settings.

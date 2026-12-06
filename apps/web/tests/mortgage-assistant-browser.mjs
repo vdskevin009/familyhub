@@ -32,7 +32,7 @@ const contextSources=unavailableMortgageContext();contextSources[0]={...contextS
 state.reports=[previous,buildMortgageDailyReport({state,now,previous:[previous],indicators,contextSources,comparisons})];
 const browser=await chromium.launch({headless:true,channel:process.env.FAMILYHUB_TEST_BROWSER_CHANNEL||undefined,args:["--no-sandbox"]}),report=[];
 try {
-  for(const width of [320,360,384,412,768]) {
+  for(const width of [320,360,384,390,412,768]) {
     const context=await browser.newContext({viewport:{width,height:900},timezoneId:"America/Vancouver",serviceWorkers:"block",reducedMotion:"reduce"}),page=await context.newPage(),errors=[],writes=[];
     await page.clock.setFixedTime(now);page.on("pageerror",e=>errors.push(e.message));
     await page.addInitScript(()=>{localStorage.setItem("familyhub.worker.v1",JSON.stringify({Endpoint:"https://synthetic-mortgage.invalid",ApiKey:"synthetic-key"}));localStorage.setItem("mortgage-assistant-sentinel","preserved");});
@@ -44,17 +44,29 @@ try {
       if(mode==="complete"){const future=makeSnapshot(day,"future-capture");future.collectedAt=day+"T21:00:00Z";future.observations=future.observations.map(o=>({...o,rate:8.88,lender:"FUTURE_OBSERVATION"}));copy.snapshots.push(future);copy.reports.push({...structuredClone(state.reports.at(-1)),id:"future-report",generatedAt:day+"T21:00:00Z",summary:"FUTURE_REPORT_SENTINEL",netGain:999999});}
       if(mode==="empty"){copy.reports=[];copy.profiles=[];copy.terms=[];copy.snapshots=[];copy.quotes=[];copy.baselineSnapshotId=null;}
       if(mode==="stale")copy.reports=[previous];
+      if(mode==="old-penalty")copy.profiles=[{...profile,penalty:{...profile.penalty,asOf:"2026-09-01",validUntil:"2026-09-10"}}];
       if(mode==="missing"){copy.profiles=[{...profile,maturityDate:null,penalty:{...profile.penalty,amount:null}}];}
       await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(copy)});
     });
     const app=page.getByRole("region",{name:"Mortgage Assistant",exact:true}),tab=name=>app.getByRole("tab",{name,exact:true});
     await page.goto(base+"?view=mortgage");
     await app.locator(".ma-decision").getByRole("heading",{name:"An opportunity to review",exact:true}).waitFor();
+    const outlook = app.getByRole("region",{name:"Mortgage Outlook"});
+    await outlook.getByRole("heading",{name:/Review offer|Act before/}).waitFor();
+    await outlook.getByText("Three rate scenarios").click();
+    for (const title of ["Rates rise","Rates hold","Rates fall"]) await outlook.getByText(title,{exact:true}).waitFor();
+    assert.equal(await outlook.getByText(/estimated net gain$/).count(),3);
+    await outlook.getByLabel("Variable-rate change").selectOption("50");
+    await outlook.getByText("Three rate scenarios").click();
     assert.doesNotMatch(await app.locator(".ma-decision").innerText(),/FUTURE_REPORT_SENTINEL|999,999/);assert.match(await app.locator(".ma-upcoming").innerText(),/Oct 28/);assert.match(await app.locator(".ma-key-number").innerText(),/Estimated net gain/);assert.ok(!(await app.locator(".ma-key-number strong").innerText()).includes("confirm"));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Today overflow "+width);
     await page.screenshot({path:join(output,"today-"+width+".png")});
     assert.match(await app.locator(".ma-current").innerText(),/Current mortgage.*Balance as of/is);
-    await app.getByRole("button",{name:"View chart",exact:true}).click();
+    assert.equal(await app.locator(".ma-main-panel button:visible").count(),1);
+    await app.getByRole("button",{name:"Review offers",exact:true}).click();
+    assert.equal(await tab("Offers").getAttribute("aria-selected"),"true");
+    assert.equal(await tab("Public rates").count(),0);
+    await tab("Market").click();
     assert.equal(await tab("Market").getAttribute("aria-selected"),"true");
     assert.equal(await app.locator(".ma-series [aria-pressed=true]").count(),2);
     assert.equal(await app.locator('[data-rate-series="fixed-3"]').count(),2,"Failed date breaks observed line");
@@ -80,9 +92,20 @@ try {
     await Promise.all([page.waitForResponse(r=>r.url().endsWith("/mortgage/settings")),app.getByRole("button",{name:"Save thresholds",exact:true}).click()]);await page.waitForFunction(()=>document.querySelector('.ma-threshold-form input')?.value==="2000");
     assert.deepEqual(writes,[{method:"POST",path:"/mortgage/settings"}]);assert.equal(savedSettings.length,1);assert.equal(savedSettings[0].minimumNetGain,2000);
     mode="no-capability";await app.getByRole("button",{name:"Save thresholds",exact:true}).click();await app.getByText(/The worker does not confirm support for Mortgage Assistant/).waitFor();assert.equal(writes.length,1,"Missing capability sends no POST");assert.equal(await app.getByRole("button",{name:"Save thresholds",exact:true}).isDisabled(),true);mode="complete";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await page.waitForFunction(()=>!document.querySelector('.ma-threshold-form button[type="submit"]')?.disabled);assert.equal(writes.length,1,"Refresh never retries a write");
-    await tab("Offers").click();await app.locator(".mortgage-compact").getByRole("tab",{name:"My offers",exact:true}).click();await app.locator(".mortgage-offer-row").first().click();const quoteDetail=page.getByRole("dialog");assert.match(await quoteDetail.locator(".mortgage-quote-facts").innerText(),/Recorded fees\s+\$500\s+Offer expiry\s+Oct 28/);await page.keyboard.press("Escape");await app.getByRole("tab",{name:"Contacts",exact:true}).click();assert.match(await app.innerText(),/No private contacts saved/);
+    await tab("Offers").click();await app.locator(".mortgage-compact").getByRole("tab",{name:"My offers",exact:true}).click();await app.locator(".mortgage-offer-row").first().click();const quoteDetail=page.getByRole("dialog");
+    const compareAction=quoteDetail.getByRole("button",{name:"Compare through my current term’s maturity",exact:true});
+    await compareAction.scrollIntoViewIfNeeded();
+    assert.ok(await compareAction.evaluate(button=>{
+      const rect=button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
+    }),"The comparison action is reachable above navigation");
+    await page.screenshot({path:join(output,"offer-detail-"+width+".png"),animations:"disabled"});
+    assert.match(await quoteDetail.locator(".mortgage-quote-facts").innerText(),/Recorded fees\s+\$500\s+Offer expiry\s+Oct 28/);await page.keyboard.press("Escape");await app.getByRole("tab",{name:"Contacts",exact:true}).click();assert.match(await app.innerText(),/No private contacts saved/);
     await tab("Overview").focus();await page.keyboard.press("ArrowRight");assert.equal(await tab("Offers").getAttribute("aria-selected"),"true");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Flow overflow "+width);
+    mode="old-penalty";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await tab("Overview").click();
+    await outlook.getByRole("heading",{name:"Wait",exact:true}).waitFor();
+    await outlook.getByText(/Request an updated penalty quote/).waitFor();
     mode="missing";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await tab("Compare").click();await app.getByText("Net gain unavailable",{exact:true}).waitFor();assert.match(await app.innerText(),/Exact current maturity date to confirm|Prepayment penalty/);
     mode="stale";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await tab("Overview").click();await app.getByRole("heading",{name:"Today’s assessment is pending",exact:true}).waitFor();assert.equal(await app.locator(".ma-key-number strong").innerText(),"To confirm");
     mode="empty";await app.getByRole("button",{name:"Refresh",exact:true}).first().click();await tab("Activity").click();await app.getByText(/No daily report has been saved/).waitFor();

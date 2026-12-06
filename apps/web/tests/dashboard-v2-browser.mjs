@@ -87,9 +87,15 @@ function financeResponse(signed = false) {
   }).filter(Boolean);
   const decisions = Object.fromEntries(transactions.map(row => [row.id,
     { nature: row.outflowCents < 0 ? "refund" : "expense", category: "groceries", note: "Fictional purchase", updatedAt: now.toISOString() }]));
+  const funding = {...account, id:"funding-fixture", type:"bank", name:"Fictional funding account"};
+  for (const [day, cents] of [["2026-11-07",300], [sourceDay,875]]) {
+    const row = {...example, id:"funding-" + day, accountId:funding.id, date:day, outflowCents:cents, description:"Fictional savings transfer", status:"posted", duplicateCandidate:false};
+    transactions.push(row);
+    decisions[row.id] = {nature:"transfer",category:"savings-investments",note:"Fictional confirmed funding",updatedAt:now.toISOString()};
+  }
   return { schema: 1, revision: "synthetic-weekly", importedAt: now.toISOString(), imports: [], decisionHistory: [], decisions,
-    data: { ...data, scope: { from: "2026-11-01", to: sourceDay }, collectedOn: sourceDay, accounts: [account, { ...account, id: "unobserved-usd", name: "Fictional USD account", currency: "USD" }], transactions,
-      coverage: [{ accountId: account.id, earliest: "2026-11-01", latest: sourceDay, warning: null }],
+    data: { ...data, scope: { from: "2026-11-01", to: sourceDay }, collectedOn: sourceDay, accounts: [account, funding, { ...account, id: "unobserved-usd", name: "Fictional USD account", currency: "USD" }], transactions,
+      coverage: [account, funding].map(a => ({accountId:a.id,earliest:"2026-11-01",latest:sourceDay,warning:null})),
       activities: [], holdings: [], performance: [], gics: [], feeReports: [], pendingCount: 0, limits: [] } };
 }
 
@@ -156,18 +162,62 @@ async function checkGoalSheet(page, kind) {
   assert.ok(await opener.evaluate(el => el === document.activeElement));
 }
 
+async function checkObservedPlaidWeek(page, mode, width) {
+  const state=financeResponse(), data=state.data;
+  data.scope.to="2026-11-19"; data.collectedOn="2026-11-20";
+  const original=data.transactions[0], fingerprint="a".repeat(64);
+  const row={...original,id:"plaid:"+fingerprint,fingerprint,occurrence:1,date:"2026-12-01",outflowCents:763,
+    description:"Fictional December purchase",sources:[{name:"Plaid Transactions",sha256:"b".repeat(64),page:1,record:1}]};
+  data.transactions.push(row);
+  state.plaidSyncHead="c".repeat(64);
+  state.decisions[row.id]={...state.decisions[original.id]};
+  mode.observedRegister=state;
+  try {
+    await page.clock.setFixedTime(new Date("2026-12-01T06:59:59Z"));
+    await page.goto(origin+"/familyhub/");
+    const beforeMidnight=page.getByRole("link",{name:"Explore weekly spending"});
+    await beforeMidnight.locator(".weekly-bars").waitFor();
+    assert.doesNotMatch(await beforeMidnight.innerText(),/Dec/);
+    await page.clock.setFixedTime(new Date("2026-12-01T07:00:00Z"));
+    await page.goto(origin+"/familyhub/");
+    const card=page.getByRole("link",{name:"Explore weekly spending"});
+    await card.locator('[data-visual-cents="763"]').waitFor();
+    await card.getByText("Partial observations · Coverage unverified.",{exact:true}).last().waitFor();
+    await card.scrollIntoViewIfNeeded();
+    await card.screenshot({path:resolve(output,"weekly-observed-today-"+width+".png")});
+    await card.press("Enter");
+    const detail=page.getByRole("region",{name:"Weekly spending",exact:true});
+    await detail.locator('.weekly-net').filter({hasText:"$7.63"}).waitFor();
+    await detail.getByText(/Partial observations/).waitFor();
+    await page.getByRole("button",{name:"December 2026",exact:true}).and(page.locator('[aria-current="date"]')).waitFor();
+    await detail.screenshot({path:resolve(output,"weekly-observed-detail-"+width+".png")});
+    await page.getByRole("button",{name:"November 2026",exact:true}).click();
+    assert.doesNotMatch(await detail.locator(".weekly-bars").innerText(),/Dec/);
+    await page.getByRole("button",{name:"December 2026",exact:true}).click();
+    await detail.locator('.weekly-net').filter({hasText:"$7.63"}).waitFor();
+    mode.weeklyFail=true;
+    await page.getByRole("button",{name:"Refresh",exact:true}).click();
+    await detail.locator(".weekly-caption").filter({hasText:/Last available chart ends Dec\.? 1, 2026\. Refresh failed/}).waitFor();
+    assert.match(await detail.locator(".weekly-net").innerText(),/\$7\.63/);
+  } finally {
+    mode.weeklyFail=false;
+    mode.observedRegister=null;
+    await page.clock.setFixedTime(now);
+  }
+}
+
 async function checkWeeklyReload(page, mode) {
-  const select = page.getByRole("combobox", { name: "Week ending" });
+  const weeks = page.locator(".weekly-domain button.weekly-bar");
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   const net = page.locator(".weekly-net [aria-hidden=true]");
   const comparison = page.locator(".weekly-comparison");
   const chart = page.locator(".weekly-bars .weekly-bar-amount");
   const assertRetained = async () => {
-    assert.equal(await select.inputValue(), "2026-11-21");
+    assert.equal(await weeks.nth(2).getAttribute("aria-pressed"), "true");
     assert.equal(await net.innerText(), "$460");
     assert.deepEqual(await chart.allTextContents(), ["$420", "$390", "$460", "$360"]);
   };
-  await select.selectOption("2026-11-21");
+  await weeks.nth(2).click();
   await comparison.filter({ hasText: /\$70 more/ }).waitFor();
   const hold = () => {
     let release;
@@ -188,7 +238,7 @@ async function checkWeeklyReload(page, mode) {
   await comparison.filter({hasText: /Partial observations/}).waitFor();
   await assertRetained();
   assert.doesNotMatch(await comparison.innerText(), /\$70/);
-  await page.locator(".weekly-caption").filter({hasText: /Last available register through Nov\.? 28, 2026\. Refresh failed/}).waitFor();
+  await page.locator(".weekly-caption").filter({hasText: /Last available chart ends Nov\.? 28, 2026\. Refresh failed/}).waitFor();
   mode.weeklyFail = false;
   await refresh.click();
   await comparison.filter({hasText: /\$70 more/}).waitFor();
@@ -375,17 +425,21 @@ async function collectDashboard(page, mode, width, height, motion) {
   await preview.click();
   }
   await page.getByRole("heading", { name: "Weekly spending", exact: true }).waitFor();
-  const select = page.getByRole("combobox", { name: "Week ending" });
-  await select.waitFor();
+  const weeks = page.locator(".weekly-domain button.weekly-bar");
+  await weeks.first().waitFor();
   await page.getByText(/\$100 less than the previous week/).first().waitFor();
   await page.waitForFunction(() => scrollY === 0);
   if (motion === "no-preference") weekly = await viewportEvidence(page, width, height, "finance-weekly");
   const originScroll = await page.evaluate(() => window.dashboardOriginScroll);
   await checkWeeklyReload(page, mode);
-  await select.selectOption("2026-11-07");
+  await weeks.first().click();
+  await page.getByRole("region",{name:"Weekly savings"}).locator(":scope > strong").filter({hasText:/^\$3$/}).waitFor();
   await page.getByText("$420", { exact: true }).first().waitFor();
-  await select.selectOption(sourceDay);
-  await checkGoalSheet(page, "resp");
+  await weeks.last().click();
+  assert.equal(await page.getByRole("heading", {name:"Contribution goals",exact:true}).count(), 0);
+  await page.getByRole("region",{name:"Weekly savings"}).locator(":scope > strong").filter({hasText:/^\$8\.75$/}).waitFor();
+  assert.equal(await page.getByRole("region",{name:"Weekly savings"}).locator(".savings-strip").count(),1);
+  await page.getByRole("region",{name:"Weekly savings"}).getByText("Other savings",{exact:true}).waitFor();
   const details = page.getByRole("button", { name: "Week details" });
   await details.focus(); await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Weekly spending details" });
@@ -445,7 +499,9 @@ async function collectDashboard(page, mode, width, height, motion) {
   await page.getByRole("navigation", { name: "Finances", exact: true }).getByRole("button", { name: "Spending", exact: true }).click();
   const period = page.getByRole("group", {name: "Spending period"});
   assert.equal(await period.getByRole("button", { name: "Monthly", exact: true }).getAttribute("aria-pressed"), "true");
-  await period.getByRole("button", { name: "Weekly", exact: true }).click(); await select.waitFor();
+  await page.getByRole("region",{name:"Monthly savings"}).locator(":scope > strong").filter({hasText:/^\$11\.75$/}).waitFor();
+  if(width<=390) await page.locator(".finance-expense-charts").screenshot({path:resolve(output,`monthly-review-${width}-${motion}.png`)});
+  await period.getByRole("button", { name: "Weekly", exact: true }).click(); await weeks.first().waitFor();
   assert.equal(await period.getByRole("button", { name: "Weekly", exact: true }).getAttribute("aria-pressed"), "true");
   await page.waitForFunction(() => scrollY === 0);
   return { width, height, motion, today, weekly, intermediateFrames: intermediate.length, maxSweepGap, maxAmountGap, samples: picks };
@@ -504,7 +560,7 @@ try {
         }
         if (url.pathname === "/contributions/progress" && mode.pending) await mode.pending;
         if (url.pathname === "/contributions/progress" && mode.name === "error") return route.fulfill({ status: 503, headers, json: { error: "Fictional unavailable source" } });
-        const body = url.pathname === "/contributions/progress" ? goalsResponse(mode.name) : url.pathname === "/finances" && mode.signed ? financeResponse(true) : responses[url.pathname];
+        const body = url.pathname === "/contributions/progress" ? goalsResponse(mode.name) : url.pathname === "/finances" && mode.observedRegister ? mode.observedRegister : url.pathname === "/finances" && mode.signed ? financeResponse(true) : responses[url.pathname];
         return route.fulfill({ status: body ? 200 : 404, headers, json: body ?? { error: "No synthetic fixture for this path" } });
       });
       await page.goto(origin + "/familyhub/");
@@ -533,6 +589,7 @@ try {
       }
       await Promise.all([verifyInitialGoal(), pairThroughSettings(page, worker, pairingKey, "dashboard-fixture")]);
       evidence.push(await collectDashboard(page, mode, width, height, motion));
+      if(width<=390 && motion==="reduce") await checkObservedPlaidWeek(page,mode,width);
       if (width === 390) {
         const previousMode = mode.name;
         mode.name = "reached";
@@ -569,7 +626,9 @@ try {
           await skeleton.waitFor({state:"detached"});
           assert.equal(await page.getByText(/Source notes/).count(), 0);
         } finally { releaseClaims(); mode.claimPending = null; releaseInsurers(); mode.insurerPending = null; }
-        await page.getByText(/Blue Cross: history unavailable/).waitFor();
+        await page.getByRole("button", {name:/^Sources/}).click();
+        await page.locator('[data-source="bluecross"] > summary').getByText("history unavailable",{exact:true}).waitFor();
+        await page.keyboard.press("Escape");
         await page.locator(".reimbursement-app-view").getByText(/Example clinic/).first().waitFor();
         await page.goto(origin + "/familyhub/");
         const plan = page.locator('button[data-goal-kind="rrsp"]');

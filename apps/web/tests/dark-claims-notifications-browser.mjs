@@ -83,14 +83,34 @@ try {
       localStorage.setItem('familyhub.worker.v1', JSON.stringify({ Endpoint: 'https://dark-fixture.invalid', ApiKey: 'synthetic-only' }));
     }, { state: fixture.state });
     const external = [], errors = [];
+    let invoiceSnapshot = fixture.snapshot;
+    let syncRequests = 0, nextSyncCompletes = false;
+    const heldReview = {key:'a'.repeat(64), dismissed:false, attachmentCount:1, attachmentTypes:['application/x-fixture'],
+      preview:{subject:'Synthetic review example',sender:'Example desk',receivedAt:'2026-11-12T12:00:00Z',excerpt:['An example appointment was booked.','Please keep your confirmation.']}};
     const page = await context.newPage();
     page.on('pageerror', err => errors.push(err.message));
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin === new URL(base).origin) return route.continue();
       if (url.hostname !== 'dark-fixture.invalid') { external.push(url.hostname); return route.abort(); }
-      assert.ok(['GET', 'OPTIONS'].includes(route.request().method()), 'Dark pages must not mutate the paired worker');
-      const payload = url.pathname === '/invoices' ? fixture.snapshot : url.pathname === '/notifications' ? notificationState : { status: 'ok', version: '2.30.0', state: 'error' };
+      const cors = { 'access-control-allow-origin':'*', 'access-control-allow-headers':'*', 'access-control-allow-methods':'GET,POST,OPTIONS' };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({status:204,headers:cors});
+      if (route.request().method() === 'POST' && url.pathname === '/invoices/held/review') {
+        const decision = route.request().postDataJSON();
+        assert.equal(decision.key,heldReview.key);
+        invoiceSnapshot = {...invoiceSnapshot,heldReview:[{...heldReview,dismissed:decision.dismissed}]};
+        return route.fulfill({json:{saved:true},headers:cors});
+      }
+      if (route.request().method() === 'POST' && url.pathname === '/invoices/collect') {
+        syncRequests++;
+        invoiceSnapshot = nextSyncCompletes
+          ? {...invoiceSnapshot,lastAttempt:'2026-11-13T13:00:00Z',lastSuccess:'2026-11-13T13:00:01Z',busy:false,
+             failure:undefined,error:undefined,heldReview:[],coverage:{heldMessages:0,complete:true,since:'2025-06-01'}}
+          : {...invoiceSnapshot,lastAttempt:'2026-11-13T12:00:00Z',busy:false,failure:{code:'metadata_unavailable'}};
+        return route.fulfill({status:202,json:{status:'running'},headers:cors});
+      }
+      assert.equal(route.request().method(),'GET','No other writes permitted');
+      const payload = url.pathname === '/invoices' ? invoiceSnapshot : url.pathname === '/notifications' ? notificationState : { status: 'ok', version: '2.30.0', state: 'error' };
       await route.fulfill({ json: payload, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
     });
 
@@ -103,7 +123,7 @@ try {
     assert.equal(await page.locator('html').evaluate(el => getComputedStyle(el).colorScheme), 'dark');
     await contrast(page.locator('.reimbursement-mode-tabs button.active'), 4.5);
     await contrast(page.locator('.claim-compact-title strong').first(), 4.5);
-    await contrast(page.locator('.coverage-overview summary'), 4.5);
+    await contrast(page.getByRole('button',{name:/^Sources/}), 4.5);
     const nav = page.locator('.bottom-nav:visible, .app-rail nav:visible');
     await contrast(nav.locator('button[aria-current="page"]'), 4.5);
     await contrast(nav.locator('button:not([aria-current])').first(), 4.5);
@@ -111,6 +131,62 @@ try {
     await page.screenshot({ path: join(output, `claims-${width}.png`), animations: 'disabled' });
     await keyboardDialog(page, page.getByRole('button', { name: 'Filters', exact: true }), join(output, `claim-filters-${width}.png`));
 
+    // Simulate the three separately evidenced worker responses on the user's Claims route.
+    const served = async (held, interrupted) => {
+      invoiceSnapshot = {...fixture.snapshot, progress:{}, error:undefined,
+        sourceMode:'plugin',setupRequired:false,busy:false,heldReview:held?[heldReview]:[],
+        failure:interrupted ? {code:'metadata_unavailable'} : undefined,
+        coverage:{since:'2025-06-01',heldMessages:held,complete:!held && !interrupted}};
+      await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/invoices'),page.reload()]);
+      await page.locator('.expense-card').first().waitFor();
+      await page.locator('.claims-source-checking').waitFor({state:'hidden'});
+    };
+    await served(1,true);
+    const gmail = page.getByRole('button',{name:/^Sources/});
+    await gmail.focus(); await gmail.press('Enter');
+    let sheet = page.getByRole('dialog',{name:'Sources & sync'});
+    const gmailSummary = sheet.locator('[data-source="gmail"] > summary');
+    assert.match(await gmailSummary.innerText(),/1 message to review.*Sync interrupted/);
+    await gmailSummary.press('Enter');
+    await sheet.getByRole('button',{name:/Synthetic review example/}).click();
+    const summary = page.getByRole('dialog',{name:'Message summary'});
+    await summary.getByText('Example desk',{exact:true}).waitFor();
+    await summary.getByText('application/x-fixture',{exact:true}).waitFor();
+    await summary.getByText('An example appointment was booked.',{exact:true}).waitFor();
+    assert.equal(await summary.locator('.gmail-excerpt span').count(),2);
+    assert.equal(await summary.getByRole('link').count(),0);
+    await page.screenshot({path:join(output,`gmail-summary-${width}.png`),animations:'disabled'});
+    await summary.getByRole('button',{name:'Not a claim'}).click();
+    await summary.getByRole('button',{name:'Undo'}).click();
+    await summary.getByText('Restored to review.',{exact:true}).waitFor();
+    await summary.getByRole('button',{name:'Back to Sources'}).click();
+    await sheet.getByRole('button',{name:'Retry Gmail sync'}).click();
+    await sheet.getByRole('status').filter({hasText:'Sync interrupted. Check the Gmail source connection on the PC, then retry.'}).waitFor();
+    assert.equal(syncRequests,1);
+    nextSyncCompletes = true;
+    await sheet.getByRole('button',{name:'Retry Gmail sync'}).click();
+    await sheet.getByText('Gmail sync completed.',{exact:true}).waitFor();
+    assert.equal(syncRequests,2);
+    await page.keyboard.press('Escape');
+    await page.locator('.expense-card').first().waitFor();
+    invoiceSnapshot = {...invoiceSnapshot,sourceMode:'plugin',heldReview:[{...heldReview,preview:{...heldReview.preview,excerpt:undefined}}],coverage:{since:'2025-06-01',heldMessages:1,complete:false}};
+    await page.reload();
+    await gmail.click();
+    await gmailSummary.click();
+    await page.getByRole('button',{name:/Synthetic review example/}).click();
+    await page.getByRole('dialog',{name:'Message summary'}).getByText('Preview unavailable',{exact:true}).waitFor();
+    await page.getByText('Example desk',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await served(0,true);
+    await gmail.click();
+    await gmailSummary.getByText(/Sync interrupted/).waitFor();
+    await gmailSummary.click();
+    assert.equal(await sheet.getByRole('heading',{name:'Messages to review'}).count(),0);
+    await page.screenshot({path:join(output,`claims-interruption-${width}.png`),animations:'disabled'});
+    await served(0,false);
+    await gmail.click();
+    assert.doesNotMatch(await gmailSummary.innerText(),/Sync interrupted/);
+    await page.screenshot({path:join(output,`claims-calendar-resolved-${width}.png`),animations:'disabled'});
     await page.goto(base + '?view=notifications');
     await contrast(page.locator('.notification-card[data-kind="reimbursement"] .notification-category-icon'), 4.5);
     await contrast(page.locator('.notification-card h2').first(), 4.5);

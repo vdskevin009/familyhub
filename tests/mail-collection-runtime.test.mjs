@@ -34,6 +34,25 @@ test('schema 2 routes two grocery accounts without expanding invoice collection'
  assert.equal((await f.runtime.accounts()).length,2); // Identity inventory is not permission for every collection.
 });
 
+test('a later grocery run preserves only the allowed invoice timing measurements after restart', async t => {
+  const f = await setup(t);
+  const path = join(f.directory, 'mail-runtime-status.json');
+  const inventory = { count:2, failures:1, totalMs:1300, maxMs:1000 };
+  await writeFile(path, JSON.stringify({ schema:1, attempts:{ invoices:{ timing:{ elapsedMs:1900, phases:{
+    inventory_before:{ ...inventory, request:'PRIVATE' },
+    config_before:{ count:1, failures:2, totalMs:30, maxMs:30 },
+    unknown:{ ...inventory, request:'PRIVATE' },
+  } } } } }));
+
+  const reloaded = new MailCollectionRuntime(f.deps);
+  await reloaded.collectGroceries();
+  const text = await readFile(path, 'utf8');
+  const { attempts } = JSON.parse(text);
+  assert.deepEqual(attempts.invoices.timing, { elapsedMs:1900, phases:{ inventory_before:inventory } });
+  assert.equal(attempts.groceries.timing, undefined);
+  assert.doesNotMatch(text, /PRIVATE|unknown/);
+});
+
 test('explicit scoped policy rejects missing, empty, duplicate, unknown and legacy-injected scopes',async t=>{
  const f=await setup(t);
  for(const collections of [undefined,[],['invoices','invoices'],['mail'],['groceries','invoices','groceries'],'groceries']){
@@ -83,8 +102,8 @@ test('bounded source failure exposes sanitized status and does not invoke legacy
 
 test('allowlisted plugin diagnosis survives restart without messages, identities or automatic retry',async t=>{
  let runs=0;const failure=new GmailPluginCollectionError('invalid_evidence');failure.message='PRIVATE account@example.test https://private.test token';failure.stage='tool_evidence';
- failure.diagnostics={eventCount:7,mcpItems:0,agentItems:1,invalid:false,started:false,completed:false,turnComplete:true,reportedAuthorization:true,authError:true,exitCode:1,account:'PRIVATE',url:'https://private.test',arguments:{token:'PRIVATE'},extraFlag:true};
- const expected={code:'invalid_evidence',stage:'tool_evidence',diagnostics:{invalid:false,started:false,completed:false,turnComplete:true,reportedAuthorization:true,authError:true,eventCount:7,mcpItems:0,agentItems:1,exitCode:1}};
+ failure.diagnostics={eventCount:7,mcpItems:0,agentItems:1,invalid:false,started:false,completed:false,turnComplete:true,reportedAuthorization:true,authError:true,failedTurn:true,unrecognizedItem:false,tierNoticeSeen:true,fallbackNoticeSeen:false,runnerErrorEvent:false,disabledHostWarning:false,exitCode:1,account:'PRIVATE',url:'https://private.test',arguments:{token:'PRIVATE'},extraFlag:true};
+ const expected={code:'invalid_evidence',stage:'tool_evidence',diagnostics:{invalid:false,started:false,completed:false,turnComplete:true,reportedAuthorization:true,authError:true,failedTurn:true,unrecognizedItem:false,tierNoticeSeen:true,fallbackNoticeSeen:false,runnerErrorEvent:false,disabledHostWarning:false,eventCount:7,mcpItems:0,agentItems:1,exitCode:1}};
  const f=await setup(t,{runner:async()=>{runs++;throw failure;}});
  await assert.rejects(f.runtime.collectInvoices(),/checkpoints were not advanced/);assert.equal(runs,1);assert.equal(f.calls.length,0);
  assert.deepEqual(f.runtime.status().failure,expected);
@@ -189,4 +208,72 @@ test('held-source opt-in is invoice-only and never creates partial grocery or ex
  await assert.rejects(f.runtime.collectGroceries());assert.equal(calls[1].options.allowHeldMessages,undefined);assert.equal(f.calls.length,1);
  await assert.rejects(f.runtime.importBlueCross(account.email,['abcdef123456'],false));assert.equal(calls[2].options.allowHeldMessages,undefined);assert.equal(f.calls.length,1);
  assert.ok(!(await readdir(f.directory)).includes('mail-attachments'),'No unavailable original is cached');
+});
+
+test('invoice cache stores the other original and requires no invented calendar bytes',async t=>{
+  const f=await setup(t,{runner:async request=>{
+    const result=batch(request,true);
+    result.messages[0].payload.parts.push({filename:'synthetic.ics',mimeType:'text/calendar',
+      headers:[{name:'Content-Type',value:'text/calendar; method=REQUEST'}],readAttachmentSupported:false,
+      body:{size:38,attachmentId:'synthetic-calendar'}});
+    return result;
+  }});
+  await f.runtime.collectInvoices();
+  assert.equal(f.calls.length,1);
+  const bytes=await createMailAttachmentCache(join(f.directory,'mail-attachments')).readSource({...expected,size:Buffer.from('ORIGINAL generic binary\0\u0001').length});
+  assert.ok(bytes?.length);
+  await assert.rejects(f.runtime.collectGroceries());assert.equal(f.calls.length,1);
+});
+
+test('paired invoice status retains only the model failure category across restart',async t=>{
+ const failure=new GmailPluginCollectionError('model_unavailable');failure.stage='model_selection';
+ const f=await setup(t,{runner:async()=>{throw failure;}});
+ await assert.rejects(f.runtime.collectInvoices());
+ const restored=new MailCollectionRuntime(f.deps);await restored.accounts();
+ assert.deepEqual(restored.status().failure,{code:'model_unavailable',stage:'model_selection'});
+});
+
+for(const timed of [true,false])test('invoice isolation identifies '+(timed?'the runtime deadline':'explicit cancellation')+' after restart',async t=>{
+ let started;
+ const ready=new Promise(resolve=>{started=resolve;});
+ const f=await setup(t,{timeoutMs:timed?100:10_000,runner:async(_request,{signal})=>new Promise((_,reject)=>{
+   const stop=()=>{
+     const e=new GmailPluginCollectionError('timeout_or_cancelled');e.stage='isolation_before';
+     e.diagnostics={callInBatch:4,inventoryProcessSucceeded:false,privatePayload:'PRIVATE'};
+     reject(e);
+   };
+   signal.addEventListener('abort',stop,{once:true});started();if(signal.aborted)stop();
+ })});
+ const keeper=setTimeout(()=>{},10_000);t.after(()=>clearTimeout(keeper));
+ const run=f.runtime.collectInvoices();await ready;if(!timed)assert.equal(f.runtime.cancel(),true);
+ await assert.rejects(run);
+ const next=new MailCollectionRuntime(f.deps);await next.accounts();
+ assert.deepEqual(next.status().failure,{code:'timeout_or_cancelled',stage:'isolation_before',
+   diagnostics:{callInBatch:4,inventoryProcessSucceeded:false,operationDeadlineExpired:timed,operationCancelled:!timed}});
+ assert.equal(f.calls.length,0);assert.equal(f.runtime.isBusy(),false);
+});
+
+test('verified invoice reads renew inactivity only; the fixed phase deadline still aborts the whole retrieval',async t=>{
+ const deadlines = new Map(), realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+ t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>{
+   if(ms!==720_000 && ms!==10_800_000)return realSet(fn,ms,...args);
+   const handle={fire:fn,refreshes:0,unref(){return this;},refresh(){this.refreshes++;return this;}};
+   deadlines.set(ms,handle);return handle;
+ });
+ t.mock.method(globalThis,'clearTimeout',h=>{
+   if (![...deadlines.values()].includes(h)) realClear(h);
+ });
+ let reachedHardStop=false;
+ const f=await setup(t,{runner:async(_request,{signal,onVerifiedInvoiceRead})=>{
+   for(let i=0;i<20;i++)onVerifiedInvoiceRead();
+   assert.equal(deadlines.get(720_000).refreshes,20);
+   assert.equal(deadlines.get(10_800_000).refreshes,0);
+   deadlines.get(10_800_000).fire();
+   assert.equal(signal.aborted,true);
+   assert.throws(onVerifiedInvoiceRead);
+   reachedHardStop=true;
+   return batch(_request);
+ }});
+ await assert.rejects(f.runtime.collectInvoices());
+ assert.equal(reachedHardStop,true);assert.equal(f.calls.length,0);assert.equal(f.runtime.isBusy(),false);
 });

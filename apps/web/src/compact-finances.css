@@ -98,7 +98,7 @@
 .finance-decision-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .finance-decision-actions > .button { min-width: 0; white-space: normal; padding-inline: 8px; }
 
-.finance-spending-period { width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.finance-spending-period { width:100%; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
 .finance-view .finance-scope-copy:empty { display:none; }
 .finance-view .finance-scope > .compact-filter-button:only-of-type { margin-inline-start:auto; }
 
@@ -106,3 +106,43 @@
 .finance-category-total strong { font-variant-numeric:tabular-nums; }
 @keyframes finance-bar-grow { from { transform:scaleX(0); } to { transform:scaleX(1); } }
 @media(prefers-reduced-motion:reduce) { .finance-bars-motion .finance-bar-track > span { animation:none; } }
+
+/* The payment keeps its whole touch target; the action is also visible in reading mode. */
+.finance-inline-payment .finance-service[data-payment-id] { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3rem .6rem; align-items:baseline; text-align:left; }
+.finance-inline-payment .payment-row-title { display:grid; min-width:0; overflow-wrap:anywhere; }
+.finance-inline-payment .payment-row-amount { justify-self:end; font-variant-numeric:tabular-nums; }
+.finance-inline-payment .payment-row-state { color:var(--muted); }
+.finance-inline-payment .finance-service .payment-edit-link { display:inline-flex; align-items:center; justify-self:end; max-width:none; white-space:nowrap; gap:.25rem; color:var(--accent); font-size:.83rem; font-weight:650; text-decoration:underline; text-underline-offset:3px; }
+.finance-inline-payment .payment-edit-link > [aria-hidden] { font-size:1.1em; }
+.payment-category-sheet .sheet-content { overscroll-behavior:contain; }
+.payment-category-sheet .payment-step { display:grid; gap:.8rem; min-width:0; }
+.payment-category-sheet .payment-step h3,.payment-category-sheet .payment-step p { margin:0; }
+.payment-category-sheet .payment-original { padding:.8rem .9rem; background:var(--soft); border-radius:12px; }
+.payment-category-sheet .payment-original > div,.payment-category-sheet .payment-target { display:flex; align-items:baseline; justify-content:space-between; gap:.6rem; }
+.payment-category-sheet .payment-original strong:first-child,.payment-candidates strong { overflow-wrap:anywhere; min-width:0; }
+.payment-original strong:last-child,.payment-candidates b { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.payment-step small { color:var(--muted); font-size:.78rem; }
+.payment-category-sheet .payment-group { border-bottom:1px solid var(--line); }
+.payment-category-sheet .payment-group > button,.payment-review-link,.payment-text-action { display:flex; align-items:center; gap:.5rem; min-height:44px; background:transparent; border:0; color:inherit; }
+.payment-category-sheet .payment-group > button { width:100%; text-align:start; justify-content:space-between; padding:.55rem .75rem; }
+.payment-category-sheet .payment-group > button[aria-expanded] { font-weight:700; }
+.payment-category-sheet .payment-group > button[aria-expanded=true] svg { transform:rotate(180deg); }
+.payment-category-sheet .payment-group > button[aria-expanded]:disabled { opacity:1; }
+.payment-category-sheet .payment-group .payment-choice { justify-content:flex-start; padding-inline-start:1.1rem; border-radius:9px; }
+.payment-choice span { flex:1; }
+.payment-group .payment-choice[aria-pressed=true] { background:var(--soft); color:var(--accent); font-weight:650; }
+.payment-category-sheet .payment-review-link { justify-content:space-between; padding:.6rem .8rem; border:1px solid var(--control-line); border-radius:10px; }
+.payment-category-sheet .payment-text-action { color:var(--accent); }
+.payment-candidates { min-width:0; padding:0; margin:0; border:0; }
+.payment-candidates legend { font-weight:700; padding:0; }
+.payment-category-sheet .payment-candidates label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:.65rem; min-height:52px; padding:.45rem 0; border-bottom:1px solid var(--line); }
+.payment-category-sheet .payment-candidates input { width:1.15rem; height:1.15rem; accent-color:var(--accent); }
+.payment-candidates span { display:grid; gap:.2rem; }
+.payment-save-bar { width:100%; display:grid; gap:.35rem; text-align:center; }
+.payment-save-bar small { color:var(--muted); }
+.payment-save-bar button { justify-content:center; }
+.payment-category-sheet :focus-visible,.finance-inline-payment [data-payment-id]:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+@media (prefers-reduced-motion:no-preference) {
+  .payment-step { animation:payment-step-in .18s ease-out both; }
+  @keyframes payment-step-in { from { opacity:.35; transform:translateY(5px); } to { opacity:1; transform:none; } }
+}

@@ -20,7 +20,7 @@ function materialFacts(o: Observation): Facts {
   put('price', o.priceCad.value, o.priceCad.checkedAt);
   if ('address' in o) {
     put('address', o.address, o.observedAt);
-    for (const key of ['bedrooms','lowerLonsdale','separateEntrances','monthlyStrataFeeCad'] as const) {
+    for (const key of ['bedrooms','lowerLonsdale','separateEntrances','entranceCount','livingAreaSqFt','monthlyStrataFeeCad'] as const) {
       const fact = o[key];
       if (fact) put(key, fact.value, fact.checkedAt);
     }

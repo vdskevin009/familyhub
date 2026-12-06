@@ -1,3 +1,4 @@
+import { vancouverDay } from "./vancouver-clock.js";
 import { mortgageEnglish } from "./mortgage-copy.js";
 import type { MortgageDailyReport } from "./mortgage-daily.js";
 import type { FinanceState } from "./finance-model.js";
@@ -15,7 +16,7 @@ import type { ProjectPriceEvidence } from "./project-price-notices.js";
 export const notificationKinds = ["collection", "reimbursement", "unmatched", "price", "deadline", "weekly", "mortgage", "policy", "grocery", "claim-deadline", ...actionCategories] as const;
 export type NotificationKind = typeof notificationKinds[number] | "project-price";
 export type NotificationTarget = { view: "reimbursements" | "savings" | "finances" | "mortgage" | "groceries" | "vehicle" | "property"; recordId?: string; queue?: "unmatched"; tab?: "investments" | "tickets"; accountId?: string; from?: string; to?: string; currency?: string; sources?: boolean };
-export type Candidate = { baselineGroup?: "insurance-policy"; groupKey?: string; evidenceKey?: string; actionable?: boolean; pushEligible?: boolean; expiresAt?: string; priority?: number; key: string; source: "invoices" | "collections" | "contracts" | "finance" | "mortgage" | "policy" | "groceries" | "claim-deadlines" | "vehicles" | "properties" | typeof actionCategories[number]; kind: NotificationKind; title: string; detail: string; target: NotificationTarget; sourceDate?: string; links?: { label: string; url: string }[] };
+export type Candidate = { projectAlert?: "mortgage" | "property-drop"; baselineGroup?: "insurance-policy"; groupKey?: string; evidenceKey?: string; actionable?: boolean; pushEligible?: boolean; expiresAt?: string; priority?: number; key: string; source: "invoices" | "collections" | "contracts" | "finance" | "mortgage" | "policy" | "groceries" | "claim-deadlines" | "vehicles" | "properties" | typeof actionCategories[number]; kind: NotificationKind; title: string; detail: string; target: NotificationTarget; sourceDate?: string; links?: { label: string; url: string }[] };
 export type NotificationDecision = { evidenceVersion: string; state: "snoozed" | "resolved" | "dismissed"; at: string; snoozedUntil?: string };
 export type NotificationEvent = Omit<Candidate, "key" | "source" | "baselineGroup" | "groupKey" | "evidenceKey" | "pushEligible"> & { id: string; groupId?: string; evidenceVersion?: string; createdAt: string; baseline: boolean; readAt?: string; active: boolean; decision?: NotificationDecision; pushState?: "pending" | "handled" | "expired" };
 export const notificationDeliveryPolicy = { timeZone: "America/Vancouver", fromHour: 8, untilHour: 21, maximumPerDay: 1, actionOnly: true } as const;
@@ -35,7 +36,7 @@ export type NotificationEvidence = { projects?: { vehicle?: ProjectEvidence; pro
 export type NotificationPreferences = Record<typeof notificationKinds[number], boolean> & { "project-price"?: never };
 export const defaultNotificationPreferences = (): NotificationPreferences => Object.fromEntries(notificationKinds.map(k => [k, !isActionCategory(k)])) as Record<typeof notificationKinds[number], boolean>;
 const day = 86_400_000;
-export function localDate(now: Date): string { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Vancouver", year: "numeric", month: "2-digit", day: "2-digit" }).format(now); }
+export const localDate = vancouverDay;
 const validDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s + "T12:00:00Z")) && new Date(s + "T12:00:00Z").toISOString().slice(0, 10) === s;
 const amount = (cents: number, currency: string) => new Intl.NumberFormat("en-CA", { style: "currency", currency }).format(cents / 100);
 
@@ -59,10 +60,21 @@ export function notificationCandidates(evidence: NotificationEvidence, now = new
     // notify marks a newly material report, not delivery completion. A still-current signal
     // remains eligible while quiet hours/budget defer its durable pending notification.
     // First baselines never had a material notify=true; handled/seen events never rearm.
-    const materialSignals=new Set(history.flatMap(r=>r.signals.filter(signal=>signal.notify).map(signal=>signal.id+":"+signal.evidenceFingerprint)));
+    const firstMaterial = new Map<string, string>();
+    for (const entry of [...history].sort((a,b) => a.generatedAt.localeCompare(b.generatedAt))) {
+      for (const signal of entry.signals) {
+        const version = signal.id + ":" + signal.evidenceFingerprint;
+        if (signal.notify && !firstMaterial.has(version)) firstMaterial.set(version, entry.generatedAt);
+      }
+    }
     if(report?.localDate===today) {
       ready.push("mortgage");
-      for(const signal of report.signals) candidates.push({source:"mortgage",kind:"mortgage",key:"mortgage:"+signal.id+":"+signal.evidenceFingerprint,groupKey:"mortgage:"+signal.id,evidenceKey:signal.evidenceFingerprint,actionable:true,pushEligible:materialSignals.has(signal.id+":"+signal.evidenceFingerprint),priority:signal.kind==="net-gain"?2:1,expiresAt:expiry(report.generatedAt,1),title:mortgageEnglish(signal.title),detail:[signal.changed,signal.nextAction,...signal.uncertainties.slice(0,3)].map(mortgageEnglish).join(" "),target:{view:"mortgage"},sourceDate:report.generatedAt});
+      for(const signal of report.signals) {
+        const comparison = report.comparisons?.find(item => item.offerId === signal.offerId);
+        const appeared = firstMaterial.get(signal.id + ":" + signal.evidenceFingerprint);
+        const material = (signal.kind === "net-gain" || signal.kind === "offer-expiry") && comparison?.status === "estimated" && comparison.netGain !== null && comparison.netGain > 0 && !!comparison.endDate && comparison.endDate >= today && (!comparison.validUntil || comparison.validUntil >= today) && appeared !== undefined;
+        candidates.push({...(material ? { projectAlert: "mortgage" as const } : {}),source:"mortgage",kind:"mortgage",key:"mortgage:"+signal.id+":"+signal.evidenceFingerprint,groupKey:"mortgage:"+signal.id,evidenceKey:signal.evidenceFingerprint,actionable:true,pushEligible:material,priority:signal.kind==="net-gain"?2:1,expiresAt:expiry(appeared ?? report.generatedAt,1),title:mortgageEnglish(signal.title),detail:[signal.changed,signal.nextAction,...signal.uncertainties.slice(0,3)].map(mortgageEnglish).join(" "),target:{view:"mortgage"},sourceDate:report.generatedAt});
+      }
     }
   }
   if (evidence.collections) {

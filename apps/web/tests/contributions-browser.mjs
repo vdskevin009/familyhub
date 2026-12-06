@@ -49,7 +49,22 @@ try {
       if (url.pathname !== "/contributions/progress") return route.fulfill({ json: { items: [], records: [], jobs: [], state: "idle" }, headers });
       requested.push(mode);
       if (releaseRequest) await releaseRequest;
-      const fixture = contributionRingFixture(mode);
+      const fixture = contributionRingFixture(["cadence","multi-series","ambiguous-series"].includes(mode) ? "partial" : mode);
+      if (mode === "cadence") {
+        fixture.evaluatedOn = "2030-02-01";
+        const days = ["2030-01-04","2030-01-11","2030-01-18","2030-01-25","2030-02-01"];
+        fixture.plans[0].deadline = "2030-02-16";
+        Object.assign(fixture.plans[0].sourcePersonalGoal,{sentCents:4375,payments:days.map((date,i)=>({date,id:"cadence-"+i,amountCents:875}))});
+      }
+      if (mode==="multi-series" || mode==="ambiguous-series") {
+        fixture.evaluatedOn="2030-02-01";
+        const days=["2029-12-07","2029-12-14","2029-12-21","2029-12-28","2030-01-04","2030-01-11","2030-01-18","2030-01-25","2030-02-01",
+                    "2029-12-04","2029-12-19","2030-01-01","2030-01-15","2030-01-30"];
+        if(mode==="ambiguous-series") days.push("2030-01-30");
+        const payments=days.map((date,i)=>({id:"synthetic-rhythm-"+i,date,amountCents:650}));
+        Object.assign(fixture.plans[0],{from:"2029-12-01",deadline:"2030-02-16"});
+        Object.assign(fixture.plans[0].sourcePersonalGoal,{sentCents:days.length*650,payments});
+      }
       if (["ready", "increase"].includes(mode)) { fixture.plans[0].from = "2029-05-01"; fixture.plans[1].from = "2030-01-01"; }
       // Simulate an unchanged older worker serving its known French display rationale.
       if (mode === "ready") fixture.plans[0].inferredPayments[0].rationale = "Même référence de destination que des virements antérieurs explicitement attribués. Réception bancaire non vérifiée.";
@@ -125,10 +140,10 @@ try {
     assert.ok(order, "Goal amounts sit to the left of the ring");
     assert.equal(await progress.getAttribute("aria-label"), "RRSP: progress toward your personal goal");
     assert.match(await progress.getAttribute("aria-valuetext"), /^37\.5% of goal\./);
-    assert.match(await words(rrsp), /\$1,500\b.+\$4,000\b/);
+    assert.match(await words(rrsp), /\$1,500\b.+\$2,500\b/);
     assert.equal(await page.locator(".contributions-view").getByRole("heading", { name: "Contributions", exact: true }).count(), 0);
     const toggle = rrsp.locator(".contribution-amount-toggle");
-    await toggle.focus(); await page.keyboard.press("Enter");
+    await toggle.focus();
     assert.match(await toggle.innerText(), /Remaining\s+\$2,500\b/);
     assert.equal(await toggle.locator(".contribution-amount-value").evaluate(el => getComputedStyle(el).animationName), motion === "reduce" ? "none" : "contribution-value-in");
     await page.keyboard.press("Space");
@@ -166,7 +181,7 @@ try {
     assert.equal(await recorded.getByRole("listitem").count(), 1);
     assert.match(await words(recorded), /\$1,500\.00/);
     assert.doesNotMatch(await dialog.textContent(), /bank receipt|bank has not confirmed|receiving account|receipt by the plan|other contribution records|inferred allocation|forecast weekly|Réception bancaire/i);
-    assert.deepEqual(await dialog.locator("summary").allTextContents(), ["Weekly forecast"]);
+    assert.equal(await dialog.getByText(/Estimated additional transfers/).count(), 0, "One payment cannot establish a cadence");
     for (const key of ["Tab", "Shift+Tab", "Tab", "Tab"]) {
       await page.keyboard.press(key); assert.ok(await dialog.evaluate(el => el.contains(document.activeElement)));
     }
@@ -245,7 +260,7 @@ try {
         await dialog.waitFor();
         assert.doesNotMatch(await dialog.textContent(), /bank receipt|bank has not confirmed|receiving account|receipt by the plan|other contribution records|inferred allocation|forecast weekly|\$1,500\.00/i);
         assert.equal(await dialog.locator(".contribution-payments time").count(), 0);
-        assert.ok((await dialog.locator("summary").allTextContents()).every(label => label === "Weekly forecast"));
+        assert.ok((await dialog.locator("summary").allTextContents()).every(label => ["Weekly plan assumption","Coverage information"].includes(label)));
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
       }
@@ -284,6 +299,29 @@ try {
       await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));
       await page.screenshot({path:resolve(output,`posted-transfers-${width}-${motion}.png`),fullPage:true});
     }
+    await page.clock.setFixedTime(new Date("2030-02-01T12:00:00Z"));
+    await reload("cadence");
+    await rrsp.getByText("Estimated additional transfers: $17.50").waitFor();
+    const remainingToggle = rrsp.locator(".contribution-amount-toggle");
+    await remainingToggle.focus();
+    assert.match(await remainingToggle.innerText(),/Remaining/);
+    assert.match(await remainingToggle.getAttribute("aria-label"),/3,956.25/);
+    await rrsp.locator(".estimated-ring-arc").waitFor({ state: "visible" });
+    await show.click(); await dialog.getByRole("button",{name:"Estimated",exact:true}).click();
+    assert.equal(await dialog.locator(".estimate-schedule li").count(),2);
+    await page.keyboard.press("Escape");
+    for (const [example,count] of [["multi-series",2],["ambiguous-series",1]]) {
+      await reload(example); await show.focus(); await page.keyboard.press("Enter");
+      const months=dialog.locator(".contribution-payments details");
+      assert.equal(await months.first().evaluate(el=>el.open),true);
+      assert.equal(await months.nth(1).evaluate(el=>el.open),false);
+      if (example==="multi-series" && width<=390) await dialog.screenshot({path:resolve(output,`history-recorded-${width}-${motion}.png`)});
+      await dialog.getByRole("button",{name:"Estimated",exact:true}).click();
+      assert.equal(await dialog.locator(".estimate-schedule h4").count(),count);
+      if (example==="multi-series" && width<=390) await dialog.screenshot({path:resolve(output,`history-estimated-${width}-${motion}.png`)});
+      await page.keyboard.press("Escape");
+    }
+    if(width <= 390) await rrsp.screenshot({path:resolve(output,`estimated-rrsp-${width}-${motion}.png`)});
     await reload("no-tfsa-observation");
     const tfsa = page.getByRole("article",{name:"TFSA",exact:true});
     await tfsa.getByText("Not established",{exact:true}).waitFor();

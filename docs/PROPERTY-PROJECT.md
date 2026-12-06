@@ -17,7 +17,7 @@ UI not implemented. No live observations imported. Existing daily automation not
 
 ## Owner following and listing transitions
 
-POST /property-project/following takes {requestId, listingId, followed, expectedRevision}. GET returns followingRevision, immutable followingHistory and followed on each card. New listings default to non-followed. Following is an owner decision, never inferred from a match score or overwritten by refresh. Request-ID replays are idempotent; stale revisions return 409. Follow/unfollow does not delete the listing/history. Independent listings are not automatically merged by address or photos; collectors must use stable MLS identity. Relistings need a separately reviewed identity link before inheriting decisions.
+POST /property-project/following accepts {requestId, listingId, followStatus, expectedRevision}. The three values are `none`, `following` and `not-following`. GET returns the latest decision on the card and preserves the boolean `followed` for existing clients and price notices. The worker accepts earlier boolean writes. An explicit historical false decision means Not following. No decision means None. Choosing None appends a new decision and preserves earlier history. On an older paired worker, the web app can read explicit decisions and save boolean choices. Clearing a decision requires the updated worker. Following is an owner decision, never inferred from a match score or overwritten by refresh. Request-ID replays are idempotent; stale revisions return 409. Follow/unfollow does not delete the listing/history. Independent listings are not automatically merged by address or photos; collectors must use stable MLS identity. Relistings need a separately reviewed identity link before inheriting decisions.
 
 Market states are active, sold, withdrawn, unavailable or unknown. Every known market status requires statusEvidence with the exact status, direct source and checked date. HTTP errors/disappearance produce unknown, not sold. Missing listings from a later batch remain stored; an older delayed observation cannot replace the current version. The response includes dated/source-linked price and market-status changes. Refresh never alters owner decisions. Opportunity evaluation and follow state are separate.
 
@@ -28,6 +28,12 @@ Validation update: 13 tests pass including following POST authorization/409 read
 POST /property-project/comparison accepts two or three distinct listingIds, reads current stored observations only and causes no collection. Compare cards expose asking price, optional dated published monthly strata fee, source/market status/follow decision, and conditional Airbnb evidence. Budget headroom, asking-price reduction since first known observation, hypothetical negotiation and realized savings are separate fields; latter two remain null. Unknown fee is not zero. Missing tax, insurance, maintenance, financing and closing costs remain explicit. No total cost or expected Airbnb profit is invented. UI provides Tous / Suivis / Non suivis and concise comparison, not nested dashboards.
 
 Production release gates: merge latest main, verify isolated private route behavior and synthetic regression suite, integrate owner-approved visual references, connect existing daily search without duplicate schedule, prove ingestion and independent readback, verify UI on phone and exact deployed commit. Changes remain local pending publication authorization.
+
+## Cover photos (#397)
+
+In **Projects → Property search**, open a property's details and choose **Add cover photo**. The same area supports replacement and removal. Choose a JPG, PNG or WebP file up to 20 MB. The browser resizes it to a JPEG up to 1280 pixels on its longest side and discards the original file metadata.
+
+The paired worker stores the resized copy under the listing's stable ID. It serves the image only through the paired connection. The catalogue returns cover versions separately from sourced observations and never carries the image bytes. Refreshing observations or changing follow status leaves the selected cover in place. The card uses the attributed source photo or the existing labelled illustration when the chosen cover is absent or unavailable. Use an image you can reuse.
 
 ## Existing daily research handoff
 

@@ -70,7 +70,11 @@ export function attributeSpendingDifference(trend: Trend): TrendAttribution {
 export function leadingSpendingDifferences(attribution: TrendAttribution, limit = 3): CategoryDifference[] {
   if (!Number.isInteger(limit) || limit < 1) throw new Error("Invalid category count");
   if (!attribution.available) return [];
-  const leaders = attribution.categories.slice(0, limit), remainder = attribution.categories.slice(limit);
+  const leaders = attribution.categories.slice(0, limit);
+  const tail = attribution.categories.slice(limit);
+  const uncategorized = tail.find(row => row.key === "other");
+  if (uncategorized) leaders.push(uncategorized);
+  const remainder = tail.filter(row => row !== uncategorized);
   if (!remainder.length) return leaders;
   return [...leaders, {
     key: "remaining-categories", label: "Other categories", categoryKeys: remainder.flatMap(row => row.categoryKeys),

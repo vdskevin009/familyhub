@@ -101,7 +101,16 @@ try {
                     }
                     if (path === "/finances/import") {
                         posts++;
-                        return reply(await finance.import(req.postDataJSON()));
+                        const operation = req.postDataJSON();
+                        const result = await finance.import(operation);
+                        // This fixture includes a confirmed refund against the grocery spending category.
+                        if (operation.apply && result.state?.data?.transactions.some(row => row.id === "refund")) {
+                            result.state = await finance.decide({
+                                expectedRevision: result.state.revision, id: "refund",
+                                decision: {nature: "refund", category: "groceries", note: ""},
+                            });
+                        }
+                        return reply(result);
                     }
                     if (path === "/finances/changes") {
                         posts++;
@@ -201,11 +210,14 @@ try {
         assert.equal(await page.getByLabel("Month", { exact: true }).inputValue(), "8");
         await page.getByRole("button", { name: "Next month", exact: true }).click();
         await selectFinanceFilter(page, "View", "year");
+        const revealCategory=async key=>{const group=page.locator('[data-expense-group]').filter({has:page.locator('[data-finance-bar="'+key+'"]')}).first();if(!await group.evaluate(el=>el.open))await group.locator("summary").click();};
+        await revealCategory("groceries");
         assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Groceries.*109\.99/s);
-        assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Restaurants and delivery/);
+        assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Dining Out/);
         assert.equal(await page.locator(".finance-journey-disclosure > summary").filter({hasText:"Monthly trends"}).count(),0);
         await selectFinanceFilter(page, "View", "month");
         await selectFinanceFilter(page, "Month", "4");
+        await revealCategory("groceries");
         assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Groceries.*100\.00/s);
         await selectFinanceFilter(page, "View", "custom");
         await fillFinanceFilter(page, "From", "2026-04-01");
@@ -248,7 +260,7 @@ try {
             .filter({ hasText: "124.50" })
             .click();
         const sheet = page.getByRole("dialog", {
-            name: /Review transaction/,
+            name: /Change category/,
         });
         await sheet.getByLabel("Category", { exact: true }).selectOption({ label: "Groceries" });
         assert.match(await sheet.innerText(), /mixed purchases/);
@@ -326,7 +338,7 @@ try {
         await page.waitForFunction(() => document.activeElement?.id === "finance-scope-toggle");
         const foodBar = categoryBars.locator('[data-finance-bar="groceries"]');
         await foodBar.waitFor({state:'attached'}).catch(async error=>{console.error('Synthetic category scope',await page.locator('.finance-view').innerText());await page.screenshot({path:join(screenshots,'failure-'+width+'.png'),fullPage:true});throw error;});
-        if (!await foodBar.isVisible()) await categoryBars.locator('.finance-more-categories > summary').click();
+        if (!await foodBar.isVisible()) await revealCategory("groceries");
         await foodBar.focus(); await page.keyboard.press("Enter");
         const foodSheet = page.getByRole("dialog", { name: "Payments · Groceries", exact: true });
         await foodSheet.waitFor();
@@ -338,9 +350,10 @@ try {
         const secondDate = (await categoryRows.nth(1).innerText()).match(/\d{4}-\d{2}-\d{2}/)?.[0];
         assert.ok(secondDate);
         await categoryRows.first().click();
-        assert.equal(await sheet.locator(".finance-decision-actions > button").count(), 2);
+        await sheet.getByRole("button",{name:"Save category",exact:true}).waitFor();
+        await sheet.getByText("More actions",{exact:true}).click();
         await sheet.getByRole("button", { name: "Save and next", exact: true }).click();
-        await page.waitForFunction(date => document.querySelector("dialog[open] .finance-decision-form > p")?.textContent?.includes(date), secondDate);
+        await page.waitForFunction(date => document.querySelector("dialog[open] .payment-original")?.textContent?.includes(date), secondDate);
         assert.equal(await page.locator("dialog[open]").count(), 1, "Editor stays open on the next category payment");
         await sheet.getByRole("button", { name: "Back to category payments", exact: true }).click();
         await foodSheet.waitFor();
@@ -361,22 +374,24 @@ try {
         assert.equal(await foodSearch.inputValue(), "SAFEWAY");
         await page.waitForFunction(() => document.activeElement?.getAttribute("data-payment-id") === "groceries");
         await page.keyboard.press("Enter");
-        await sheet.getByLabel("Category", { exact: true }).selectOption("travel");
+        await sheet.getByRole("searchbox",{name:"Search categories"}).fill("Travel");
+        await sheet.getByRole("button",{name:"Travel",exact:true,pressed:false}).click();
         rejectNext = true;
-        await sheet.getByRole("button", { name: "Save decision", exact: true }).click();
+        await sheet.getByRole("button", { name: "Save category", exact: true }).click();
         await sheet.getByRole("alert").filter({ hasText: "Synthetic conflict" }).waitFor();
-        assert.equal(await sheet.getByLabel("Category", { exact: true }).inputValue(), "travel");
+        assert.equal(await sheet.getByRole("button",{name:"Travel",exact:true,pressed:true}).count(),1);
         await sheet.getByRole("button", { name: "Reload the decision from your PC and replace this draft" }).click();
-        await sheet.getByLabel("Category", { exact: true }).selectOption("travel");
+        await sheet.getByRole("searchbox",{name:"Search categories"}).fill("Travel");
+        await sheet.getByRole("button",{name:"Travel",exact:true,pressed:false}).click();
         const beforeSave = posts;
-        await sheet.getByRole("button", { name: "Save decision", exact: true }).evaluate(el => { el.click(); el.click(); });
+        await sheet.getByRole("button", { name: "Save category", exact: true }).evaluate(el => { el.click(); el.click(); });
         await sheet.waitFor({ state: "hidden" }); await foodSheet.waitFor();
         assert.equal(posts, beforeSave + 1, "Repeated save is one decision request");
         assert.equal(await foodSheet.locator(".finance-register button").count(), 1);
         assert.match(await foodSheet.innerText(), /-\$24\.50/);
         await foodSheet.getByRole("button", { name: "Close category", exact: true }).click();
         await page.waitForFunction(() => document.activeElement?.textContent?.startsWith("Groceries"));
-        assert.equal(await page.locator(".finance-more-categories").getAttribute("open"), "", "Category moved into the remainder is reopened for focus return");
+        assert.equal(await foodBar.locator("xpath=ancestor::details[1]").getAttribute("open"), "", "Category moved into the remainder is reopened for focus return");
         await openFinanceRegister(page);
         assert.equal(await page.getByLabel("Search", { exact: true }).inputValue(), "");
         assert.equal(await page.locator(".finance-check input").isChecked(), false);
@@ -384,16 +399,18 @@ try {
         await page.waitForFunction(() => document.activeElement?.id === "finance-scope-toggle");
         assert.equal(await page.getByLabel("From", { exact: true }).inputValue(), "2026-04-01");
         assert.equal(await page.getByLabel("To", { exact: true }).inputValue(), "2026-09-30");
+        await revealCategory("travel");
         assert.match(await categoryBars.innerText(), /Travel.*124\.50/s);
-        await categoryBars.getByRole("button", { name: /^Travel/ }).click();
+        await categoryBars.locator('[data-finance-bar="travel"]').click();
         const travelSheet = page.getByRole("dialog", { name: "Payments · Travel", exact: true });
         await travelSheet.locator('[data-payment-id="groceries"]').click();
-        await sheet.getByLabel("Category", { exact: true }).selectOption("groceries");
-        await sheet.getByRole("button", { name: "Save decision", exact: true }).click();
+        await sheet.getByRole("button",{name:"Groceries",exact:true,pressed:false}).click();
+        await sheet.getByRole("button", { name: "Save category", exact: true }).click();
         await travelSheet.getByText("No transactions in this category for the selected period.", { exact: true }).waitFor();
         assert.equal((await finance.read()).decisions.groceries.category, "groceries");
         await page.keyboard.press("Escape");
         assert.equal(await page.locator("dialog[open]").count(), 0);
+        if(!await foodBar.isVisible()) await revealCategory("groceries");
         await foodBar.click(); await foodSheet.waitFor(); await page.keyboard.press("Escape");
         assert.equal(await page.locator("dialog[open]").count(), 0);
         await openFinanceRegister(page);
@@ -405,11 +422,16 @@ try {
         await sheet.getByRole("button", { name: "Save and next", exact: true }).click();
         await sheet.getByText(/2026-08-10/).waitFor();
         assert.equal((await finance.read()).decisions.subscription2.category, "recreation");
-        assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Recreation and sports.*20\.00/s);
         await sheet.getByRole("button", { name: "Save decision", exact: true }).click();
         await sheet.waitFor({ state: "hidden" });
+        await page.getByRole("button",{name:"Back to spending",exact:true}).click();
+        await revealCategory("recreation"); assert.match(await page.locator(".finance-expense-charts > section").first().innerText(), /Recreation and sports.*20\.00/s);
         await openFinanceRegister(page);
-        await page.getByLabel("Search", { exact: true }).fill("");
+        // Opening Operations schedules focus on its heading. Settle that transition before clearing the merchant filter.
+        await page.waitForFunction(() => document.activeElement?.id === "finance-operations-title");
+        const merchantFilter = page.getByLabel("Search", { exact: true });
+        await merchantFilter.fill("");
+        assert.equal(await merchantFilter.inputValue(), "");
         // Explicitly classify both sides; show directions separately, never a 1,000 total.
         await openFinanceRegister(page);
         await page.getByLabel("Transactions shown", { exact: true }).selectOption("excluded");
@@ -682,7 +704,7 @@ try {
         await selectFinanceFilter(page, "View", "year");
         await openFinanceRegister(page);
         await page.locator(".finance-register button").filter({ hasText: "SYNTHETIC RESTAURANT" }).first().click();
-        const petEditor = page.getByRole("dialog", { name: /Review transaction/ });
+        const petEditor = page.getByRole("dialog", { name: /Change category/ });
         await petEditor.getByLabel("Category", { exact: true }).selectOption("pets");
         assert.match(await petEditor.innerText(), /Pet food, vet care, medication, grooming and insurance/);
         await petEditor.getByRole("button", { name: "Save decision", exact: true }).click();
@@ -697,7 +719,7 @@ try {
         assert.equal(await page.locator(".finance-register button").filter({ hasText: "SPOTIFY SYNTHETIC" }).count(), 0);
         await openFinanceRegister(page);
         assert.match(await page.locator(".finance-register button").filter({ hasText: "SYNTHETIC RESTAURANT" }).innerText(), /Pets.*Confirmed/s);
-        await page.getByRole("button", { name: "Back to spending", exact: true }).click(); await page.locator(".finance-expense-charts").getByRole("button", { name: /Pets/ }).click();
+        await page.getByRole("button", { name: "Back to spending", exact: true }).click(); await revealCategory("pets"); await page.locator(".finance-expense-charts").getByRole("button", { name: /Pets/ }).click();
         const petPayments = page.getByRole("dialog", { name: /^Payments.*Pets$/ });
         await petPayments.waitFor();
         assert.match(await petPayments.innerText(), /SYNTHETIC RESTAURANT/);

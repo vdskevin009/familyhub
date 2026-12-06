@@ -39,7 +39,9 @@ try {
         for (const [id, decision] of Object.entries(fixture.decisions)) initial = await finance.decide({ id, expectedRevision: initial.revision, decision });
         const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width <= 390, colorScheme, serviceWorkers: "block", reducedMotion: "reduce" });
         const page = await context.newPage(), errors = [];
-        let posts = 0, mode = "normal";
+        let posts = 0, mode = "normal", releaseRead = null;
+        const holdRead = () => new Promise(resolve => { releaseRead = resolve; });
+        let heldRead = holdRead();
         await page.clock.setFixedTime(new Date("2026-10-10T12:00:00Z"));
         page.on("pageerror", e => errors.push(e.message));
         page.setDefaultTimeout(12000);
@@ -49,6 +51,7 @@ try {
             const reply = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
             if (req.method() === "OPTIONS") return reply({});
             if (path === "/finances") {
+                await heldRead;
                 if (mode === "error") return reply({ error: "Synthetic unavailable" }, 503);
                 const state = structuredClone(await finance.read());
                 if (mode === "empty") state.data = null;
@@ -60,6 +63,11 @@ try {
                 if (mode === "refund") state.data.transactions = state.data.transactions.filter(r => r.id === "oct-refund");
                 if (mode === "target-gap") state.data.coverage.find(c => c.accountId === "card").latest = "2026-09-30";
                 if (mode === "missing") state.data.accounts.push({ ...state.data.accounts[0], id: "missing", name: "Missing synthetic card", type: "credit-card" });
+                if(mode === "normal") {
+                  const row={...state.data.transactions[0],id:"funding-example",status:"posted",date:"2026-10-03",currency:"CAD",accountId:state.data.accounts.find(a=>a.type==="bank").id,outflowCents:875};
+                  state.data.transactions.push(row);
+                  state.decisions[row.id]={nature:"transfer",category:"savings-investments",note:"",updatedAt:"2026-10-09"};
+                }
                 return reply(state);
             }
             if (path === "/finances/changes") { posts++; return reply(await finance.change(req.postDataJSON())); }
@@ -70,7 +78,17 @@ try {
         });
         await page.goto(base + "?view=finances");
         await page.getByRole("button", { name:"Trends",exact:true }).click();
-        const view=page.locator('.finance-trends');await view.waitFor();
+        const view=page.locator('.finance-trends');
+        const loading = page.getByRole("status",{name:"Loading spending trends"});
+        await loading.waitFor();
+        assert.equal(await view.locator('[data-trend-actual], .trend-scrub-plot').count(), 0, "Loading never displays stale amounts");
+        assert.equal(await loading.locator(".trend-placeholder-chart").evaluate(el => getComputedStyle(el).animationName), "none");
+        const reservedChart = await loading.locator(".trend-overview").boundingBox();
+        releaseRead();
+        const monthlyCard = page.getByRole("region",{name:"Monthly summary"});
+        await monthlyCard.waitFor();
+        const loadedHeight = (await monthlyCard.boundingBox()).height;
+        assert.ok(Math.abs(loadedHeight - reservedChart.height) <= 4, `Summary height at ${width}px: loading ${reservedChart.height}, loaded ${loadedHeight}`);
         const filterButton=page.locator('.finance-scope').getByRole('button',{name:'Filters'});
         const filters=page.getByRole('dialog',{name:'Finance filters'});
         const monthControl=filters.getByLabel('Month analysed',{exact:true});
@@ -96,12 +114,14 @@ try {
         const legendZero=await view.locator('.finance-signed-legend > span').nth(1).evaluate(el=>{const rect=el.getBoundingClientRect();return rect.left+rect.width/2;});
         assert(Math.abs(legendZero-axes[0])<1,'The legend labels the actual shared zero');
 
-        const chart = view.getByRole('img',{name:/Observed daily totals/});
+        const chart = view.getByRole('img',{name:/Cumulative expenses and savings/});
         assert(await chart.isVisible(),'Curve is visible without disclosure');
         assert.doesNotMatch(await headline.innerText(), /baseline:|month average/i);
         const dayControl = view.getByRole("slider", {name:"Explore by day"});
+        assert.equal(await monthlyCard.getByRole("slider", {name:"Explore by day"}).count(),1);
         assert.ok((await dayControl.boundingBox()).y > (await chart.boundingBox()).y + (await chart.boundingBox()).height, "Day navigation follows the plot");
         assert.equal(await chart.evaluate(svg => getComputedStyle(svg).touchAction), "pan-y pinch-zoom");
+        await monthlyCard.locator("[data-month-savings]").filter({hasText:/^\$8\.75$/}).waitFor();
         const location = await chart.boundingBox();
         await page.mouse.move(location.x + 9, location.y + 38);
         await page.mouse.down();
@@ -113,6 +133,19 @@ try {
         await view.getByRole("slider", {name:"Explore by day"}).focus();
         await page.keyboard.press("ArrowLeft");
         assert.equal(await readout.locator("time").getAttribute("datetime"), "2026-10-08");
+        const stepBack = view.getByRole("button",{name:"Previous day",exact:true});
+        const stepNext = view.getByRole("button",{name:"Next day",exact:true});
+        await stepBack.click();
+        assert.equal(await readout.locator("time").getAttribute("datetime"), "2026-10-07");
+        await stepNext.click();
+        assert.equal(await readout.locator("time").getAttribute("datetime"), "2026-10-08");
+        assert.match(await dayControl.getAttribute("aria-valuetext"), /^Oct[.]? 8, expenses \$[\d.]+, savings (Unavailable|\$[\d.]+)$/);
+        await dayControl.focus();await page.keyboard.press("End");
+        const tags=monthlyCard.locator("[data-point-tag]");assert.equal(await tags.count(),2);
+        const boxes=await tags.evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();return {top:r.top,bottom:r.bottom,within:r.left>=p.left-1 && r.right<=p.right+1}}));
+        assert(boxes.every(b=>b.within));assert(boxes[0].bottom<=boxes[1].top || boxes[1].bottom<=boxes[0].top);
+        assert.match(await view.locator(".trend-chart-value").innerText(), /^\$[\d.]+$/);
+        assert.equal(await chart.locator(".trend-observed-curve").evaluate(el => getComputedStyle(el).animationName), "none");
         if (width <= 390) {
             const devtools = await context.newCDPSession(page);
             const swipe = async (x,y,dx,dy) => {
@@ -135,10 +168,10 @@ try {
                 let surface = el.parentElement;
                 while (surface && getComputedStyle(surface).backgroundColor === 'rgba(0, 0, 0, 0)') surface = surface.parentElement;
                 const track = getComputedStyle(surface || document.body).backgroundColor;
-                return { track, series: [...el.querySelectorAll("path")].map(path => getComputedStyle(path).stroke) };
+                return { track, series: [...el.querySelectorAll(".trend-curve-stroke")].map(path => getComputedStyle(path).stroke) };
             });
-            assert.equal(colours.series.length,2);
-            for(const stroke of colours.series) assert.ok(contrastRatio(stroke,colours.track)>=3, 'Observed and reference lines must both be readable in dark mode');
+            assert.equal(colours.series.length,1);
+            for(const stroke of colours.series) assert.ok(contrastRatio(stroke,colours.track)>=3, 'The observed line remains readable in dark mode');
         }
         await view.getByText('Daily values',{exact:true}).click();
         assert.equal(await view.locator('.trend-table tbody tr').count(),9);
@@ -171,7 +204,7 @@ try {
         assert.equal(await sheet.locator('[aria-label="Spending transactions"] button').count(),2);
         assert.doesNotMatch(await sheet.innerText(),/oct-card-payment|oct-transfer/);
         await sheet.locator('[data-payment-id="oct-food"]').click();
-        const editor=page.getByRole('dialog',{name:/Review transaction/});
+        const editor=page.getByRole('dialog',{name:/Change category/});
         await editor.getByText('Sources and evidence',{exact:true}).click();assert.match(await editor.innerText(),/original.csv.*SHA-256/s);
         await editor.getByRole('button',{name:'Back to category payments',exact:true}).click();await sheet.waitFor();
         await page.goBack();await sheet.waitFor({state:'hidden'});await detail.waitFor();
@@ -189,20 +222,40 @@ try {
         await openMonth('2026-11');assert.match(await headline.innerText(),/Unavailable/);assert.equal(await delta.count(),0);
         await openMonth('2026-10');
         const saved=await new FinanceLibrary(join(temp,String(width))).read();assert.deepEqual(saved.data,initial.data);assert.equal(saved.decisions['oct-food'].category,'restaurants');
-        mode='missing';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('[data-trend-delta]').waitFor();assert.match(await headline.innerText(),/780\.00/);
+        mode='missing';heldRead=holdRead();
+        await page.getByRole('button',{name:'Refresh',exact:true}).click();
+        await loading.waitFor();
+        assert.equal(await view.locator('[data-trend-actual]').count(),0);
+        assert.equal(await filterButton.count(),1,"Filters remain reachable during refresh");
+        releaseRead();
+        await view.locator('[data-trend-delta]').waitFor();assert.match(await headline.innerText(),/780\.00/);
         mode='target-gap';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('[data-trend-delta]').waitFor();assert.match(await headline.innerText(),/780\.00/);
         mode='zero';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/^Unavailable/}).waitFor();assert.equal(await delta.count(),0);
         mode='net-zero';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/^\$0\.00/}).waitFor();assert.match(await headline.innerText(),/0\.00.*-\$730\.00/s);
         mode='refund';await page.getByRole('button',{name:'Refresh',exact:true}).click();await view.locator('.trend-total').filter({hasText:/-\$20\.00/}).waitFor();assert.match(await headline.innerText(),/Baseline unavailable/);assert.equal(await delta.count(),0);
         await page.getByRole('button',{name:'Spending',exact:true}).click();
         await selectFinanceFilter(page,'Month','10');
-        const refundBar=page.locator('.finance-expense-charts [data-finance-bar="groceries"] .finance-bar-track > span');
-        await refundBar.waitFor();assert.equal(await refundBar.evaluate(el=>parseFloat(el.style.left)),0);assert.equal(await refundBar.evaluate(el=>parseFloat(el.style.width)),50,'A refund extends left from the common zero');
+        const refundGroup=page.locator('[data-expense-group]').filter({has:page.locator('[data-finance-bar="groceries"]')}).first();
+        await refundGroup.locator('summary').click();
+        assert.match(await refundGroup.locator('[data-finance-bar="groceries"]').innerText(),/-\$/);
         assert.match(await page.locator('.finance-category-total').innerText(),/-\$20\.00/);
         await page.getByRole('button',{name:'Trends',exact:true}).click();
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
         mode='error';await page.getByRole('button',{name:'Refresh',exact:true}).click();await page.getByText('Synthetic unavailable',{exact:true}).waitFor();
         mode='empty';await page.getByRole('button',{name:'Refresh',exact:true}).click();await page.getByRole('heading',{name:'No imported history',exact:true}).waitFor();assert.equal(await view.count(),0);
+        if (width === 390) {
+            mode = "normal";
+            await page.emulateMedia({ reducedMotion:"no-preference" });
+            await page.getByRole('button',{name:'Refresh',exact:true}).click();
+            await monthlyCard.waitFor();
+            const curve = chart.locator(".trend-observed-curve");
+            assert.equal(await curve.evaluate(el => getComputedStyle(el).animationName), "trend-reveal");
+            await page.waitForFunction(() => document.querySelector(".trend-total > [aria-hidden='true']")?.textContent === "$780.00");
+            await openMonth("2026-09");
+            assert.match(await monthlyCard.getByRole("heading").innerText(),/September 2026/);
+            assert.equal(await curve.evaluate(el => getComputedStyle(el).animationName), "trend-reveal");
+            assert.equal(await view.locator(".trend-chart-value").count(),0,"Changing month resets the day cursor");
+        }
         assert.deepEqual(errors,[]);
         await context.close();
         console.log(`PASS direct month A, reconciled signed B, refunds/zero/missing/partial, accounts/currency and nested keyboard/Back at ${width}px`);

@@ -127,3 +127,17 @@
 @keyframes ma-offer-in { from { opacity:.35; transform:translateY(18px) } to { opacity:1; transform:none } }
 @media (max-width:600px) { .app-sheet.mortgage-detail-sheet[open] { animation:ma-offer-in .24s ease-out both; } }
 @media (prefers-reduced-motion:reduce) { .ma-main-panel,.ma-interactive-chart path[data-rate-series],.ma-cost-track i,.app-sheet.mortgage-detail-sheet[open] { animation:none; } }
+
+.ma-next button { display:block; margin-top:.65rem; min-height:44px; padding:.5rem 1rem; border:1px solid var(--control-line); border-radius:.75rem; background:var(--surface); color:var(--accent); }
+.ma-activity h3 { margin:1rem 0 .5rem; }
+.ma-activity ul { margin:0; padding:0; list-style:none; }
+.ma-activity ul li { display:flex; flex-wrap:wrap; gap:.25rem .6rem; }
+.mortgage-market-detail > label { display:grid; gap:.35rem; margin:1rem 0; }
+.mortgage-detail-sheet .mortgage-offer-details { padding-bottom:max(1rem,env(safe-area-inset-bottom)); }
+
+.ma-outlook { padding: 1rem; border:1px solid var(--line); border-radius:1rem; background:var(--surface); }
+.ma-outlook h2 { margin:.25rem 0; }
+.ma-outlook details { margin-top:.75rem; }
+.ma-outlook summary { cursor:pointer; min-height:44px; align-content:center; }
+.ma-outlook label { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+.ma-outlook .ma-costs > div { display:contents; }

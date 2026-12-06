@@ -66,6 +66,8 @@ try {
         // Complete and verify the return-focus transition before starting a new keyboard action.
         // Otherwise its queued animation frame can steal focus after bar.focus(), so Enter reopens Operations.
         await page.waitForFunction(() => document.activeElement?.id === "finance-scope-toggle");
+        const grouping=page.locator("[data-expense-group]").filter({has:page.locator('[data-finance-bar="other"]')}).first();
+        if(!await grouping.evaluate(el=>el.open))await grouping.locator("summary").click();
         await bar.focus(); await page.keyboard.press("Enter");
         const sheet = page.getByRole("dialog", { name: /^Payments.*Uncategorized$/ });
         await sheet.waitFor();
@@ -73,7 +75,10 @@ try {
         const excluded = sheet.locator('[aria-label="Transactions excluded from spending"]');
         assert.equal(await included.getByRole("button").count(), 2);
         assert.doesNotMatch(await included.innerText(), /PAYMENT-THANKYOU|TFR-TO/);
-        assert.match(await sheet.innerText(), /2 transaction\(s\).*30\.00/s);
+        assert.match(await sheet.innerText(), /2 transaction\(s\)/);
+        assert.match(await included.innerText(), /\$40\.00/);
+        assert.match(await included.innerText(), /-\$10\.00/);
+        assert.equal(await sheet.locator(".finance-category-overview").count(),0);
         assert.equal(await excluded.isVisible(), false);
         const disclosure = sheet.locator(".finance-excluded-payments > summary");
         assert.match(await disclosure.innerText(), /Excluded from spending · 2 transaction/);
@@ -89,7 +94,7 @@ try {
         await sheet.screenshot({ path: join(screenshots, "separated-" + width + ".png") });
         const repayment = sheet.locator('[data-payment-id="fixture-card-repayment"]');
         await repayment.focus(); await page.keyboard.press("Enter");
-        const editor = page.getByRole("dialog", { name: /Review transaction/ });
+        const editor = page.getByRole("dialog", { name: /Change category/ });
         await editor.waitFor();
         assert.equal(await editor.getByLabel("Transaction type", { exact: true }).inputValue(), "repayment");
         await editor.getByText("Sources and evidence", { exact: true }).click();
@@ -97,14 +102,9 @@ try {
         await editor.getByRole("button", { name: "Back to category payments", exact: true }).click();
         await excluded.waitFor();
         await page.waitForFunction(() => document.activeElement?.getAttribute("data-payment-id") === "fixture-card-repayment");
-        const search = sheet.getByLabel("Search this category", { exact: true });
-        await search.fill("PAYMENT-THANKYOU");
-        assert.equal(await included.getByRole("button").count(), 0);
-        assert.equal(await excluded.getByRole("button").count(), 1);
-        assert.match(await disclosure.innerText(), /1 transaction\(s\) of 2/);
-        await search.fill("NO SYNTHETIC MATCH");
-        assert.equal(await excluded.getByRole("button").count(), 0);
-        await search.fill("");
+        assert.equal(await sheet.getByRole("searchbox",{name:"Search this category"}).count(),0);
+        assert.equal(await included.getByRole("button").count(),2);
+        assert.equal(await excluded.getByRole("button").count(),2);
         await page.keyboard.press("Escape");
         await page.waitForFunction(() => document.activeElement?.textContent?.startsWith("Uncategorized"));
         await openFinanceRegister(page);

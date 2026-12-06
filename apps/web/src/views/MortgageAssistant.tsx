@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type PointerEvent, type ReactNode } from 
 import { baselineSnapshot, localDate, productKeys, snapshotOn, referenceDates, type MortgageState, type ProductKey, type Snapshot } from "../../../worker/src/mortgage-model";
 import { cad, percent, productLabel, shortDate } from "../mortgage-display";
 import MortgageTabs from "./MortgageTabs";
+import MortgageMarket from "./MortgageMarket";
 import "../mortgage-assistant.css";
 
 const colors: Record<ProductKey,string> = { "fixed-3":"var(--rate-fixed-3)", "fixed-5":"var(--rate-fixed-5)", "variable-3":"var(--rate-variable-3)", "variable-5":"var(--rate-variable-5)" };
@@ -83,11 +84,11 @@ export function MortgageDailyOverview({report,today,onNavigate}:{report?:Mortgag
   const current=report?.localDate===today;
   const status=current?report.status:"blocked";
   const heading=!current?"Today’s assessment is pending":status==="opportunity"?"An opportunity to review":status==="blocked"?"Information to confirm":"No alerts require action";
-  return <><article className="ma-decision" data-status={status}><div className="ma-decision-heading"><h2>{heading}</h2><span>{shortDate(today)}</span></div><p>{current?mortgageEnglish(report.summary):report?`The latest report is from ${shortDate(report.localDate)}. Its assessment reflects that date.`:"The report will appear after the first saved daily run."}</p><div className="ma-key-number"><strong>{current?amount(report.netGain):"To confirm"}</strong><span>Estimated net gain through your current term’s maturity</span></div><div className="ma-next"><strong>Next useful action</strong>{current?mortgageEnglish(report.nextAction):"Review collection status and confirm the loan details."}</div><div className="ma-freshness"><span>{current?`Today’s report at ${new Intl.DateTimeFormat("en-CA",{hour:"2-digit",minute:"2-digit",timeZone:"America/Vancouver"}).format(new Date(report.generatedAt))}`:"Today’s report is unavailable"}</span><span>{current?({current:"4 products observed",partial:"Partial rates",failed:"Rate collection failed",missing:"No rates for today"} as const)[report.freshness.rates]:"Older rates are not shown as current"}</span></div></article>
-    {current&&report.contextSources?.filter(s=>s.key==="policy-calendar"&&s.status==="observed"&&s.date&&s.date>=today).map(s=><p className="ma-upcoming" key={s.key}>Next Bank of Canada decision: <a href={s.sourceUrl} target="_blank" rel="noreferrer">{shortDate(s.date!)}</a>. No rate change is assumed.</p>)}<div className="ma-actions"><button type="button" onClick={()=>onNavigate("rates")}>View chart</button><button type="button" onClick={()=>onNavigate("reports")}>Read report</button></div>
+  return <><article className="ma-decision" data-status={status}><div className="ma-decision-heading"><h2>{heading}</h2><span>{shortDate(today)}</span></div><p>{current?mortgageEnglish(report.summary):report?`The latest report is from ${shortDate(report.localDate)}. Its assessment reflects that date.`:"The report will appear after the first saved daily run."}</p><div className="ma-key-number"><strong>{current?amount(report.netGain):"To confirm"}</strong><span>Estimated net gain through your current term’s maturity</span></div><div className="ma-next"><strong>Next useful action</strong>{current?mortgageEnglish(report.nextAction):"Review collection status and confirm the loan details."}<button type="button" onClick={() => onNavigate(current && status === "opportunity" ? "offers" : "reports")}>{current && status === "opportunity" ? "Review offers" : "Review activity"}</button></div><div className="ma-freshness"><span>{current?`Today’s report at ${new Intl.DateTimeFormat("en-CA",{hour:"2-digit",minute:"2-digit",timeZone:"America/Vancouver"}).format(new Date(report.generatedAt))}`:"Today’s report is unavailable"}</span><span>{current?({current:"4 products observed",partial:"Partial rates",failed:"Rate collection failed",missing:"No rates for today"} as const)[report.freshness.rates]:"Older rates are not shown as current"}</span></div></article>
+    {current&&report.contextSources?.filter(s=>s.key==="policy-calendar"&&s.status==="observed"&&s.date&&s.date>=today).map(s=><p className="ma-upcoming" key={s.key}>Next Bank of Canada decision: <a href={s.sourceUrl} target="_blank" rel="noreferrer">{shortDate(s.date!)}</a>. No rate change is assumed.</p>)}
     {current&&!!report.uncertainties.length&&<details><summary>What remains uncertain ({report.uncertainties.length})</summary><ul>{report.uncertainties.map((u,n)=><li key={n}>{mortgageEnglish(u)}</li>)}</ul></details>}
-    {current&&!!report.signals.length&&<section aria-label="To review today">{report.signals.slice(0,3).map(s=><article className="ma-signal" key={s.id}><h3>{mortgageEnglish(s.title)}</h3><small>{s.confirmation==="confirmed-offer"?"Confirmed offer":"Opportunity to review"}</small><p>{mortgageEnglish(s.changed)}</p><p>{mortgageEnglish(s.nextAction)}</p></article>)}</section>}
-    <p className="ma-note">A report is saved each day. Only meaningful changes trigger a notification. A public rate still needs confirmation.</p>
+    
+
   </>;
 }
 
@@ -97,11 +98,43 @@ import { visibleQuotes } from "../mortgage-display";
 import { defaultMortgageAlertSettings, mortgageThresholdExplanations, type MortgageAlertSettings } from "../../../worker/src/mortgage-daily";
 export type MortgageAssistantState = MortgageState & { profiles?:DecisionProfile[]; terms?:DecisionTerms[]; reports?:MortgageDailyReport[]; settings?:MortgageAlertSettings[] };
 
-function MortgageCurrentCard({profile,today,onOffers}:{profile?:DecisionProfile;today:string;onOffers:()=>void}) {
+function historicalPenalty(profile: DecisionProfile | undefined, today: string) {
+  const cost = profile?.penalty;
+  return cost?.asOf && cost.amount !== null && (cost.validUntil ? cost.validUntil < today : dayNumber(today) - dayNumber(cost.asOf) > 14) ? cost.asOf : null;
+}
+
+function MortgageOutlook({state, report, today, settings}: {state: MortgageAssistantState; report?: MortgageDailyReport; today: string; settings: MortgageAlertSettings}) {
+  const [shock, setShock] = useState(25);
+  const profile = latestDecisionProfile(state.profiles ?? []);
+  const quotes = visibleQuotes([...state.quotes, ...(state.offers ?? [])]).filter(q => q.status !== "historical" && q.receivedDate <= today);
+  const current = report?.localDate === today ? report : undefined;
+  const signals = current?.signals.filter(s => s.kind === "net-gain" || s.kind === "offer-expiry") ?? [];
+  const orderedSignals = [...signals].sort((a,b) => Number(b.kind === "offer-expiry" && b.confirmation === "confirmed-offer") - Number(a.kind === "offer-expiry" && a.confirmation === "confirmed-offer"));
+  const quote = orderedSignals.map(s => quotes.find(q => q.id === s.offerId)).find(q => !!q) ?? quotes.slice().sort((a,b) => b.receivedDate.localeCompare(a.receivedDate))[0];
+  const terms = quote && decisionTermsFor(state.terms ?? [], quote.id);
+  const scenarios = rateScenarios(today);
+  const outcomes = ["up-" + shock, "stable", "down-" + shock].map(id => {
+    const path = scenarios.find(s => s.id === id)!;
+    return quote ? compareMortgage(profile, quote, terms, today, path, {maximumQuoteAgeDays:settings.maximumQuoteAgeDays}) : undefined;
+  });
+  const stable = outcomes[1];
+  const actionable = stable?.netGain != null && stable.netGain >= settings.minimumNetGain && signals.some(s => s.offerId === quote?.id);
+  const due = actionable && stable?.confirmed && signals.some(s => s.kind === "offer-expiry" && s.offerId === quote?.id) ? terms?.validUntil : null;
+  const preliminary = historicalPenalty(profile, today);
+  const conclusion = due ? "Act before " + fullDate(due) : actionable ? "Review offer" : "Wait";
+  return <section className="ma-outlook" aria-label="Mortgage Outlook"><small>Mortgage Outlook</small><h2>{conclusion}</h2>
+    <p>{preliminary ? "Preliminary assessment. The last penalty was dated " + fullDate(preliminary) + ". Request an updated penalty quote." : actionable ? "Review the dated personal terms and confirm costs before deciding." : stable?.netGain != null ? "The supported comparison does not establish a new action today." : "Confirm the personal quote, current mortgage and dated costs before comparing."}</p>
+    <details><summary>Three rate scenarios</summary><label>Variable-rate change <select value={shock} onChange={e => setShock(Number(e.target.value))}><option value={25}>25 basis points</option><option value={50}>50 basis points</option></select></label>
+    <p>Conditional estimates through {profile?.maturityDate ? fullDate(profile.maturityDate) : "the current term’s maturity (date unknown)"}. The change starts next month and applies only to contractual variable rates.</p>
+    {quote && <p>Comparison quote: {quote.lender}, received {fullDate(quote.receivedDate)}. {stable?.confirmed ? "Confirmed terms." : "Indicative or incomplete terms."}</p>}
+    <dl className="ma-costs">{outcomes.map((result,i) => <div key={i}><dt>{["Rates rise","Rates hold","Rates fall"][i]}</dt><dd>{result?.netGain == null ? "Estimate unavailable" : cad(result.netGain) + " estimated net gain"}</dd></div>)}</dl>
+    {stable?.uncertainties.map((item,i) => <p key={i}>{mortgageEnglish(item)}</p>)}</details></section>;
+}
+
+function MortgageCurrentCard({profile,today}:{profile?:DecisionProfile;today:string}) {
   return <article className="ma-current"><span className="ma-kicker">Current mortgage</span><strong className="ma-principal">{amount(profile?.principal)}</strong><p>{profile?.balanceAsOf?"Balance as of "+fullDate(profile.balanceAsOf):"No dated balance saved"}</p>
     <dl><div><dt>Current rate</dt><dd>{profile?.currentRate==null?"To confirm":percent(profile.currentRate)}{profile?.rateType?" "+profile.rateType:""}</dd></div>
     <div><dt>{profile?.maturityDate&&profile.maturityDate<today?"Term ended":"Term maturity"}</dt><dd>{profile?.maturityDate?fullDate(profile.maturityDate):"To confirm"}</dd></div></dl>
-    <button type="button" onClick={onOffers}>Review my offers <span aria-hidden="true">›</span></button>
   </article>;
 }
 function MortgageActivity({state,today}:{state:MortgageAssistantState;today:string}) {
@@ -114,8 +147,9 @@ function MortgageActivity({state,today}:{state:MortgageAssistantState;today:stri
     const date=at?localDate(new Date(at)):"";
     return at&&date>=today&&Date.parse(at)>=Date.now()&&c.status==="appointment"?[{id:c.id,date,title:"Appointment",detail:c.name+" · "+dateTime(at)}]:[];
   });
+  const followUps=currentContacts(state.contacts??[]).filter(contact=>["awaiting-response","email-sent"].includes(contact.status) && localDate(new Date(contact.recordedAt)) <= today);
   const events=[...quoteEvents,...appointments].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
-  return <section className="ma-activity" aria-label="Upcoming mortgage activity"><h2>Upcoming</h2>{!events.length?<p className="ma-empty">No upcoming dates are documented.</p>:<ol>{events.map(event=><li key={event.title+event.id}><time dateTime={event.date}>{shortDate(event.date)}</time><strong>{event.title}</strong><span>{event.detail}</span></li>)}</ol>}</section>;
+  return <section className="ma-activity" aria-label="Upcoming mortgage activity"><h2>Upcoming</h2>{!events.length?<p className="ma-empty">No upcoming dates are documented.</p>:<ol>{events.map(event=><li key={event.title+event.id}><time dateTime={event.date}>{shortDate(event.date)}</time><strong>{event.title}</strong><span>{event.detail}</span></li>)}</ol>}<h3>Follow-ups</h3>{followUps.length ? <ul>{followUps.map(contact=><li key={contact.contactId}><strong>{contact.name}</strong><span>{contact.status==="email-sent"?"Email sent":"Awaiting response"} · recorded {shortDate(localDate(new Date(contact.recordedAt)))}</span></li>)}</ul> : <p className="ma-empty">No contacts awaiting a reply.</p>}</section>;
 }
 function MortgageCostBars({comparison}:{comparison:MortgageComparison}) {
   const keep=comparison.current, next=comparison.replacement;
@@ -153,11 +187,11 @@ function MortgageSimulation({state,today,initialOfferId=""}:{state:MortgageAssis
 }
 
 export default function MortgageAssistant({state,today,busy,error,onRefresh,offers,onSaveSettings,readVersion=0}:{state:MortgageAssistantState;today:string;busy:boolean;error:string;onRefresh:()=>void;offers:ReactNode|((onCompare:(offerId?:string)=>void)=>ReactNode);readVersion?:number;onSaveSettings?:(settings:MortgageAlertSettings)=>Promise<void>}) {
-  const [tab,setTab]=useState("today"),[rateTab,setRateTab]=useState("products"),[reportId,setReportId]=useState(""),[selectedOfferId,setSelectedOfferId]=useState("");
+  const [tab,setTab]=useState("today"),[rateTab,setRateTab]=useState("products"),[marketProduct,setMarketProduct]=useState<ProductKey>("variable-5"),[reportId,setReportId]=useState(""),[selectedOfferId,setSelectedOfferId]=useState("");
   const reports=[...(state.reports??[])].filter(r=>r.localDate<=today&&Date.parse(r.generatedAt)<=Date.now()).sort((a,b)=>b.generatedAt.localeCompare(a.generatedAt)), latest=reports[0], report=reports.find(r=>r.id===reportId)??latest, settings=[...(state.settings??[])].sort((a,b)=>b.recordedAt.localeCompare(a.recordedAt))[0]??latest?.settings??defaultMortgageAlertSettings();
   return <section className="mortgage-assistant" aria-label="Mortgage Assistant" lang="en-CA"><header className="ma-heading"><div><h1>Mortgage</h1><p>Review your options at the right time</p></div><button type="button" disabled={busy} onClick={onRefresh}>Refresh</button></header><MortgageTabs id="mortgage-assistant" value={tab} options={[["today","Overview"],["offers","Offers"],["simulations","Compare"],["rates","Market"],["reports","Activity"]]} onChange={setTab}/><div className="ma-status" role="status" aria-live="polite">{busy?"Loading private data…":error}</div><div key={tab} className="ma-main-panel" id="mortgage-assistant-panel" role="tabpanel" aria-labelledby={`mortgage-assistant-${tab}`}>
-    {tab==="today"&&<><MortgageCurrentCard profile={latestDecisionProfile(state.profiles??[])} today={today} onOffers={()=>setTab("offers")}/><MortgageDailyOverview report={latest} today={today} onNavigate={setTab}/></>}
-    {tab==="rates"&&<><MortgageTabs id="mortgage-chart" value={rateTab} options={[["products","Mortgage products"],["indicators","Indicators"]]} onChange={setRateTab}/><div id="mortgage-chart-panel" role="tabpanel" aria-labelledby={`mortgage-chart-${rateTab}`}>{rateTab==="products"?<MortgageRateChart state={state} today={today} events={[...new Map(reports.flatMap(r=>(r.contextSources??[]).filter(s=>s.status==="observed"&&s.date&&s.date<=today).map(s=>({id:s.key+":"+s.date,date:s.date!,label:s.key==="policy-calendar"?"Scheduled decision":mortgageEnglish(s.label),source:s.sourceUrl}))).map(e=>[e.id,e])).values()]}/>:<MortgageIndicators indicators={latest?.indicators??[]} contextSources={latest?.contextSources??[]}/>}</div></>}
+    {tab==="today"&&<><MortgageOutlook state={state} report={latest} today={today} settings={settings}/><MortgageCurrentCard profile={latestDecisionProfile(state.profiles??[])} today={today}/>{latest && historicalPenalty(latestDecisionProfile(state.profiles??[]),today) ? <details><summary>Previously saved daily assessment</summary><p>The penalty in this assessment needs an updated quote.</p><MortgageReport report={latest}/></details> : <MortgageDailyOverview report={latest} today={today} onNavigate={setTab}/>}</>}
+    {tab==="rates"&&<><MortgageTabs id="mortgage-chart" value={rateTab} options={[["products","Mortgage products"],["public","Public rate details"],["indicators","Indicators"]]} onChange={setRateTab}/><div id="mortgage-chart-panel" role="tabpanel" aria-labelledby={`mortgage-chart-${rateTab}`}>{rateTab==="products"?<MortgageRateChart state={state} today={today} events={[...new Map(reports.flatMap(r=>(r.contextSources??[]).filter(s=>s.status==="observed"&&s.date&&s.date<=today).map(s=>({id:s.key+":"+s.date,date:s.date!,label:s.key==="policy-calendar"?"Scheduled decision":mortgageEnglish(s.label),source:s.sourceUrl}))).map(e=>[e.id,e])).values()]}/>:rateTab==="public"?<div className="mortgage mortgage-market-detail"><label>Mortgage product<select value={marketProduct} onChange={e=>setMarketProduct(e.target.value as ProductKey)}>{productKeys.map(product=><option key={product} value={product}>{productLabel(product)}</option>)}</select></label><MortgageMarket state={state} today={today} product={marketProduct} onCompare={()=>{setSelectedOfferId("");setTab("simulations");}}/></div>:<MortgageIndicators indicators={latest?.indicators??[]} contextSources={latest?.contextSources??[]}/>}</div></>}
     {tab==="simulations"&&<MortgageSimulation state={state} today={today} initialOfferId={selectedOfferId}/>}
     {tab==="reports"&&<><MortgageActivity state={state} today={today}/><h2 className="ma-report-title">Reports</h2>{reports.length?<><label className="ma-report-select">Report history<select aria-label="Report to review" value={report?.id} onChange={e=>setReportId(e.target.value)}>{reports.map(r=><option key={r.id} value={r.id}>{r.localDate} · {dateTime(r.generatedAt)}</option>)}</select></label>{report&&<MortgageReport report={report}/>}</>:<p className="ma-empty">No daily report has been saved. Previous days will not be recreated.</p>}<details><summary>Alert thresholds</summary>{onSaveSettings&&<MortgageThresholdEditor settings={settings} onSave={onSaveSettings} readVersion={readVersion}/>}<p>Thresholds used in the latest report:</p>{latest?<dl className="ma-costs"><dt>Significant net gain</dt><dd>{cad(latest.settings.minimumNetGain)}</dd><dt>Material change in net gain</dt><dd>{cad(latest.settings.materialNetGainChange)}</dd><dt>Improvement in a comparable rate</dt><dd>{latest.settings.rateImprovementPoints.toFixed(2)} points</dd><dt>Offer expiry</dt><dd>{latest.settings.expiringWithinDays} days</dd><dt>Quote without a documented expiry date</dt><dd>{latest.settings.maximumQuoteAgeDays} days</dd></dl>:<p>Thresholds will appear with the first report.</p>}<p>Suggested values:</p>{Object.values(mortgageThresholdExplanations).map((s,n)=><p key={n}>{mortgageEnglish(s)}</p>)}<p>The report stays available even without an alert. The same alert is not resent unless there is a material change.</p></details></>}
     {tab==="offers"&&<div className="ma-offers-embedded">{typeof offers==="function"?offers(id=>{setSelectedOfferId(id??"");setTab("simulations");requestAnimationFrame(()=>document.getElementById("mortgage-assistant-simulations")?.focus());}):offers}</div>}

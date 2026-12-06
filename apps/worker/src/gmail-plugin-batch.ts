@@ -1,3 +1,5 @@
+import { heldMailExcerpt } from "./held-mail-excerpt.js";
+import { invoiceCalendarLeaf } from "./invoice-calendar.js";
 import { randomUUID } from "node:crypto";
 import type { RawMail } from "./gmail-client.js";
 import { HeldMailSourceError, validHeldOriginal, type HeldMailMessage, type HeldMailOriginal } from "./mail-source.js";
@@ -80,7 +82,7 @@ export function pluginMessageToRawMail(input: unknown): RawMail {
 
 type AttachmentData = { size: number; data: string };
 const attachmentKey = (messageId: string, attachmentId: string) => JSON.stringify([messageId, attachmentId]);
-function validateMail(value: unknown, attachments: Map<string, AttachmentData>, requireAttachments = true): asserts value is RawMail {
+function validateMail(value: unknown, attachments: Map<string, AttachmentData>, requireAttachments = true, invoiceMode = false): asserts value is RawMail {
   check(object(value) && id(value.id) && id(value.threadId) && typeof value.internalDate === "string"
     && /^\d{1,16}$/.test(value.internalDate) && Number.isSafeInteger(Number(value.internalDate))
     && Number.isFinite(new Date(Number(value.internalDate)).getTime())
@@ -91,6 +93,7 @@ function validateMail(value: unknown, attachments: Map<string, AttachmentData>, 
     check(value.payload.headers.filter(header => header.name.toLowerCase() === name).length === 1);
   }
   let count = 0;
+  const originalIds = new Set<string>();
   const walk = (part: unknown, depth: number) => {
     check(object(part) && ++count <= 200 && depth <= 12 && typeof part.mimeType === "string" && part.mimeType.length <= 200);
     if (part.headers !== undefined) validateHeaders(part.headers);
@@ -104,9 +107,16 @@ function validateMail(value: unknown, attachments: Map<string, AttachmentData>, 
       // Unresolved external text/multipart bodies are still unsafe for current parsers.
       check(typeof part.filename === "string" && (part.filename.length > 0 || (/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(part.mimeType)
         && !/^(?:text|multipart)\//i.test(part.mimeType) && (part.parts === undefined || Array.isArray(part.parts) && part.parts.length === 0))));
+      if (invoiceMode) {
+        check(!originalIds.has(body.attachmentId));
+        originalIds.add(body.attachmentId);
+      }
       if (requireAttachments) {
         const attachment = attachments.get(attachmentKey(value.id as string, body.attachmentId));
-        check(attachment && attachment.size === body.size);
+        if (invoiceMode && part.readAttachmentSupported === false) {
+          check(!attachment && invoiceCalendarLeaf(part as NonNullable<RawMail["payload"]>) &&
+            validHeldOriginal({ attachmentId: body.attachmentId, filename: part.filename, mimeType: part.mimeType, size: body.size, reason: "unsupported_attachment" }));
+        } else check(attachment && attachment.size === body.size);
       }
     }
     // Inline named files are currently ignored by normalizeMail; refuse rather than lose a file.
@@ -156,7 +166,7 @@ export function createPluginBatchTransport(input: unknown, expectedAccount: stri
   const messages = new Map<string, RawMail>();
   for (const message of batch.messages) {
     const hold = object(message) && typeof message.id === "string" ? held.get(message.id) : undefined;
-    validateMail(message, attachments, !hold);
+    validateMail(message, attachments, !hold, options.allowHeldMessages === true);
     if (hold) {
       const originals: NonNullable<RawMail["payload"]>[] = [];
       const walk = (part: NonNullable<RawMail["payload"]>) => { if (part.body?.attachmentId) originals.push(part); for (const child of part.parts || []) walk(child); };
@@ -223,6 +233,14 @@ export function createPluginBatchTransport(input: unknown, expectedAccount: stri
     if (attachment) { const data = attachments.get(attachmentKey(attachment[1], attachment[2])); check(data); return structuredClone(data) as T; }
     return fail();
   };
-  return { account: expectedAccount, token, gmail, held: [...held.values()].map(entry => ({ ...structuredClone(entry),
-    queries: [...queries.values()].filter(query => query.pages.some(page => page.messageIds.includes(entry.messageId))).map(query => query.q) })) };
+  return { account: expectedAccount, token, gmail, held: [...held.values()].map(entry => {
+    const parent = messages.get(entry.messageId)!;
+    const excerpt = heldMailExcerpt(parent);
+    const header = (name: string) => parent.payload?.headers?.find(h => h.name.toLowerCase() === name)?.value.trim();
+    const subject = header("subject"), sender = header("from");
+    const clean = (value: string | undefined) => value && value.length <= 320 && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(value);
+    return { messageId: entry.messageId, attachments: structuredClone(entry.attachments),
+      ...(subject && sender && clean(subject) && clean(sender) ? { preview: { subject, sender, receivedAt: new Date(Number(parent.internalDate)).toISOString(), ...(excerpt ? { excerpt } : {}) } } : {}),
+      queries: [...queries.values()].filter(query => query.pages.some(page => page.messageIds.includes(entry.messageId))).map(query => query.q) };
+  }) };
 }
