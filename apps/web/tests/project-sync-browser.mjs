@@ -189,31 +189,37 @@ async function checkProject(browser, kind) {
       await expect(card).toHaveCount(1);
       await expect(dates.locator('time').last()).toHaveAttribute('datetime',iso(2,1));
       if (kind === 'vehicle' && state === 'partial') {
-        const disclosure = page.locator('.project-sync-compact');
         for (const [width, height] of [[320,568],[390,844]]) {
           for (const colorScheme of ['light','dark']) {
-            await page.setViewportSize({width,height});
-            await page.emulateMedia({colorScheme, reducedMotion:'reduce'});
-            if (await disclosure.getAttribute('open') !== null) await syncToggle.click();
-            await page.evaluate(() => scrollTo(0, 0));
-            const firstTitle = card.first().getByRole('heading', {level:2});
-            await expect(firstTitle).toBeVisible();
-            await expect(syncToggle).toContainText('Sync partially completed');
-            const title = await firstTitle.boundingBox(), status = await syncToggle.boundingBox();
-            assert.ok(title && status && title.y >= 0 && status.y >= 0 && title.y + title.height <= height - 68 && status.y + status.height <= height - 68, `Full title and status must fit at ${width}x${height} ${colorScheme}: ${JSON.stringify({title,status})}`);
-            await expect(receipt).not.toBeVisible();
-            await page.screenshot({path:join(output, `vehicle-partial-${width}-${colorScheme}.png`)});
-            await syncToggle.focus();
-            await page.keyboard.press('Enter');
-            await expect(syncToggle).toBeFocused();
-            await expect(receipt).toContainText(reason);
-            await page.keyboard.press('Space');
-            await expect(syncToggle).toBeFocused();
-            await expect(receipt).not.toBeVisible();
+            const entry = await context.newPage();
+            try {
+              await entry.setViewportSize({width,height});
+              await entry.emulateMedia({colorScheme, reducedMotion:'reduce'});
+              await entry.goto(origin+'/familyhub/?view=projects');
+              await entry.getByRole('button', {name:'Vehicles', exact:true}).click();
+              const firstTitle = entry.locator('.property-card').first().getByRole('heading', {level:2}).getByRole('button');
+              const toggle = entry.locator('.project-sync-compact summary');
+              const panel = entry.getByRole('region',{name:'Listing sync'});
+              await expect(firstTitle).toBeVisible();
+              await expect(toggle).toContainText('Sync partially completed');
+              await expect(panel).not.toBeVisible();
+              assert.equal(await entry.evaluate(() => scrollY), 0, 'Vehicle opens at the top');
+              const nav = await entry.getByRole('navigation', {name:'Mobile navigation'}).boundingBox();
+              const title = await firstTitle.boundingBox(), status = await toggle.boundingBox();
+              assert.ok(nav && title && status && title.y >= 0 && status.y >= 0 && title.y + title.height <= nav.y && status.y + status.height <= nav.y, 'Full title and status must clear live navigation: '+JSON.stringify({width,height,colorScheme,nav,title,status}));
+              await entry.screenshot({path:join(output, 'vehicle-partial-'+width+'-'+colorScheme+'.png')});
+              for (let tab=0; tab<12 && !(await toggle.evaluate(el => el===document.activeElement)); tab++) await entry.keyboard.press('Tab');
+              await expect(toggle).toBeFocused();
+              await expect(toggle).toHaveCSS('outline-style','solid');
+              await entry.keyboard.press('Enter');
+              await expect(toggle).toBeFocused();
+              await expect(panel).toContainText(reason);
+              await entry.keyboard.press('Space');
+              await expect(toggle).toBeFocused();
+              await expect(panel).not.toBeVisible();
+            } finally { await entry.close(); }
           }
         }
-        await syncToggle.click();
-        await page.emulateMedia({colorScheme:null,reducedMotion:null});
       }
       if (state === 'failed') {
         await receipt.scrollIntoViewIfNeeded();
