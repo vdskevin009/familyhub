@@ -120,7 +120,9 @@ async function checkProject(browser, kind) {
     });
     await page.goto(origin+'/familyhub/?view=projects');
     await page.getByRole('button', {name:sectionName[kind], exact:true}).click();
-    if(kind==='property'){await page.getByRole('button',{name:'New',exact:true}).click();await page.locator('.project-sync-compact summary').click();}
+    if (kind === 'property') await page.getByRole('button', {name:'New',exact:true}).click();
+    const syncToggle = page.locator('.project-sync-compact summary');
+    await syncToggle.click();
     const receipt = page.getByRole('region',{name:'Listing sync'});
     const card = page.locator('.property-card');
     const refresh = page.getByRole('button',{name:kind === 'property' ? 'Refresh properties' : 'Refresh vehicles'});
@@ -186,6 +188,39 @@ async function checkProject(browser, kind) {
       await expect(receipt).not.toContainText(/\d+ new listings?/);
       await expect(card).toHaveCount(1);
       await expect(dates.locator('time').last()).toHaveAttribute('datetime',iso(2,1));
+      if (kind === 'vehicle' && state === 'partial') {
+        for (const [width, height] of [[320,568],[390,844]]) {
+          for (const colorScheme of ['light','dark']) {
+            const entry = await context.newPage();
+            try {
+              await entry.setViewportSize({width,height});
+              await entry.emulateMedia({colorScheme, reducedMotion:'reduce'});
+              await entry.goto(origin+'/familyhub/?view=projects');
+              await entry.getByRole('button', {name:'Vehicles', exact:true}).click();
+              const firstTitle = entry.locator('.property-card').first().getByRole('heading', {level:2}).getByRole('button');
+              const toggle = entry.locator('.project-sync-compact summary');
+              const panel = entry.getByRole('region',{name:'Listing sync'});
+              await expect(firstTitle).toBeVisible();
+              await expect(toggle).toContainText('Sync partially completed');
+              await expect(panel).not.toBeVisible();
+              assert.equal(await entry.evaluate(() => scrollY), 0, 'Vehicle opens at the top');
+              const nav = await entry.getByRole('navigation', {name:'Mobile navigation'}).boundingBox();
+              const title = await firstTitle.boundingBox(), status = await toggle.boundingBox();
+              assert.ok(nav && title && status && title.y >= 0 && status.y >= 0 && title.y + title.height <= nav.y && status.y + status.height <= nav.y, 'Full title and status must clear live navigation: '+JSON.stringify({width,height,colorScheme,nav,title,status}));
+              await entry.screenshot({path:join(output, 'vehicle-partial-'+width+'-'+colorScheme+'.png')});
+              for (let tab=0; tab<12 && !(await toggle.evaluate(el => el===document.activeElement)); tab++) await entry.keyboard.press('Tab');
+              await expect(toggle).toBeFocused();
+              await expect(toggle).toHaveCSS('outline-style','solid');
+              await entry.keyboard.press('Enter');
+              await expect(toggle).toBeFocused();
+              await expect(panel).toContainText(reason);
+              await entry.keyboard.press('Space');
+              await expect(toggle).toBeFocused();
+              await expect(panel).not.toBeVisible();
+            } finally { await entry.close(); }
+          }
+        }
+      }
       if (state === 'failed') {
         await receipt.scrollIntoViewIfNeeded();
         await page.screenshot({path:join(output,kind+'-failed-390.png')});
