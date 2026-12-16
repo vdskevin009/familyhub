@@ -179,3 +179,8 @@
 }
 @keyframes property-sheet-in {from{transform:translateY(16px);opacity:.65}to{transform:translateY(0);opacity:1}}
 @keyframes property-disclose {from{opacity:.45}to{opacity:1}}
+
+.vehicle-project .property-card > h2 { padding: .65rem 1rem; }
+.vehicle-project .property-card > h2 button { min-height: 44px; }
+.vehicle-project .project-sync-compact > summary { min-height: 44px; align-content: center; }
+.vehicle-project .project-sync-compact > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: .25rem; }

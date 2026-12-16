@@ -120,7 +120,9 @@ async function checkProject(browser, kind) {
     });
     await page.goto(origin+'/familyhub/?view=projects');
     await page.getByRole('button', {name:sectionName[kind], exact:true}).click();
-    if(kind==='property'){await page.getByRole('button',{name:'New',exact:true}).click();await page.locator('.project-sync-compact summary').click();}
+    if (kind === 'property') await page.getByRole('button', {name:'New',exact:true}).click();
+    const syncToggle = page.locator('.project-sync-compact summary');
+    await syncToggle.click();
     const receipt = page.getByRole('region',{name:'Listing sync'});
     const card = page.locator('.property-card');
     const refresh = page.getByRole('button',{name:kind === 'property' ? 'Refresh properties' : 'Refresh vehicles'});
@@ -186,6 +188,33 @@ async function checkProject(browser, kind) {
       await expect(receipt).not.toContainText(/\d+ new listings?/);
       await expect(card).toHaveCount(1);
       await expect(dates.locator('time').last()).toHaveAttribute('datetime',iso(2,1));
+      if (kind === 'vehicle' && state === 'partial') {
+        const disclosure = page.locator('.project-sync-compact');
+        for (const [width, height] of [[320,568],[390,844]]) {
+          for (const colorScheme of ['light','dark']) {
+            await page.setViewportSize({width,height});
+            await page.emulateMedia({colorScheme, reducedMotion:'reduce'});
+            if (await disclosure.getAttribute('open') !== null) await syncToggle.click();
+            await page.evaluate(() => scrollTo(0, 0));
+            const firstTitle = card.first().getByRole('heading', {level:2});
+            await expect(firstTitle).toBeVisible();
+            await expect(syncToggle).toContainText('Sync partially completed');
+            const title = await firstTitle.boundingBox(), status = await syncToggle.boundingBox();
+            assert.ok(title && status && title.y >= 0 && status.y >= 0 && title.y + title.height <= height - 68 && status.y + status.height <= height - 68, `Full title and status must fit at ${width}x${height} ${colorScheme}: ${JSON.stringify({title,status})}`);
+            await expect(receipt).not.toBeVisible();
+            await page.screenshot({path:join(output, `vehicle-partial-${width}-${colorScheme}.png`)});
+            await syncToggle.focus();
+            await page.keyboard.press('Enter');
+            await expect(syncToggle).toBeFocused();
+            await expect(receipt).toContainText(reason);
+            await page.keyboard.press('Space');
+            await expect(syncToggle).toBeFocused();
+            await expect(receipt).not.toBeVisible();
+          }
+        }
+        await syncToggle.click();
+        await page.emulateMedia({colorScheme:null,reducedMotion:null});
+      }
       if (state === 'failed') {
         await receipt.scrollIntoViewIfNeeded();
         await page.screenshot({path:join(output,kind+'-failed-390.png')});

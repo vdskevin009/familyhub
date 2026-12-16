@@ -12,7 +12,7 @@ function Timestamp({ at }: { at: string }) {
   return <time dateTime={at}>{instantFormat.format(new Date(at))}</time>;
 }
 
-export function ProjectSyncNote({ sync, compact=false }: { sync: ProjectSync; compact?:boolean }) {
+export function ProjectSyncNote({ sync, compact=false, explainMissingReceipt=!compact }: { sync: ProjectSync; compact?:boolean; explainMissingReceipt?:boolean }) {
   const { latestAttempt: attempt, lastSuccess } = sync;
   const titles = {
     partial: 'Sync partially completed', failed: 'Sync failed', skipped: 'Sync skipped', unknown: 'Sync outcome unknown',
@@ -25,7 +25,7 @@ export function ProjectSyncNote({ sync, compact=false }: { sync: ProjectSync; co
     <h2>{heading}</h2>
     {attempt?.status === 'success' && <p>Covers the sources reported for this run.</p>}
     {attempt?.reason && <p>{syncReasons[attempt.reason]}</p>}
-    {!compact && !attempt && <p>No sync receipt is available to confirm success or failure.</p>}
+    {explainMissingReceipt && !attempt && <p>No sync receipt is available to confirm success or failure.</p>}
     {attempt && <dl>
       <div><dt>Last attempt</dt><dd><Timestamp at={attempt.attemptedAt}/></dd></div>
       <div><dt>Last success</dt><dd>{lastSuccess ? <Timestamp at={lastSuccess.finishedAt}/> : 'Unknown'}</dd></div>
