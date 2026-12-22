@@ -1,5 +1,13 @@
 # FamilyHub
 
+FamilyHub is a React and TypeScript progressive web app for organizing household tasks, grocery shopping, reimbursements and longer-term plans. An optional Node.js worker processes documents locally.
+
+The home screen brings the next action to the surface. For example, when two receipts could match the same reimbursement, FamilyHub leaves the choice to the person reviewing it and keeps the supporting documents together.
+
+[Web setup](#run-the-web-app) · [Architecture](docs/ARCHITECTURE.md) · [Local data and privacy](#local-storage-and-privacy) · [Build and test runs](https://github.com/vdskevin009/familyhub/actions)
+
+Use fictional examples in public issues, screenshots and test fixtures. Keep household records, account identifiers and credentials out of the repository.
+
 ## Gmail plugin migration foundation
 
 An opt-in local plugin runtime preserves full MIME and original attachments while reusing existing collectors, manual triggers and the daily lifecycle. Source-policy validation, account-bound retrieval and paired attachment/Drive paths are implemented locally; no production policy or schedule is activated. See [scope and remaining gates](docs/GMAIL-PLUGIN-MIGRATION.md).
@@ -15,7 +23,7 @@ Today now uses authoritative paired domain snapshots and exact action links. Fiv
 
 FamilyHub is a mobile-first PWA that acts as a household assistant: it filters what deserves attention, helps plan meals and groceries, organizes life admin, surfaces money-saving opportunities, and can hand deeper analysis to an optional Codex worker running on your own computer.
 
-[Open FamilyHub](https://vdskevin009.github.io/familyhub/) · [CI](https://github.com/vdskevin009/familyhub/actions) · [Architecture](docs/ARCHITECTURE.md)
+[Open FamilyHub](https://vdskevin009.github.io/familyhub/)
 
 ## Product principles
 
@@ -42,7 +50,7 @@ In **Settings & tools → Appearance**, use **System** to follow this device’s
 - **Important Mail** — review time-sensitive and administrative results prepared by the paired PC agent; promotions/newsletters are filtered and uncertain classifications remain reviewable.
 - **Reimbursements** — a healthcare reconciliation screen with paid, primary-insurer, secondary-insurer and outstanding totals; match-specific confidence/evidence; persistent manual confirm/reject decisions; and a dedicated mobile-first **À réconcilier** queue that presents one genuinely unmatched insurer record at a time with ranked expense candidates, in-place search and nearby context.
 - **Daily PC collection** — optional offline Gmail authorization, a Windows daily task, Codex classification, bounded PDF/text attachment reading, phone retrieval, attachment downloads and remembered corrections. Low-confidence items go to **À vérifier**. See [setup and limitations](docs/DAILY-INVOICES.md).
-- **Reimbursement attention loop** — conservatively reconciles health invoices with Desjardins and Blue Cross statements, follows the configured Kevin/Jasmine insurer order, refuses ambiguous automatic matches, shows the next useful action in Today, learns repeated corrections gradually, and keeps an undoable decision history.
+- **Reimbursement review** — matches health invoices to insurer statements using the coverage order configured for each member. Ambiguous matches stay open for review. Today shows the next action, and the decision history supports undo.
 - **Local agent chain** — scheduled Invoice Collector → deterministic Reimbursement Reconciler → Codex Needs Attention Reviewer. The second review gives evidence-linked suggestions for uncertain cases in the Reimbursements screen; it does not submit claims or automatically link doubtful records. Role boundaries are in [`agents/`](agents/familyhub-supervisor.md).
 - **Google Drive archive** — optionally file a selected Gmail attachment into a sensible FamilyHub administrative folder using the limited `drive.file` scope.
 - **Plan** — dinner planning, recipe library, generated grocery list, and family tasks.
