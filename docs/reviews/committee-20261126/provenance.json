@@ -1,7 +1,7 @@
 {
   "cycle": "2026-11-26",
   "baseCommit": "c72eb6933ecf968a7c58dd97bd31f636dcb1e9d9",
-  "environment": "kevinpc isolated worktree; synthetic stores and intercepted localhost browser only",
+  "environment": "Local Windows isolated worktree; synthetic stores and intercepted localhost browser only",
   "hashMeaning": "canonical staged Git blob bytes; this manifest excludes itself",
   "visualKind": "implementation screenshots; not physical-phone acceptance",
   "localHttpLimitation": "one initial isolated property HTTP readiness test failed; temporary child stopped; installed worker untouched; separate CI required",

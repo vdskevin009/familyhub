@@ -2,7 +2,7 @@
   "date": "2026-11-25",
   "base": "3710eb1a29caecd06fa0d007277564a9f0915473",
   "candidate": "source tree containing this manifest; commit and exact CI linked in PR",
-  "environment": "kevinpc isolated worktree, static localhost, synthetic intercepted transport",
+  "environment": "Local Windows isolated worktree, static localhost, synthetic intercepted transport",
   "workerStarted": false,
   "privateDataUsed": false,
   "physicalPhoneTested": false,

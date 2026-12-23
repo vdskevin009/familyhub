@@ -5,9 +5,9 @@ FH-NOTIF-001/002, suivi #170. Cette intégration de #319 réutilise en lecture l
 ## Trajet vérifiable
 
 1. L’écran Notifications → Préférences lit la permission Web, le service worker actif et l’abonnement de ce navigateur. Le diagnostic compare localement son empreinte avec les inscriptions exposées par le PC. La configuration d’Android, son canal d’affichage et la réception actuelle nécessitent le téléphone.
-2. Le worker en activité examine les preuves enregistrées environ toutes les quinze minutes. Le premier passage par source est silencieux. Les préférences contrôlent les futurs envois. Un retrait de permission, un PC hors ligne, une source indisponible ou le premier passage peuvent chacun expliquer un silence. La cause sur l’appareil de Kevin reste inconnue.
+2. Le worker en activité examine les preuves enregistrées environ toutes les quinze minutes. Le premier passage par source est silencieux. Les préférences contrôlent les futurs envois. Un retrait de permission, un PC hors ligne, une source indisponible ou le premier passage peuvent chacun expliquer un silence. La cause sur l’appareil testé reste inconnue.
 3. Pour une action encore valable, le worker réserve la livraison avant transport, sous le budget commun d’un avis par jour de 8 h à 21 h à Vancouver. Un identifiant opaque ouvre le centre puis le dossier correspondant. Le service worker affiche uniquement le libellé générique. Une acceptation par le fournisseur, une expiration et un résultat incertain ont des états distincts. Le test manuel emprunte directement ce transport.
-4. Kevin rapporte avoir déjà reçu un test Push. Les suivis consultés #170, #265 et #305 ne contiennent pas de reçu horodaté pour ce téléphone. Son observation historique est compatible avec un silence ultérieur lors de la sélection automatique. Aucun accès aux profils ou données d’installation pendant cette revue.
+4. Le propriétaire rapporte avoir déjà reçu un test Push. Les suivis consultés #170, #265 et #305 ne contiennent pas de reçu horodaté pour ce téléphone. Son observation historique est compatible avec un silence ultérieur lors de la sélection automatique. Aucun accès aux profils ou données d’installation pendant cette revue.
 
 ## Catégories proposées
 

@@ -1,6 +1,6 @@
 # FH-GROCERY-007 — Equal reference quantities for comparisons
 
-Status: Testing. Work item: #205; follow-up to #203/#155. Explicitly authorized by Kevin on 2026-10-12. Supersedes only the FH-GROCERY-006 exclusion of unknown household physical amounts from display-only common totals.
+Status: Testing. Work item: #205; follow-up to #203/#155. Explicitly authorized by the owner on 2026-10-12. Supersedes only the FH-GROCERY-006 exclusion of unknown household physical amounts from display-only common totals.
 
 Preserve each calculable known basket quantity. If the quantity/desired pack is unknown, a counted portion has no known weight, or uses have no sourced dose/capacity, select one common evidenced comparison dimension for that article and use 1 kg, 1 litre, 1 unit or one labelled use at every selected store. A count without weight may use a separately labelled weight reference; a use without a dose may use a physical-volume reference. This is never a conversion of the recorded need, density, slice weight or consumption. Known mass and volume are never converted or replaced across dimensions.
 

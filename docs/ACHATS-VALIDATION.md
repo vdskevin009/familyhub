@@ -55,13 +55,13 @@ The original invocation `powershell.exe -NoProfile -NonInteractive -File <checko
 Successful full-suite command (from this checkout, with its task-local npm tool on PATH):
 
 ```powershell
-$env:TEMP = 'C:\Users\kevin\AppData\Local\Temp'
+$env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
 $env:TMP = $env:TEMP
 $env:FAMILYHUB_TEST_POWERSHELL = (Get-Command pwsh).Source
 node .local-tools/package/bin/npm-cli.js run test:invoices
 ```
 
-This resolved both stages: 237/237 Node tests, including protected credential setup/replacement/cancellation/ACL/DPAPI/lock checks against synthetic temporary data, and 53/53 invoice TypeScript tests. Log: `artifacts/achats/invoices-supported-pwsh.log`. The provided executable is `C:\Users\kevin\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\powershell\pwsh.exe`.
+This resolved both stages: 237/237 Node tests, including protected credential setup/replacement/cancellation/ACL/DPAPI/lock checks against synthetic temporary data, and 53/53 invoice TypeScript tests. Log: `artifacts/achats/invoices-supported-pwsh.log`. The provided executable is `%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\powershell\pwsh.exe`.
 
 The requested separate TypeScript invocation was also attempted before that full rerun:
 

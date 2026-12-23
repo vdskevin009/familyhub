@@ -1,6 +1,6 @@
 # Comité FamilyHub — 22 novembre 2026
 
-Cycle quotidien sur kevinpc, distinct de l’audit ponctuel du 21. Revue produit/UX/marché déléguée à **gpt-6-astra, effort xhigh**, puis critique indépendante du diff. Les avis des agents sont des analyses de code, pas des preuves expérimentales supplémentaires.
+Cycle quotidien sur le poste de test, distinct de l’audit ponctuel du 21. Revue produit/UX/marché déléguée à **gpt-6-astra, effort xhigh**, puis critique indépendante du diff. Les avis des agents sont des analyses de code, pas des preuves expérimentales supplémentaires.
 
 ## Décision et périmètre
 

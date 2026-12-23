@@ -14,7 +14,7 @@ For every user-requested product change:
 
 ## Automatic GitHub work tracking
 
-Apply the cross-project workflow defined by `vdskevin009/ai-control-plane` automatically. Kevin does not need to explicitly ask for tracking.
+Apply the cross-project workflow defined by `vdskevin009/ai-control-plane` automatically. The owner does not need to explicitly ask for tracking.
 
 For every software request:
 - search for an existing matching open Issue; update/use it if present, otherwise create a new Issue in this repository before or during implementation;
@@ -38,7 +38,7 @@ Run:
 
 Work on a feature branch and use a PR with behavior, validation, limitations and privacy/security implications.
 
-Never commit secrets, Google tokens, pairing keys, real family information, bank exports or financial account data. No paid service without Kevin's explicit approval.
+Never commit secrets, Google tokens, pairing keys, real family information, bank exports or financial account data. No paid service without the owner's explicit approval.
 
 Keep the static PWA deployable to GitHub Pages under `/familyhub/`. Preserve existing local-storage schema compatibility unless a documented migration is included.
 

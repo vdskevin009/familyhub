@@ -43,7 +43,7 @@ The consumer validates returned observations in the browser using a Node-free pr
 
 ## Local UI verification (not deployed)
 
-Original V2 PNG was inspected on kevinpc after source-to-destination SHA256 verification: bc6c9c06b8251f1f48349bc4e0a7c80966fade11065a17a92aa762e0d5ca765f. It drives colors, cards, address/direct listing link, evidence panel and photo fallback. Followed/non-followed, market status and multi-property comparison extend the verbally approved requirements; they have not yet been separately approved as final screenshots. Unlike the illustrative mockup, no price-coherent badge or fabricated comparable price band is shown without sold evidence.
+Original V2 PNG was inspected on the test PC after source-to-destination SHA256 verification: bc6c9c06b8251f1f48349bc4e0a7c80966fade11065a17a92aa762e0d5ca765f. It drives colors, cards, address/direct listing link, evidence panel and photo fallback. Followed/non-followed, market status and multi-property comparison extend the verbally approved requirements; they have not yet been separately approved as final screenshots. Unlike the illustrative mockup, no price-coherent badge or fabricated comparable price band is shown without sold evidence.
 
 Implemented UI: Projets container preserves existing Courses and Hypothèque destinations, adds Nouveau bien, and keeps Voiture explicitly unavailable pending implementation. Property view handles empty/offline states, source detail dialog, follow/unfollow with verified re-read, filters, two/three selection and comparison dialog. Private responses are not stored in browser localStorage. Import helper changes no schedule.
 
