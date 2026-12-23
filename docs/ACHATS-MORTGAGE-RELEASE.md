@@ -1,6 +1,6 @@
 # Combined Achats and Mortgage release
 
-Requirements: FH-GROCERY-010 ([#155](https://github.com/vdskevin009/familyhub/issues/155)) and FH-MORTGAGE-001 ([#236](https://github.com/vdskevin009/familyhub/issues/236)). Kevin explicitly approved publication and deployment of both features after verification. The parent retains ownership of the single daily rate automation.
+Requirements: FH-GROCERY-010 ([#155](https://github.com/vdskevin009/familyhub/issues/155)) and FH-MORTGAGE-001 ([#236](https://github.com/vdskevin009/familyhub/issues/236)). The owner explicitly approved publication and deployment of both features after verification. The parent retains ownership of the single daily rate automation.
 
 The combined worker source is 2.26.10. It advertises both `grocery-source-type-v1` and `mortgage-evidence-v1`, preserving the previous capabilities. The combined script list retains both new browser suites. Seven mobile tabs remain on one row; existing navigation-count regressions now expect the Mortgage tab.
 

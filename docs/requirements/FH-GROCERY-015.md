@@ -10,7 +10,7 @@ The monthly chart aggregates all available saved PC Express records, including a
 
 Deduplicate an explicit PC Express order reference across accounts, preferring a reviewed final receipt over its confirmation. Contradictory same-kind amounts/dates/currencies are excluded visibly rather than selecting one. Unknown source type, unreviewed final receipt, missing amount/date/currency and marked duplicates cannot inflate totals. Equal prices/dates/names alone never establish identity.
 
-Data coverage is explicit: earliest/latest usable source dates are not full-mailbox completeness. Current records cannot certify exhaustive Kevin/Jasmine history, cancellations or refunds. Card authorizations, inferred charges and fabricated refunds are never summed. The view is read-only and preserves all source records.
+Data coverage is explicit: earliest/latest usable source dates are not full-mailbox completeness. Current records cannot certify exhaustive history across both accounts, cancellations or refunds. Card authorizations, inferred charges and fabricated refunds are never summed. The view is read-only and preserves all source records.
 
 Implementation: grocery-monthly-spending.ts, GroceryMonthlySpending.tsx, CoursesView.tsx. Validation: tests/grocery-monthly-spending.test.ts and apps/web/tests/grocery-monthly-spending-browser.mjs. Deployment, real imported-history completeness and phone acceptance remain separate gates.
 

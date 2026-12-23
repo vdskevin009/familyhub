@@ -7,11 +7,11 @@ PR #311 was reconciled with the published Canadian English interface at `0df9430
 Through **Today → Sources and options**, Playwright exercised 320, 360, 384, 390, 412, 768, 1280 and 1440 px. Both snooze controls referenced the deadline warning and had targets of at least 48 × 48 CSS pixels. The scenarios covered the return date and time, keyboard focus, persistence and restore, a rejected save, a lost acknowledgement, unknown deadlines and an unpaired device. The suite also checked both durations and a seven-day return on the deadline. All test sources and action records were synthetic. Physical-phone acceptance is still open.
 
 
-Proposition implémentée sur branche isolée, destinée à une **PR en brouillon**. Suivi : #305; FH-PROACTIVE-003/004 et FH-UX-002. La décision de fusion/déploiement appartient à Kevin. Le comité automatique du même jour est repris ici, sans nouveau cycle programmé.
+Proposition implémentée sur branche isolée, destinée à une **PR en brouillon**. Suivi : #305; FH-PROACTIVE-003/004 et FH-UX-002. La décision de fusion/déploiement appartient au propriétaire. Le comité automatique du même jour est repris ici, sans nouveau cycle programmé.
 
 ## Accès et périmètre réels
 
-Le terminal Windows s’exécute sur kevinpc. La lecture PowerShell d’instructions d’un checkout extérieur est possible, mais Git en sandbox y répond `Permission denied`. Aucun ACL, compte, secret ou réglage de sécurité n’a été changé. Création/lecture/suppression d’un fichier fictif puis clone et branche Git réussissent dans `familyhub-committee-20261118`, sous le workspace autorisé de ce fil. Le DNS Git ordinaire était bloqué; le clone public a réussi par l’exécution réseau autorisée. Un worktree détaché de la même copie reproduit le code avant modification.
+Le terminal Windows s’exécute sur le poste de test. La lecture PowerShell d’instructions d’un checkout extérieur est possible, mais Git en sandbox y répond `Permission denied`. Aucun ACL, compte, secret ou réglage de sécurité n’a été changé. Création/lecture/suppression d’un fichier fictif puis clone et branche Git réussissent dans `familyhub-committee-20261118`, sous le workspace autorisé de ce fil. Le DNS Git ordinaire était bloqué; le clone public a réussi par l’exécution réseau autorisée. Un worktree détaché de la même copie reproduit le code avant modification.
 
 Base réelle : `3710eb1a29caecd06fa0d007277564a9f0915473`, publiée dans `release.json` le 18 novembre, après #306/#308/#310. Ces livraisons ne sont pas refaites. PR #304, les imports/collectes actifs, le worker installé et les données privées restent hors périmètre. La prochaine cadence existante n’a pas été changée. Aucun compte privé, mail, profil navigateur personnel ou dossier familial n’a été lu.
 
@@ -119,4 +119,4 @@ La revue produit/UX/marché a été confiée, comme demandé, à **gpt-6-astra a
 
 Les tests utilisent exclusivement des bibliothèques temporaires, un serveur local d’artefacts et une API fictive interceptée. Aucun worker installé, collecte, import réel, tâche, appareil Push, secret ou permission persistante n’est modifié. Les anciennes PR abandonnées ne sont pas réactivées.
 
-**Verdict borné : Approve pour la préparation en PR brouillon, avec les limites ci-dessus.** Kevin choisit ensuite changements, abandon ou autorisation distincte de fusion/déploiement.
+**Verdict borné : Approve pour la préparation en PR brouillon, avec les limites ci-dessus.** Le propriétaire choisit ensuite changements, abandon ou autorisation distincte de fusion/déploiement.

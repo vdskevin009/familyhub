@@ -1,6 +1,6 @@
 # Mortgage implementation handoff
 
-Branch: `feat/mortgage-observations`, based on main `072d1cb`. Local checkout: `C:\Users\kevin\Documents\Codex\2026-10-20\task-2\familyhub-mortgage`. No edits to the Achats checkout. No push, PR, merge, deployment, installed-worker update/restart, scheduler creation or lender action.
+Branch: `feat/mortgage-observations`, based on main `072d1cb`. Local checkout: `%USERPROFILE%\Documents\Codex\2026-10-20\task-2\familyhub-mortgage`. No edits to the Achats checkout. No push, PR, merge, deployment, installed-worker update/restart, scheduler creation or lender action.
 
 ## Delivered
 
@@ -50,4 +50,4 @@ New feature modules: `apps/worker/src/mortgage-model.ts`, `mortgage-store.ts`; `
 
 ## Combined release follow-up
 
-The original local-only report above is retained as preparation history. Kevin subsequently authorized combined Achats/Mortgage publication and deployment. The combined source uses worker2.26.10, records financial assumptions privately instead of shipping household defaults, and adds a16th focused test. The clean release branch is based directly on current main; the earlier local-only commits are not published. See ACHATS-MORTGAGE-RELEASE.md and Issue236 for current combined verification and release evidence. No daily scheduler is created by this executor.
+The original local-only report above is retained as preparation history. The owner subsequently authorized combined Achats/Mortgage publication and deployment. The combined source uses worker2.26.10, records financial assumptions privately instead of shipping household defaults, and adds a16th focused test. The clean release branch is based directly on current main; the earlier local-only commits are not published. See ACHATS-MORTGAGE-RELEASE.md and Issue236 for current combined verification and release evidence. No daily scheduler is created by this executor.

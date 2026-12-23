@@ -4,9 +4,9 @@
 
 Une correction préventive bornée est retenue : empêcher un ancien test de connexion d'écraser un choix plus récent dans les paramètres. Le défaut est reproduit par l'interface, puis corrigé et testé avec des données fictives. Les fiches Auto/Immobilier et les avis de prix déjà en brouillon restent la priorité produit ; aucune nouvelle note ni collecte n'est ajoutée.
 
-Exécution sur kevinpc, worktree isolé `review/committee-20261125`, base `3710eb1a29caecd06fa0d007277564a9f0915473`. AGENTS, REQUIREMENTS, README, architecture, travaux ouverts et instructions de gouvernance ont été consultés. Aucun autre cycle du 25 visible parmi agents, worktrees et activités GitHub contrôlés ; absence globale non démontrable sans accès à l'orchestrateur. Aucun autre comité lancé. Les audits et tests des jours précédents restent historiques.
+Exécution sur le poste de test, worktree isolé `review/committee-20261125`, base `3710eb1a29caecd06fa0d007277564a9f0915473`. AGENTS, REQUIREMENTS, README, architecture, travaux ouverts et instructions de gouvernance ont été consultés. Aucun autre cycle du 25 visible parmi agents, worktrees et activités GitHub contrôlés ; absence globale non démontrable sans accès à l'orchestrateur. Aucun autre comité lancé. Les audits et tests des jours précédents restent historiques.
 
-Compétences appliquées : frontend-design, better-interface, better-accessibility et parcours Playwright existants. Revue produit/marché et critique du correctif confiées à **gpt-6-astra, effort xhigh**, selon la demande de Kevin. Ses avis ne constituent pas des exécutions indépendantes.
+Compétences appliquées : frontend-design, better-interface, better-accessibility et parcours Playwright existants. Revue produit/marché et critique du correctif confiées à **gpt-6-astra, effort xhigh**, selon la demande du propriétaire. Ses avis ne constituent pas des exécutions indépendantes.
 
 ## Travaux existants contrôlés, sans modification
 
@@ -57,4 +57,4 @@ Immobilier : ne pas noter le prix avec seulement des annonces affichées et ne p
 
 Aucune installation, fusion, publication, modification d'accès ou de collecte, aucun démarrage du worker, aucune donnée privée ou action financière. Téléphone physique, lecteur d'écran et intégrations réelles non vérifiés. Une CI verte ne démontre pas la préparation globale à la production ; #305 conserve les acceptations naturelles/téléphone ouvertes.
 
-Le remplacement du corps de #305 a été refusé par le contrôle automatique, car il aurait republié un historique opérationnel hors périmètre. L'issue reste intacte ; cette livraison la référence sans recopier cet historique. Le seul résultat est remis à Jarvis pour sa synthèse, sans message direct à Kevin.
+Le remplacement du corps de #305 a été refusé par le contrôle automatique, car il aurait republié un historique opérationnel hors périmètre. L'issue reste intacte ; cette livraison la référence sans recopier cet historique. Le seul résultat est remis à Jarvis pour sa synthèse, sans message direct au propriétaire.

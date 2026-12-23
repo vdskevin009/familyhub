@@ -1,4 +1,4 @@
-# Kevin's phone workflow
+# Phone workflow
 
 ## Use this app
 

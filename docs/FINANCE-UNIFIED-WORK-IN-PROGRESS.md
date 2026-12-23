@@ -26,7 +26,7 @@ Local candidate on `feat/finance-unified-navigation`, based on main
 
 ## Reference and scope
 
-All three original approved PNGs are now readable on kevinpc and their pixels were
+All three original approved PNGs are now readable on the test PC and their pixels were
 opened. Finances reference SHA-256:
 `c62fc3e7148f04e47fbbaf38b23c18a740feb4d33ae94669f3892ec596a74136`.
 Comptes first overrides its older order. Mock amounts are presentation fiction only.
