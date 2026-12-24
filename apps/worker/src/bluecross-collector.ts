@@ -7,7 +7,7 @@ import { acquirePortalLock, authenticatedPortal, tryPortalLogin, type LoginReaso
 import { mkdir, open } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { Cookie } from "playwright";
+import type { Cookie, Page } from "playwright";
 import { atomicJson, dataDirectory, loadPrivate, savePrivate } from "./private-store.js";
 import { parseBlueCrossExport, type BlueCrossRow } from "./bluecross.js";
 
@@ -16,9 +16,15 @@ export const blueCrossProfileDirectory = join(blueCrossPrivateDirectory, "browse
 export const blueCrossSnapshotDirectory = join(blueCrossPrivateDirectory, "snapshots");
 export const blueCrossAuthPath = join(blueCrossPrivateDirectory, "auth-state.dpapi");
 export const blueCrossCollectorVersion = 1;
-const memberUrl = "https://www.pac.bluecross.ca/Member";
 const sessionOrigin = "https://service.pac.bluecross.ca";
 const sessionKey = "pbcMemberProfileData";
+
+/** Start on the same member home as claim preparation. The public website
+ * can stop before redirecting to the member portal. Never retry a challenge
+ * via another route or jump directly to a presumed authenticated history. */
+export async function openBlueCrossMember(page: Pick<Page, "goto">): Promise<void> {
+  await page.goto(`${sessionOrigin}/member/`, { waitUntil: "domcontentloaded", timeout: 45_000 });
+}
 
 export type PortalCollection = {
   collectedAt: string; collectorVersion: number; pageCount: number;
@@ -112,7 +118,7 @@ async function collectBlueCrossPortalLocked(interactive = false, recovery?: Logi
       } catch { /* A missing or expired session falls back to the normal login flow. */ }
     }
     let page = context.pages()[0] ?? await context.newPage();
-    await page.goto(memberUrl, { waitUntil: "domcontentloaded", timeout: 45_000 });
+    await openBlueCrossMember(page);
     let claims = page.locator("table[id*='grdClaimsGrid']");
     const openHistory = createBlueCrossHistoryNavigation(interactive);
     let previousHistoryDiagnostic = "";

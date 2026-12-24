@@ -6,10 +6,18 @@ import { join } from 'node:path';
 
 const directory = await mkdtemp(join(tmpdir(), 'familyhub-bc-collector-'));
 process.env.FAMILYHUB_WORKER_DATA = directory;
-const { parsePortalPages, savePortalSnapshot, blueCrossAuthCookies, blueCrossSessionMarker } = await import('../apps/worker/dist/bluecross-collector.js');
+const { parsePortalPages, savePortalSnapshot, blueCrossAuthCookies, blueCrossSessionMarker, openBlueCrossMember } = await import('../apps/worker/dist/bluecross-collector.js');
+const { claimPreparationPortals } = await import('../apps/worker/dist/claim-preparation.js');
 const { initializeInvoices, initializeBlueCrossStatus, getBlueCrossStatus, syncBlueCrossPortal, planBlueCrossUpsert } = await import('../apps/worker/dist/invoices.js');
 const { buildReconciliationSnapshot } = await import('../apps/worker/dist/reconciliation.js');
 const { BlueCrossHistoryUnavailableError } = await import('../apps/worker/dist/bluecross-history-failure.js');
+
+test('history collection starts on the trusted member home once, with no alternate entry after a challenge', async () => {
+  const requests = [];
+  await openBlueCrossMember({ goto: async url => { requests.push(url); return { status: () => 403 }; } });
+  assert.deepEqual(requests, ['https://service.pac.bluecross.ca/member/']);
+  assert.equal(requests[0], claimPreparationPortals['blue-cross']);
+});
 
 test('private session state excludes cookies from unrelated domains', () => {
   const cookies = [

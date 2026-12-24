@@ -69,7 +69,20 @@ export default function ClaimCard({ compact = false, item, invoiceById, unmatche
     candidate.Member === item.Member && candidate.ServiceDate?.slice(0, 10) === item.ServiceDate?.slice(0, 10)) : [];
   const invoicePdfOptions = reimbursementInvoicePdfOptions(item, invoiceById);
   const received = invoiceById.get(item.DocumentIds[0])?.ReceivedAt;
-  const selectable = workflow !== "ignore" && Boolean(item.ExpenseDocumentId || item.ExpenseDocumentIds?.[0] || item.DocumentIds[0]);
+  const expenseId = item.ExpenseDocumentId || item.ExpenseDocumentIds?.[0] || item.DocumentIds[0];
+  const selectable = workflow !== "ignore" && Boolean(expenseId);
+  const openInvoice = workflow === "open" && !item.InferredFromInsurer && !item.OriginalInvoiceMissing && expenseId;
+  const preparationDisabled = !paired || busy || Boolean(pending);
+  const prepareButton = openInvoice && prepareClaim && (
+    <button type="button" className="mini-button claim-prepare" aria-haspopup="dialog" aria-describedby={compact ? `${fieldId}-invoice` : undefined} disabled={preparationDisabled}
+      onClick={() => { setDetailsOpen(false); prepareClaim(expenseId); }}>
+      <span>Prepare</span> <span>{item.NextInsurer ? <>{item.NextInsurer}<span className="claim-prepare-suffix"> claim</span></> : "claim"}</span>
+    </button>
+  );
+  const reviewButton = openInvoice && reviewDossier && (
+    <button type="button" className="text-action" disabled={preparationDisabled}
+      onClick={() => { setDetailsOpen(false); reviewDossier(expenseId); }}>Evidence and preparation</button>
+  );
   const actionLabel = reimbursementActionLabel(item);
   const pendingValue = pending?.label.toLowerCase();
   const pendingText = pending ? `${pending.label} · ${pending.phase === "queued" ? "Queued" : pending.phase === "saving" ? "Saving…" : pending.phase === "checking" ? "Checking result…" : "Saved, updating…"}` : "";
@@ -92,10 +105,11 @@ export default function ClaimCard({ compact = false, item, invoiceById, unmatche
         {selecting && selectable && <label className="claim-select-control"><input type="checkbox" checked={selected} onChange={toggleSelected} aria-label={`Select claim: ${title}`} /></label>}
         <button type="button" className="claim-compact-main" onClick={() => setDetailsOpen(true)} aria-haspopup="dialog" aria-label={`Details: ${title}`} aria-describedby={fieldId}>
           <span className="claim-compact-icon" aria-hidden="true">{status === "fully-reimbursed" ? <CheckCircle2 size={20} /> : <FileText size={20} />}</span>
-          <span className="claim-compact-title"><strong>{title}</strong><small>{item.ServiceDate ? dateLabel(item.ServiceDate) : received ? `Received ${dateLabel(received)}` : "Date to confirm"} · {item.Member === "unknown" ? "Person to confirm" : item.Member}</small></span>
+          <span id={`${fieldId}-invoice`} className="claim-compact-title"><strong>{title}</strong><small>{item.ServiceDate ? dateLabel(item.ServiceDate) : received ? `Received ${dateLabel(received)}` : "Date to confirm"} · {item.Member === "unknown" ? "Person to confirm" : item.Member}</small></span>
           <span className="claim-compact-metric" id={fieldId}><strong>{money(workflow === "open" ? item.PotentialRemaining : item.OriginalAmount, item.Currency)}</strong><small className={claimNeedsAttention(item) ? "warning" : status === "fully-reimbursed" ? "paid" : ""}>{item.PreviouslyFound ? "Verify saved source" : claimNeedsAttention(item) ? "To review" : statusCopy[status]}</small></span>
           <ChevronRight size={16} aria-hidden="true" />
         </button>
+        {!selecting && prepareButton}
       </div>
       {pending && <div className="claim-pending" role="status"><LoaderCircle size={14} className="spin" />{pendingText}</div>}
     </> : <>
@@ -127,8 +141,8 @@ export default function ClaimCard({ compact = false, item, invoiceById, unmatche
     </div>
     {sameDayUnmatched.length > 0 && <button type="button" className="candidate-shortcut" onClick={() => setDetailsOpen(true)}><Link2 size={15} /><span>{sameDayUnmatched.length} same-day reimbursement{sameDayUnmatched.length > 1 ? "s" : ""} to review</span><ChevronRight size={16} /></button>}
     <footer className="claim-footer">
-      {!item.InferredFromInsurer && workflow === "open" && reviewDossier && <button type="button" className="text-action" disabled={!paired || busy || !!pending} onClick={() => reviewDossier(item.ExpenseDocumentId || item.ExpenseDocumentIds?.[0] || item.DocumentIds[0])}>Evidence and preparation</button>}
-      {!item.InferredFromInsurer && workflow === "open" && prepareClaim && <button type="button" className="text-action" disabled={!paired || busy || !!pending} onClick={() => prepareClaim(item.ExpenseDocumentId || item.ExpenseDocumentIds?.[0] || item.DocumentIds[0])}>{item.NextInsurer === "Blue Cross" ? "Prepare Blue Cross claim" : "Prepare claim"}</button>}
+      {prepareButton}
+      {reviewButton}
       {invoice && invoicePdfOptions.length === 1 ? invoice.Source === "drive" && invoice.Url
         ? <a className="text-action" href={invoice.Url} target="_blank" rel="noreferrer"><ExternalLink size={15} />Invoice</a>
         : <button type="button" className="text-action" disabled={!paired || !!savingId} onClick={() => void openInvoicePdf(invoice)}><ExternalLink size={15} />{savingId === `pdf:${invoice.ItemId}:${invoice.AttachmentIndex}` ? "Opening…" : "Invoice"}</button>
@@ -142,10 +156,11 @@ export default function ClaimCard({ compact = false, item, invoiceById, unmatche
         {operationMessage && <Notice>{operationMessage}</Notice>}
         <div className="detail-workflow"><span className={`workflow-status ${workflow}`}>{workflow}</span><span>{item.WorkflowOrigin === "manual" ? "Manual choice" : "Automatic workflow"}{item.WorkflowChangedAt ? ` · ${new Date(item.WorkflowChangedAt).toLocaleString("en-CA")}` : ""}</span></div>
         <div className="expense-amounts"><div><small>Expense</small><strong>{money(item.OriginalAmount, item.Currency)}</strong></div><div><small>Desjardins</small><strong>{money(namedInsurerReimbursementAmount(item, "Desjardins", invoiceById), item.Currency)}</strong></div><div><small>Blue Cross</small><strong>{money(namedInsurerReimbursementAmount(item, "Blue Cross", invoiceById), item.Currency)}</strong></div><div className="remaining"><small>Remaining</small><strong>{money(item.PotentialRemaining, item.Currency)}</strong></div></div>
-        {item.OriginalInvoiceMissing && <p className="privacy-note">The original invoice has not been found. These amounts come from insurer evidence, not an inferred receipt.</p>}
+        {item.OriginalInvoiceMissing && <p className="privacy-note">The original invoice has not been found. These amounts come from insurer evidence.{workflow === "open" && " Link the original invoice before preparing a claim."}</p>}
+        {openInvoice && !paired && <p className="privacy-note">Connect your PC in Settings and tools to prepare this claim.</p>}
         {compact && <div className="claims-sheet-actions">
-                {!item.InferredFromInsurer && workflow === "open" && reviewDossier && <button type="button" className="text-action" disabled={!paired || busy || !!pending} onClick={() => { setDetailsOpen(false); reviewDossier(item.ExpenseDocumentId || item.ExpenseDocumentIds?.[0] || item.DocumentIds[0]); }}>Evidence and preparation</button>}
-      {!item.InferredFromInsurer && workflow === "open" && prepareClaim && <button type="button" className="text-action" disabled={!paired || busy || !!pending} onClick={() => { setDetailsOpen(false); prepareClaim(item.ExpenseDocumentId || item.ExpenseDocumentIds?.[0] || item.DocumentIds[0]); }}>{item.NextInsurer === "Blue Cross" ? "Prepare Blue Cross claim" : "Prepare claim"}</button>}
+          {prepareButton}
+          {reviewButton}
 
           {invoice && invoicePdfOptions.length === 1 && (invoice.Source === "drive" && invoice.Url
             ? <a className="text-action" href={invoice.Url} target="_blank" rel="noreferrer"><ExternalLink size={15} /> View invoice</a>

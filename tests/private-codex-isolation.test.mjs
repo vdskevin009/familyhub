@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
+import {privateInventoryOverrides,privateBaseOverrides} from '../apps/worker/dist/private-codex-isolation.js';
 import {privateIsolationPlan,privateDisabledFeatures,privateLegacyAliases,disabledCodeModeWarning,verifyPrivateEffectiveConfig,privateAnalysisEventReader,privateFilesystemOverrides,verifyPrivateFilesystemConfig} from '../apps/worker/dist/private-codex-isolation.js';
 const config=()=>({config:{apps:{_default:{enabled:true},some_app:{enabled:true}},mcp_servers:{node_repl:{enabled:true},'other.server':{enabled:true}},plugins:{'plugin@market':{enabled:true}}},layers:[{name:{type:'user'},version:'v1'}]});
 const inventory=()=>({installed:[{pluginId:'another@market',installed:true,enabled:true,version:'1'}]});
@@ -11,6 +12,18 @@ test('generic isolation disables inherited names without requiring Gmail or chan
   assert.ok(p.overrides.includes('apps={"_default"={enabled=false},"some_app"={enabled=false}}'));
   assert.ok(!p.overrides.some(x=>/ignore-user|approval_mode|approvals_reviewer|windows.sandbox|model_catalog/.test(x)));
   for(const key of ['shell_tool','view_image','browser_use','computer_use','apps','plugins','code_mode','multi_agent_v2'])assert.ok(p.overrides.includes(`features.${key}=false`));
+});
+test('only the installed metadata probe can enumerate plugins, without changing analysis permissions',()=>{
+  const probe=privateInventoryOverrides(privateBaseOverrides);
+  assert.ok(!probe.includes('features.plugins=false'));
+  assert.ok(probe.includes('features.hooks=false') && probe.includes('features.plugin_hooks=false'));
+  assert.deepEqual(privateBaseOverrides.filter(value=>!probe.includes(value)),['features.plugins=false']);
+  const plan=privateIsolationPlan(config(),inventory());
+  assert.ok(plan.overrides.includes('features.plugins=false'));
+  assert.ok(plan.overrides.some(v=>v.includes('"another@market"={enabled=false}')));
+  const changed=inventory();
+  changed.installed[0].version='2';
+  assert.notEqual(plan.revision,privateIsolationPlan(config(),changed).revision);
 });
 test('generic isolation rejects malformed inventories and revision/config shapes',()=>{
   for(const mutate of [x=>delete x.config.mcp_servers,x=>x.layers=[],x=>x.layers[0].version=null,x=>x.config.plugins={'bad\nkey':{}}]){

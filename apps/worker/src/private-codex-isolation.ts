@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
 import { isAbsolute } from "node:path";
+import { readCodexMetadata, readInstalledPluginInventory } from "./installed-plugin-inventory.js";
 
 // Source-only hardening: capability removal alone does not isolate filesystem reads.
 // MXC root-deny/exact-input-read and network-disabled enforcement was verified with
@@ -81,37 +81,20 @@ export function verifyPrivateEffectiveConfig(value: unknown): void {
   check(object(c.apps) && object(c.apps._default) && c.apps._default.enabled === false);
 }
 
+// plugin/installed returns no entries when plugins are disabled. Only the
+// metadata probe omits this override. It never receives a prompt or starts a turn.
+export function privateInventoryOverrides(overrides: readonly string[]) {
+  return overrides.filter(value => value !== "features.plugins=false");
+}
+
 /** Official config/read or plugin inventory only. Output stays in memory and errors never contain config values. */
 export async function privateIsolationMetadata(binary: string, cwd: string, config: boolean, overrides: readonly string[], signal: AbortSignal): Promise<unknown> {
-  signal.throwIfAborted(); const deadline = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
-  return new Promise((resolve, reject) => {
-    const child = spawn(binary, [...(config ? ["app-server", "--stdio"] : ["plugin", "list", "--json"]),
-      ...overrides.flatMap(v => ["-c", v])], { cwd, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
-    let buffer = "", count = 0, result: unknown, failed = false;
-    const stop = () => { failed = true; child.kill(); };
-    const send = (v: unknown) => child.stdin.write(JSON.stringify(v) + "\n");
-    deadline.addEventListener("abort", stop, { once: true }); if (deadline.aborted) stop();
-    child.stdout.setEncoding("utf8"); child.stdout.on("data", (chunk: string) => {
-      try {
-        count += Buffer.byteLength(chunk); check(count <= 8_000_000); buffer += chunk;
-        if (!config) return;
-        let end: number; while ((end = buffer.indexOf("\n")) >= 0) {
-          const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); if (!line.trim()) continue;
-          const event: unknown = JSON.parse(line); check(object(event) && !event.error);
-          if (event.id === 1) { send({ method: "initialized" }); send({ method: "config/read", id: 2, params: { includeLayers: true } }); }
-          if (event.id === 2) { check(object(event.result) && result === undefined); result = event.result; child.stdin.end(); }
-        }
-      } catch { stop(); }
-    });
-    child.stdin.on("error", stop); child.on("error", stop);
-    child.on("close", code => {
-      deadline.removeEventListener("abort", stop);
-      try { check(!failed && !deadline.aborted && code === 0); if (!config) result = JSON.parse(buffer); check(result); resolve(result); }
-      catch { reject(invalid()); }
-    });
-    if (config) send({ method: "initialize", id: 1, params: { clientInfo: { name: "familyhub_private_isolation", version: "1.0.0" } } });
-    else child.stdin.end();
-  });
+  signal.throwIfAborted();
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
+  try {
+    if (!config) return await readInstalledPluginInventory(binary, deadline, cwd, privateInventoryOverrides(overrides));
+    return await readCodexMetadata(binary, deadline, { method: "config/read", params: { includeLayers: true } }, undefined, cwd, overrides);
+  } catch { throw invalid(); }
 }
 
 export async function discoverPrivateIsolation(binary: string, cwd: string, signal: AbortSignal) {
