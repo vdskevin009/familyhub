@@ -2,6 +2,8 @@
 
 ## Claims access and source recovery (#110, #309, #361)
 
+FH-MAIL-008/009 (Testing, #309). During invoice collection, accept decoded ISO-8859-1 inline text only through a lossless byte-count check. For an expanded UTF-8 flowed plain alternative, use only its independently verified HTML representation in the narrowly supported pair. For small invoice messages, match raw PDF and PNG originals to the fresh full parent by account, message, MIME path, headers and byte length. Keep only validated originals. Calendar leaves are excluded from invoice documents regardless of connector support. Other attachments retain their normal checks and held-message rules. See `gmail-plugin-batch.ts` and `gmail-plugin-runner.ts`.
+
 FH-MAIL-008 (Testing). Where a private invoice model is configured, `invoice-analysis.ts` checks the same model catalogue and effective selection for invoice classification and reconciliation. An unavailable model must not silently fall back to a different one. Unrelated analysis and global settings are unchanged.
 
 **Testing.** FH-UX-011 and FH-CLAIM-001/007/008 keep preparation visible on open invoice-backed cards and in Details. Show the next insurer when known. Recheck the paired worker on demand after a missed health check. Insurer-only evidence requires the original invoice. Preparation preserves the preview, duplicate checks and operator-only submission.

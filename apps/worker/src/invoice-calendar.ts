@@ -37,7 +37,7 @@ export function invoiceMailWithoutCalendar(raw: RawMail, mail: Mail): Mail | nul
     if (part.parts?.length) return part.parts.every(schedulingContentOnly);
     if (!part.body?.size) return true;
     if (!part.body.data || !/^text\/(plain|html)$/i.test(part.mimeType ?? "") || part.body.size > 64_000) return false;
-    const body = Buffer.from(part.body.data, "base64url").toString("utf8");
+    const body = Buffer.from(part.body.data, "base64url").toString(part.body.textEncoding === "latin1" ? "latin1" : "utf8");
     const content = part.mimeType?.toLowerCase() === "text/html" ? body.replace(/<[^>]+>/g," ") : body;
     return !billing.test(content);
   }

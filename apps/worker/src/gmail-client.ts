@@ -49,7 +49,8 @@ export async function gmail<T>(token: string, path: string,
   throw new Error("Gmail temporarily unavailable.");
 }
 type Part = { mimeType?: string; filename?: string; readAttachmentSupported?: boolean; headers?: { name: string; value: string }[];
-  body?: { data?: string; attachmentId?: string; size?: number }; parts?: Part[] };
+  body?: { data?: string; attachmentId?: string; size?: number; textEncoding?: "latin1" }; parts?: Part[];
+  omittedPlainAlternativeSize?: number };
 export type RawMail = { id: string; threadId: string; internalDate?: string; labelIds?: string[]; snippet?: string; payload?: Part };
 export function normalizeMail(raw: RawMail): Mail {
   const header = (name: string) => raw.payload?.headers?.find(h => h.name.toLowerCase() === name.toLowerCase())?.value || "";
@@ -58,7 +59,7 @@ export function normalizeMail(raw: RawMail): Mail {
   const walk = (part: Part) => {
     if (part.filename && part.body?.attachmentId) attachments.push({ Id: part.body.attachmentId, FileName: part.filename.slice(0, 255), MimeType: part.mimeType || "application/octet-stream", Size: part.body.size || 0 });
     if (!part.filename && part.body?.data) {
-      const decoded = Buffer.from(part.body.data, "base64url").toString("utf8");
+      const decoded = Buffer.from(part.body.data, "base64url").toString(part.body.textEncoding === "latin1" ? "latin1" : "utf8");
       if (part.mimeType === "text/plain") plain.push(decoded);
       else if (part.mimeType === "text/html") {
         rawHtml.push(decoded);
