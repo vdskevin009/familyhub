@@ -36,6 +36,15 @@ test('retry and upgrade plans preserve existing budgets, ordering and independen
  assert.deepEqual(planInvoiceMail({},items,account.email,at).upgradeMessageIds,[]);
 });
 
+test('without holds or upgrades, retrieval only requests the ten usable retry candidates',()=>{
+ const items=Array.from({length:40},(_,i)=>({AccountEmail:account.email,SourceMessageId:String(i),AnalysisVersion:4,DocumentRole:'other',Member:'unknown',BilledAmount:null,ClassificationSource:'unavailable'}));
+ items[1].CorrectedAt='2025-01-01';
+ const plan=planInvoiceMail({invoiceHistoryVersion,healthReceiptRepairVersion},items,account.email,at);
+ assert.deepEqual(plan.upgradeMessageIds,[]);
+ assert.deepEqual(plan.retryMessageIds,['0','2','3','4','5','6','7','8','9','10']);
+ assert.deepEqual(planInvoiceMail({},items,account.email,at).retryMessageIds,[]);
+});
+
 test('legacy source keeps secret fields out of account identity and refreshes its own token',async()=>{
  let clock=0,auth=0;const calls=[];const original={...account,clientId:'synthetic',clientSecret:'synthetic',refreshToken:'synthetic'};
  const source=legacyMailSource({credentials:async()=>({accounts:[original]}),accessToken:async value=>{assert.equal(value,original);return `token${++auth}`;},gmail:async(token,path)=>{calls.push([token,path]);return {};}},()=>clock);
