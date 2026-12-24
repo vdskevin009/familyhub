@@ -1,6 +1,6 @@
 const phases = [
   "model_catalog", "config_before", "inventory_before", "get_profile", "search_email_ids", "batch_read_email",
-  "read_attachment", "config_after", "inventory_after", "download_attachment", "cache_attachments", "apply_invoices",
+  "read_attachment", "read_email", "config_after", "inventory_after", "download_attachment", "cache_attachments", "apply_invoices",
 ] as const;
 type Phase = typeof phases[number];
 type Measurements = { count: number; failures: number; totalMs: number; maxMs: number };

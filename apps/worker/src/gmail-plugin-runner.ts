@@ -1,5 +1,6 @@
 import { INVOICE_PHASE_LIMIT_MS } from "./daily-collections.js";
 import { invoiceCalendarParts } from "./invoice-calendar.js";
+import { extractGmailRawOriginals } from "./gmail-raw-originals.js";
 import { timeInvoiceSync, type InvoiceSyncTimer } from "./invoice-sync-timing.js";
 import { spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
@@ -15,7 +16,7 @@ import type { MailAttachmentSource } from "./mail-attachment-cache.js";
 import { validHeldOriginal } from "./mail-source.js";
 
 const APP = "connector_2128aebfecb84f64a069897515042a44";
-export type GmailReadTool = "get_profile" | "search_email_ids" | "batch_read_email" | "read_attachment";
+export type GmailReadTool = "get_profile" | "search_email_ids" | "batch_read_email" | "read_email" | "read_attachment";
 export type GmailPluginRequest = Readonly<{ account: string; linkId: string;
   queries: readonly Readonly<{ q: string; maxResults: number }>[]; messageIds?: readonly string[] }>;
 export type GmailAttachmentEvidence = Readonly<{ fromTool: "batch_read_email"; linkId: string; messageId: string;
@@ -168,7 +169,7 @@ export async function selectClaimsModel(binary: string, model: string, signal: A
 
 /** Per-invocation only. No config/auth changes; each model session gets just one read tool. */
 export function gmailPluginArguments(tool: GmailReadTool, isolationOverrides: readonly string[] = [], claimsModel?: string): string[] {
-  check(["get_profile", "search_email_ids", "batch_read_email", "read_attachment"].includes(tool));
+  check(["get_profile", "search_email_ids", "batch_read_email", "read_email", "read_attachment"].includes(tool));
   const config = ['approval_policy="never"', "features.apps=true", "features.shell_tool=false", "features.browser_use=false",
     "features.browser_use_external=false", "features.computer_use=false", "features.hooks=false", "features.memories=false",
     "features.multi_agent=false", "mcp_servers={}", "mcp_servers.node_repl.enabled=false", "apps._default.enabled=false",
@@ -292,6 +293,8 @@ async function runGmailTool(call: GmailPluginCall, signal: AbortSignal, invoiceB
   claimsRun?: { binary: string; model: string }, timing?: InvoiceSyncTimer): Promise<unknown> {
   signal.throwIfAborted();
   validateGmailAttachmentEvidence(call);
+  if (call.tool === "read_email") check(invoiceBatch && call.arguments.format === "raw"
+    && mailId(call.arguments.message_id) && Object.keys(call.arguments).length === 3);
   const binary = claimsRun?.binary ?? privateCodexBinary();
   check(isAbsolute(binary) && (await stat(binary)).isFile());
   const request = structuredClone(call);
@@ -527,6 +530,7 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
     batch.queries.push({ ...query, complete: true, pages });
   }
   const allIds = [...ids], attachments: AttachmentReference[] = [];
+  const parents = new Map<string, Record<string, unknown>>();
   for (let offset = 0; offset < allIds.length; offset += 10) {
     const requested = allIds.slice(offset, offset + 10), result = await call("batch_read_email", { message_ids: requested });
     check(Array.isArray(result.responses) && result.responses.length === requested.length);
@@ -537,14 +541,31 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
     }
     for (const id of requested) {
       const message = returned.get(id); check(message);
-      const raw = pluginMessageToRawMail(message);
+      let raw;
+      try { raw = pluginMessageToRawMail(message, { allowInvoiceTextAlternatives: invoiceBatch }); }
+      catch {
+        const failure = new GmailPluginCollectionError("invalid_evidence");
+        failure.stage = "tool_evidence";
+        failure.diagnostics = { callInBatch: calls };
+        throw failure;
+      }
       batch.messages.push(raw);
       const originals = references(message, options.allowHeldMessages === true), unavailable = originals.filter(reference => !reference.supported);
       const calendar = options.allowHeldMessages ? invoiceCalendarParts(raw) : new Set<string>();
       if (unavailable.some(reference => !calendar.has(reference.attachmentId))) {
         (batch.heldMessages ||= []).push({ messageId: id, attachments: unavailable.map(reference => ({ attachmentId: reference.attachmentId,
           filename: reference.filename, mimeType: reference.mime, size: reference.size, reason: "unsupported_attachment" })) });
-      } else attachments.push(...originals.filter(reference => reference.supported));
+      } else {
+        // Scheduling parts are removed by invoiceMailWithoutCalendar. A supported
+        // calendar is no more useful as a receipt than an unsupported one.
+        const needed = originals.filter(reference => reference.supported && !calendar.has(reference.attachmentId));
+        attachments.push(...needed);
+        if (invoiceBatch && needed.length && needed.every(a => a.mime === "image/png" || a.mime === "application/pdf")
+          && object(message.payload) && message.payload.part_id === "" && typeof message.size_estimate === "number"
+          && Number.isSafeInteger(message.size_estimate) && message.size_estimate > 0 && message.size_estimate <= 2_000_000) {
+          parents.set(id, message);
+        }
+      }
     }
     verifiedRead?.();
   }
@@ -552,6 +573,25 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
   for (const attachment of attachments) {
     const key = JSON.stringify([attachment.messageId, attachment.attachmentId]); check(!attachmentKeys.has(key)); attachmentKeys.add(key);
     totalAttachmentBytes += attachment.size; check(totalAttachmentBytes <= 40_000_000, "budget_exceeded");
+  }
+  // Part handles can change on every read. Bind the raw original to this same
+  // message and its exact MIME tree, never to a filename or a previous handle.
+  let originals = new Map<string, Buffer>(), parentId = "";
+  for (const attachment of attachments) {
+    if (attachment.messageId !== parentId) {
+      parentId = attachment.messageId;
+      const full = parents.get(parentId);
+      originals = full ? extractGmailRawOriginals(full,
+        await call("read_email", { message_id: parentId, format: "raw" })) : new Map();
+    }
+    const exact = originals.get(attachment.attachmentId);
+    if (exact) {
+      check(exact.length === attachment.size);
+      batch.attachments.push({ messageId: parentId, attachmentId: attachment.attachmentId,
+        size: exact.length, data: exact.toString("base64url") });
+      verifiedRead?.();
+      continue;
+    }
     const result = await call("read_attachment", { message_id: attachment.messageId, attachment_id: attachment.attachmentId },
       { fromTool: "batch_read_email", linkId: plan.linkId, messageId: attachment.messageId, attachmentId: attachment.attachmentId,
         filename: attachment.filename, mimeType: attachment.mime, sizeBytes: attachment.size, readAttachmentSupported: true });

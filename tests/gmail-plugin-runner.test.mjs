@@ -171,6 +171,43 @@ test('original bytes are downloaded; truncated extracted preview never replaces 
     download:async(url,size)=>{downloads++;assert.equal(url,uri);assert.equal(size,8);return Buffer.from('%PDF-123')}});
   assert.equal(downloads,1);assert.equal(Buffer.from(batch.attachments[0].data,'base64url').toString(),'%PDF-123');
 });
+test('invoice collection binds a single raw read to the current full parent',async()=>{
+  const parent=withAttachment(), calls=[];
+  parent.size_estimate=300;
+  parent.payload.part_id='';
+  parent.payload.headers.push({name:'Content-Type',value:'multipart/mixed; boundary="bound"'});
+  parent.payload.parts[0].part_id='0';
+  parent.payload.parts[1].part_id='1';
+  parent.payload.parts[1].headers=[{name:'Content-Type',value:'application/pdf; name="synthetic.pdf"'},{name:'Content-Transfer-Encoding',value:'base64'}];
+  const wire=['Content-Type: multipart/mixed; boundary="bound"','','--bound','Content-Type: text/plain','','hello','--bound','Content-Type: application/pdf; name="synthetic.pdf"','Content-Transfer-Encoding: base64','',Buffer.from('%PDF-123').toString('base64'),'--bound--',''].join('\r\n');
+  parent.payload.parts[0].headers=[{name:'Content-Type',value:'text/plain'}];
+  const b=await realCollect({account,linkId,queries:[],messageIds:['message1']},{allowHeldMessages:true,invoke:async call=>{
+    calls.push(call.tool);
+    if(call.tool==='get_profile')return {email:account};
+    if(call.tool==='batch_read_email')return {responses:[parent]};
+    assert.deepEqual(call.arguments,{link_id:linkId,message_id:parent.id,format:'raw'});
+    return {id:parent.id,thread_id:parent.thread_id,raw:Buffer.from(wire).toString('base64url')};
+  }});
+  assert.deepEqual(calls,['get_profile','batch_read_email','read_email']);
+  assert.equal(Buffer.from(b.attachments[0].data,'base64url').toString(),'%PDF-123');
+});
+test('malformed text returns a bounded diagnostic before originals are read',async()=>{
+  const malformed=withAttachment();
+  malformed.payload.parts[0].body.size++;
+  await assert.rejects(realCollect({account,linkId,queries:[],messageIds:['message1']},
+    {...originalOptions(malformed),allowHeldMessages:true}),
+    e=>e.stage==='tool_evidence' && e.code==='invalid_evidence' && e.diagnostics.callInBatch===2);
+});
+test('both supported and unsupported calendar originals remain unavailable as invoice documents',async()=>{
+  const parent=withAttachment(), part=parent.payload.parts[1];
+  part.mime_type='text/calendar';part.filename='event.ics';
+  const calls=[];
+  const b=await realCollect({account,linkId,queries:[],messageIds:['message1']},{...originalOptions(parent,attachment(),calls),allowHeldMessages:true});
+  assert.deepEqual(calls.map(c=>c.tool),['get_profile','batch_read_email']);
+  assert.deepEqual(b.attachments,[]);
+  const {createPluginBatchTransport}=await import('../apps/worker/dist/gmail-plugin-batch.js');
+  assert.throws(()=>createPluginBatchTransport(b,account));
+});
 test('attachment calls require exact validated parent provenance, never arbitrary supplied IDs/support',()=>{
   const call={tool:'read_attachment',arguments:{link_id:linkId,message_id:'message1',attachment_id:'attachment1'},attachmentEvidence:{fromTool:'batch_read_email',linkId,
     messageId:'message1',attachmentId:'attachment1',filename:'synthetic.pdf',mimeType:'application/pdf',sizeBytes:8,readAttachmentSupported:true}};

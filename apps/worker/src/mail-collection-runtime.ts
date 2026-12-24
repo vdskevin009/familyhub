@@ -175,7 +175,7 @@ export class MailCollectionRuntime {
         signal.throwIfAborted();
         if (part.body?.attachmentId) {
           const original = originals.get(JSON.stringify([message.id, part.body.attachmentId]));
-          if (invoiceMode && !original && part.readAttachmentSupported === false && invoiceCalendarLeaf(part)) return;
+          if (invoiceMode && !original && typeof part.readAttachmentSupported === "boolean" && invoiceCalendarLeaf(part)) return;
           if (!original || typeof part.filename !== "string" || !part.mimeType) throw new Error("Original attachment evidence is incomplete.");
           const expected = { account: batch.account, messageId: message.id, attachmentId: part.body.attachmentId, filename: part.filename, mimeType: part.mimeType, size: original.size };
           await cache.save(expected, { ...expected, bytes: Buffer.from(original.data, "base64url") });

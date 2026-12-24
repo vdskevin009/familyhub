@@ -41,8 +41,41 @@ function validateHeaders(value: unknown): asserts value is Array<{ name: string;
     && typeof header.value === "string" && header.value.length <= 64_000);
 }
 
+type Headers = Array<{ name: string; value: string }>;
+function inlineType(headers: Headers): string | undefined {
+  const types = headers.filter(h => h.name.toLowerCase() === "content-type");
+  const dispositions = headers.filter(h => h.name.toLowerCase() === "content-disposition");
+  if (types.length !== 1 || dispositions.length > 1 || dispositions.some(h => !/^inline$/i.test(h.value.trim()))) return;
+  return types[0].value.trim();
+}
+function latin1Text(mime: string, headers: Headers): boolean {
+  const match = /^(text\/(?:plain|html))\s*;\s*charset\s*=\s*(?:"iso-8859-1"|iso-8859-1)$/i.exec(inlineType(headers) ?? "");
+  return match?.[1].toLowerCase() === mime;
+}
+
+function inlineTextLeaf(part: unknown, mime: string, type: RegExp) {
+  if (!object(part) || part.mime_type !== mime || part.filename !== ""
+      || (part.parts != null && (!Array.isArray(part.parts) || part.parts.length))) return;
+  validateHeaders(part.headers);
+  const body = part.body;
+  if (!type.test(inlineType(part.headers) ?? "") || !object(body) || body.attachment_id != null || body.base64_url_content != null
+      || !size(body.size) || !body.size || typeof body.content !== "string" || !body.content.trim()
+      || /[\u0000\ufffd]/.test(body.content) || Buffer.from(body.content, "utf8").toString("utf8") !== body.content) return;
+  return { size: body.size, length: Buffer.byteLength(body.content) };
+}
+
+/** A connector can expand flowed plain text. It cannot attest to its original bytes in that case.
+ * Only select the other representation of this exact inline pair, never a sibling attachment. */
+function flowedAlternativeSize(parts: unknown[]): number | undefined {
+  if (parts.length !== 2) return;
+  const plain = inlineTextLeaf(parts[0], "text/plain",
+    /^text\/plain\s*;\s*charset\s*=\s*(?:"utf-8"|utf-8)\s*;\s*format\s*=\s*flowed\s*;\s*delsp\s*=\s*yes$/i);
+  const html = inlineTextLeaf(parts[1], "text/html", /^text\/html\s*;\s*charset\s*=\s*(?:"utf-8"|utf-8)$/i);
+  if (plain && html && plain.length > plain.size && html.length === html.size) return plain.size;
+}
+
 /** Convert the observed Gmail plugin full-message shape; never substitute snippet/summary text. */
-export function pluginMessageToRawMail(input: unknown): RawMail {
+export function pluginMessageToRawMail(input: unknown, options: { allowInvoiceTextAlternatives?: boolean } = {}): RawMail {
   const message = boundedClone(input);
   check(object(message) && id(message.id) && id(message.thread_id) && typeof message.internal_date === "string"
     && Array.isArray(message.label_ids) && object(message.payload));
@@ -57,26 +90,38 @@ export function pluginMessageToRawMail(input: unknown): RawMail {
     const hasContent = body.content !== null && body.content !== undefined;
     const hasAttachment = body.attachment_id !== null && body.attachment_id !== undefined;
     let data: string | undefined;
+    const children = part.parts == null ? [] : part.parts;
+    check(Array.isArray(children));
+    const latin1 = options.allowInvoiceTextAlternatives === true && !part.filename && !children.length && !hasAttachment
+      && latin1Text(part.mime_type, part.headers);
     if (hasEncoded) data = bytes(body.base64_url_content, body.size);
     if (hasContent) {
-      check(typeof body.content === "string" && Buffer.byteLength(body.content, "utf8") === body.size);
-      const encoded = Buffer.from(body.content, "utf8").toString("base64url");
+      check(typeof body.content === "string");
+      const encoding = latin1 ? "latin1" : "utf8";
+      const original = Buffer.from(body.content, encoding);
+      check(original.length === body.size && original.toString(encoding) === body.content);
+      const encoded = original.toString("base64url");
       // Reject conflicting decoded and original bytes rather than choosing a convenient body.
       check(data === undefined || data.replace(/=+$/, "") === encoded);
       data ??= encoded;
     }
     if (hasAttachment) check(attachmentId(body.attachment_id) && data === undefined);
-    const children = part.parts == null ? [] : part.parts;
-    check(Array.isArray(children));
     check(data !== undefined || hasAttachment || body.size === 0);
+    const omittedPlainAlternativeSize = options.allowInvoiceTextAlternatives === true && part.mime_type === "multipart/alternative"
+      && !part.filename && !hasAttachment && !body.size && /^multipart\/alternative(?:\s*;|$)/i.test(inlineType(part.headers) ?? "")
+      ? flowedAlternativeSize(children) : undefined;
+    // Count the unavailable part against the original input limit. Never expose its mismatched text as evidence.
+    if (omittedPlainAlternativeSize !== undefined) count++;
     return { mimeType: part.mime_type, filename: part.filename, headers: part.headers,
       ...(typeof part.read_attachment_supported === "boolean" ? { readAttachmentSupported: part.read_attachment_supported } : {}),
-      body: { size: body.size, ...(data !== undefined ? { data } : {}), ...(hasAttachment ? { attachmentId: body.attachment_id as string } : {}) },
-      parts: children.map(child => convert(child, depth + 1)) };
+      body: { size: body.size, ...(data !== undefined ? { data } : {}), ...(latin1 ? { textEncoding: "latin1" as const } : {}),
+        ...(hasAttachment ? { attachmentId: body.attachment_id as string } : {}) },
+      ...(omittedPlainAlternativeSize !== undefined ? { omittedPlainAlternativeSize } : {}),
+      parts: (omittedPlainAlternativeSize !== undefined ? children.slice(1) : children).map(child => convert(child, depth + 1)) };
   };
   const raw = { id: message.id, threadId: message.thread_id, internalDate: message.internal_date,
     labelIds: message.label_ids as string[], payload: convert(message.payload, 0) };
-  validateMail(raw, new Map(), false);
+  validateMail(raw, new Map(), false, options.allowInvoiceTextAlternatives === true);
   return raw;
 }
 
@@ -113,7 +158,7 @@ function validateMail(value: unknown, attachments: Map<string, AttachmentData>, 
       }
       if (requireAttachments) {
         const attachment = attachments.get(attachmentKey(value.id as string, body.attachmentId));
-        if (invoiceMode && part.readAttachmentSupported === false) {
+        if (invoiceMode && (part.readAttachmentSupported === false || part.readAttachmentSupported === true && !attachment && invoiceCalendarLeaf(part))) {
           check(!attachment && invoiceCalendarLeaf(part as NonNullable<RawMail["payload"]>) &&
             validHeldOriginal({ attachmentId: body.attachmentId, filename: part.filename, mimeType: part.mimeType, size: body.size, reason: "unsupported_attachment" }));
         } else check(attachment && attachment.size === body.size);
@@ -123,6 +168,16 @@ function validateMail(value: unknown, attachments: Map<string, AttachmentData>, 
     if (part.filename) check(body.attachmentId !== undefined);
     const children = part.parts === undefined ? [] : part.parts;
     check(Array.isArray(children));
+    if (body.textEncoding !== undefined) {
+      check(invoiceMode && body.textEncoding === "latin1" && !part.filename && !children.length && body.data !== undefined
+        && !!part.headers && latin1Text(part.mimeType, part.headers));
+    }
+    if (part.omittedPlainAlternativeSize !== undefined) {
+      check(invoiceMode && size(part.omittedPlainAlternativeSize) && part.omittedPlainAlternativeSize > 0
+        && part.mimeType === "multipart/alternative" && !part.filename && !body.size && children.length === 1
+        && object(children[0]) && children[0].mimeType === "text/html" && !children[0].filename
+        && object(children[0].body) && !!children[0].body.data && !children[0].body.textEncoding);
+    }
     check(body.data !== undefined || body.attachmentId !== undefined || body.size === 0);
     if (part.mimeType.startsWith("multipart/")) check(children.length > 0);
     if (!children.length && !part.filename && part.mimeType.startsWith("text/")) check(body.data !== undefined);
