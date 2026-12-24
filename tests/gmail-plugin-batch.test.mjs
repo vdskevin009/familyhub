@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createPluginBatchTransport, pluginMessageToRawMail } from "../apps/worker/dist/gmail-plugin-batch.js";
 import { normalizeMail, withAttachmentText } from "../apps/worker/dist/gmail-client.js";
+import { invoiceMailWithoutCalendar } from "../apps/worker/dist/invoice-calendar.js";
 import { parsePcExpressMail } from "../apps/worker/dist/pc-express-mail.js";
 const account = "synthetic@example.test";
 const q = 'after:1793491200 before:1793577600 {invoice receipt} -in:trash';
@@ -61,6 +62,21 @@ test("invoice Latin-1 preserves exact bytes, accents and independent original PD
   const mail = normalizeMail(await gmail(token,"messages/"+raw.id+"?format=full"));
   assert.match(mail.text,/Reçu payé/);
   assert.equal(mail.attachments[0].Id,"original");
+});
+test("a French receipt in an invitation survives the invoice calendar filter", () => {
+  const input = receiptFixture();
+  input.payload.headers.find(h => h.name === "Subject").value = "Rendez-vous";
+  input.payload.parts[1] = {mime_type:"text/calendar", filename:"event.ics", headers:[], read_attachment_supported:true,
+    parts:null, body:{attachment_id:"event", size:4}};
+  const raw = pluginMessageToRawMail(input, invoiceText);
+  const mail = invoiceMailWithoutCalendar(raw, normalizeMail(raw));
+  assert.match(mail.text, /Reçu payé/);
+  assert.deepEqual(mail.attachments, []);
+  const text = input.payload.parts[0].body;
+  text.content = "<p>À bientôt</p>";
+  text.size = Buffer.byteLength(text.content, "latin1");
+  const reminder = pluginMessageToRawMail(input, invoiceText);
+  assert.equal(invoiceMailWithoutCalendar(reminder, normalizeMail(reminder)), null);
 });
 test("invoice Latin-1 rejects loss, ambiguous declarations and conflicting originals", () => {
   for (const mutate of [
