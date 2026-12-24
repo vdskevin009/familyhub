@@ -88,6 +88,11 @@
 }
 .claim-compact-row { display:flex;align-items:center;min-width:0; }
 .claim-compact-row > .claim-select-control { margin-inline-start:10px; }
+.claim-prepare.mini-button {
+  min-height:44px;gap:.28em;padding:8px 12px;border-color:var(--accent-line);
+  background:var(--accent-soft);color:var(--accent);
+}
+.claim-compact-row > .claim-prepare { flex:none;margin-inline-end:10px; }
 .claim-compact-main {
   display:grid;grid-template-columns:36px minmax(0,1fr) auto 14px;align-items:center;
   gap:10px;width:100%;min-width:0;min-height:76px;text-align:start;padding:10px 13px;
@@ -116,12 +121,24 @@
 .claims-queue-details > summary { min-height:44px;padding-block:10px;cursor:pointer;color:var(--muted); }
 .claims-reconcile-review { display:grid;gap:14px; }
 .claims-review-sheet .claim-detail-stack { min-width:0; }
+@media (max-width:599px) {
+  .claim-compact-row > .claim-prepare { flex-direction:column;gap:1px;padding:6px 9px;font-size:12px; }
+  .claim-compact-row .claim-prepare-suffix { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%); }
+  .claim-compact-row:has(.claim-prepare) .claim-compact-main { grid-template-columns:minmax(0,1fr) auto 12px;gap:6px; }
+  .claim-compact-row:has(.claim-prepare) .claim-compact-icon { display:none; }
+}
 @media (max-width:390px) {
   .claim-compact-main { grid-template-columns:28px minmax(0,1fr) auto 12px;gap:6px;padding-inline:9px; }
   .claim-compact-icon,.claims-loading-card .card-skeleton-circle { width:28px;height:28px; }
   .claims-loading-card > .card-skeleton { grid-template-columns:28px minmax(0,1fr) minmax(54px,19%) 12px;gap:6px;padding-inline:9px; }
   .claim-compact-icon > svg { width:16px;height:16px; }
   .claim-compact-metric { max-width:90px; }
+}
+@media (max-width:375px) {
+  .claim-compact-row:has(.claim-prepare) .claim-compact-main { grid-template-columns:minmax(0,1fr) 12px;row-gap:3px;padding-block:7px; }
+  .claim-compact-row:has(.claim-prepare) .claim-compact-main > svg { grid-area:1/2/3/3; }
+  .claim-compact-row:has(.claim-prepare) .claim-compact-metric { display:flex;align-items:center;gap:6px;max-width:none;text-align:start; }
+  .claim-compact-row:has(.claim-prepare) .claim-compact-metric > strong { font-size:14px; }
 }
 
 .reimbursement-app-view .reimbursement-mode-tabs {

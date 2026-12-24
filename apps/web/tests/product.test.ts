@@ -119,6 +119,23 @@ test("PWA insurer-only claims cannot fabricate manual Open or Closed workflow op
   assert.doesNotMatch(html, /value="open"/); assert.doesNotMatch(html, /value="closed"/);
 });
 
+test("Preparation stays visible on open invoices and unavailable on insurer records, inactive claims and bulk selections", () => {
+  const invoice = { ...fixture.state.Reconciliations[0], WorkflowStatus: "open", NextInsurer: "Desjardins" };
+  const options = { compact: true, prepareClaim() {} };
+  for (const compact of [true, false]) {
+    const html = card(invoice, { ...options, compact });
+    assert.match(html, /class="mini-button claim-prepare"/);
+    assert.match(html, /Prepare.+Desjardins/);
+  }
+  for (const flags of [{ InferredFromInsurer: true }, { OriginalInvoiceMissing: true }, { WorkflowStatus: "closed" }, { WorkflowStatus: "ignore" }]) {
+    assert.doesNotMatch(card({ ...invoice, ...flags }, options), /claim-prepare/);
+  }
+  assert.doesNotMatch(card(invoice, { ...options, selecting: true }), /claim-prepare/);
+  for (const flags of [{ paired: false }, { busy: true }, { pending: { label: "Closed", phase: "saving" } }]) {
+    assert.match(card(invoice, { ...options, ...flags }), /claim-prepare"[^>]* disabled=""/);
+  }
+});
+
 test("PWA claim cards show a known zero and a dash for the other insurer despite legacy zero totals", () => {
   const item = { ...fixture.state.Reconciliations[0],
     PrimaryInsurer: "Desjardins", SecondaryInsurer: "Blue Cross",

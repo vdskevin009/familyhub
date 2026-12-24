@@ -11,6 +11,8 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { disabledCodeModeWarning } from '../apps/worker/dist/private-codex-isolation.js';
 import { collectGmailPluginBatch } from '../apps/worker/dist/gmail-plugin-runner.js';
+import { normalizeInstalledPluginInventory } from '../apps/worker/dist/installed-plugin-inventory.js';
+import { privateInvoiceAnalysis } from '../apps/worker/dist/invoice-analysis.js';
 
 const account = 'fixture@example.test';
 const linkId = 'link_fixture';
@@ -66,7 +68,8 @@ function boundedCli(t, scenario = {}) {
     child.kill = () => close(null);
     function emit(value) { if (!closed) child.stdout.write(JSON.stringify(value) + '\n'); }
     if (args[0] === 'app-server') {
-      configClosed[calls.config] = new Promise(resolve => child.once('close', resolve));
+      assert.deepEqual(args, ['app-server', '--stdio', '-c', 'features.hooks=false']);
+      let probe;
       child.stdin.write = line => {
         const event = JSON.parse(line);
         if (event.id === 1) setImmediate(() => {
@@ -74,6 +77,7 @@ function boundedCli(t, scenario = {}) {
           emit({id:1,result:{}});
         });
         if (event.id === 2) setImmediate(() => {
+          probe = event.method;
           if (event.method === 'model/list') {
             assert.equal(event.params.includeHidden, true);
             assert.equal(event.params.limit, 100);
@@ -82,7 +86,28 @@ function boundedCli(t, scenario = {}) {
             emit({ id: 2, result: page });
             return;
           }
+          if (event.method === 'plugin/installed') {
+            assert.deepEqual(event.params, {cwds:[tmpdir()]});
+            const index = calls.inventories++;
+            configClosed[index].then(() => setImmediate(() => {
+              advance(scenario.inventoryMs?.[index] ?? 5_000);
+              if (closed) return;
+              if (scenario.errorAt === index) return close(1);
+              if (scenario.partialAt === index) {
+                child.stderr.write('Warning: failed to list remote ');
+                child.stderr.write('marketplace plugins: synthetic fixture\n');
+              }
+              const result = inventoryFixture();
+              if (scenario.missingGmailAt === index) result.marketplaces[1].plugins.length = 0;
+              if (scenario.changedAfter && index === 1) result.marketplaces[1].plugins[0].version = '2';
+              if (scenario.localChangeAfter && index === 1) result.marketplaces[0].plugins[0].localVersion = '2';
+              if (scenario.loadErrorAt === index) result.marketplaceLoadErrors.push({message:'incomplete'});
+              emit({ id: 2, result: scenario.unknownAt === index ? { available: [] } : result });
+            }));
+            return;
+          }
           assert.equal(event.method, 'config/read');
+          configClosed[calls.config] = new Promise(resolve => child.once('close', resolve));
           calls.config++;
           if (scenario.configMs) advance(scenario.configMs);
           child.stderr.write('Synthetic configuration notice.\n');
@@ -93,26 +118,9 @@ function boundedCli(t, scenario = {}) {
         });
       };
       child.stdin.end = () => {
-        if (scenario.configExitMs) advance(scenario.configExitMs);
+        if (probe === 'config/read' && scenario.configExitMs) advance(scenario.configExitMs);
         close(0);
       };
-    } else if (args[0] === 'plugin') {
-      assert.deepEqual(args, ['plugin', 'list', '--json', '-c', 'features.hooks=false']);
-      const index = calls.inventories++;
-      child.stdin.end = () => configClosed[index].then(() => setImmediate(() => {
-        advance(scenario.inventoryMs?.[index] ?? 5_000);
-        if (closed) return;
-        if (scenario.errorAt === index) return close(1);
-        if (scenario.partialAt === index) {
-          child.stderr.write('Warning: failed to list remote ');
-          child.stderr.write('marketplace plugins: synthetic fixture\n');
-        }
-        const version = scenario.changedAfter && index === 1 ? '2' : '1';
-        const rows = [{ pluginId: 'gmail@openai-curated-remote', installed: true, enabled: true, version }];
-        if (scenario.missingGmailAt === index) rows.length = 0;
-        emit(scenario.unknownAt === index ? { available: [] } : { installed: rows });
-        close(0);
-      }));
     } else {
       assert.equal(args[0], 'exec');
       assert.deepEqual(args.includes('--model') ? args.slice(args.indexOf('--model'), args.indexOf('--model')+2) : [], scenario.expectedModel ? ['--model',scenario.expectedModel] : []);
@@ -157,6 +165,45 @@ function boundedCli(t, scenario = {}) {
   return calls;
 }
 
+test('private invoice analysis refuses an unavailable invoice model before creating a prompt process', async t => {
+  const catalogRequests=[];
+  const calls=boundedCli(t,{ setting:'gpt-fixture', pages:[{data:[],nextCursor:null}], catalogRequests });
+  await assert.rejects(privateInvoiceAnalysis('synthetic',{},tmpdir()), e=>e.code==='model_unavailable');
+  assert.deepEqual(catalogRequests,[null]);
+  assert.deepEqual(calls,{config:0,inventories:0,gmail:0,open:0});
+});
+
+function inventoryFixture() {
+  return { marketplaceLoadErrors: [], marketplaces: [
+    {name:'bundled', plugins:[{id:'internal@bundled',name:'internal',installed:true,enabled:false,version:null,localVersion:'1.2.3'}]},
+    {name:'openai-curated-remote',plugins:[{id:'gmail@openai-curated-remote',name:'gmail',installed:true,enabled:true,version:'1',localVersion:null}]}
+  ]};
+}
+
+test('installed inventory binds every installed local and remote version to its exact identity', () => {
+  const {installed} = normalizeInstalledPluginInventory(inventoryFixture());
+  assert.deepEqual(installed, [
+    {pluginId:'internal@bundled',installed:true,enabled:false,version:'[null,"1.2.3"]'},
+    {pluginId:'gmail@openai-curated-remote',installed:true,enabled:true,version:'["1",null]'}
+  ]);
+  for (const change of [
+    r => r.marketplaceLoadErrors.push({ message:'private information' }),
+    r => delete r.marketplaceLoadErrors,
+    r => r.marketplaces.push(r.marketplaces[0]),
+    r => r.marketplaces[0].plugins.push(r.marketplaces[0].plugins[0]),
+    r => r.marketplaces[0].plugins[0].localVersion = null,
+    r => r.marketplaces[1].plugins[0].version = '',
+    r => r.marketplaces[1].plugins[0].id = 'gmail@wrong',
+    r => r.marketplaces[1].plugins[0].installed = false,
+    r => delete r.marketplaces[1].plugins[0].enabled,
+    r => r.nextCursor = 'more'
+  ]) {
+    const inventory = inventoryFixture();
+    change(inventory);
+    assert.throws(() => normalizeInstalledPluginInventory(inventory), /^Error: Isolated metadata unavailable\.$/);
+  }
+});
+
 test('invoice reads admit a slow complete inventory before and after the same Gmail read', async t => {
   const calls = boundedCli(t, { inventoryMs: [109_000, 95_000] });
   const batch = await collectGmailPluginBatch(request, { allowHeldMessages: true });
@@ -174,9 +221,12 @@ for (const [label, scenario, stage, code, count] of [
   ['inventory without Gmail', { missingGmailAt: 0 }, 'isolation_before', 'invalid_evidence', 0],
   ['completion without a tool result', { noTool: true }, 'tool_evidence', 'invalid_evidence', 1],
   ['unavailable inventory process', { errorAt: 0 }, 'isolation_before', 'metadata_unavailable', 0],
-  ['unknown inventory shape', { unknownAt: 0 }, 'isolation_before', 'invalid_evidence', 0],
+  ['unknown inventory shape', { unknownAt: 0 }, 'isolation_before', 'metadata_unavailable', 0],
   ['inventory changed after Gmail returned', { changedAfter: true }, 'isolation_after', 'configuration_changed', 1],
-  ['unknown final inventory', { unknownAt: 1 }, 'isolation_after', 'invalid_evidence', 1],
+  ['bundled plugin changed after Gmail returned', { localChangeAfter: true }, 'isolation_after', 'configuration_changed', 1],
+  ['unknown final inventory', { unknownAt: 1 }, 'isolation_after', 'metadata_unavailable', 1],
+  ['inventory load failure before a read', { loadErrorAt: 0 }, 'isolation_before', 'metadata_unavailable', 0],
+  ['inventory load failure after a read', { loadErrorAt: 1 }, 'isolation_after', 'metadata_unavailable', 1],
   ['Gmail call over its own limit', { callMs: 130_000 }, 'tool_evidence', 'timeout_or_cancelled', 1],
 ]) test('invoice rejects ' + label, async t => {
   const calls = boundedCli(t, scenario);

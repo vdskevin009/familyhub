@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 const privateDir = await mkdtemp(join(tmpdir(), 'fh-bc-history-'));
 process.env.FAMILYHUB_WORKER_DATA = privateDir;
 const { createBlueCrossHistoryNavigation } = await import('../apps/worker/dist/bluecross-history-navigation.js');
+const { openBlueCrossMember } = await import('../apps/worker/dist/bluecross-collector.js');
 const { blueCrossPageCategory } = await import('../apps/worker/dist/bluecross-page-category.js');
 const { blueCrossHistoryFailure, BlueCrossHistoryUnavailableError } = await import('../apps/worker/dist/bluecross-history-failure.js');
 const { findPortalHistoryPage } = await import('../apps/worker/dist/portal-history-page.js');
@@ -19,6 +20,36 @@ const notice = '<div class="message-modal" style="position:fixed;inset:0;backgro
 const welcome = notice.replace('<h2>Go digital to avoid mail delays</h2>','<p>Welcome to your Member Profile</p><button data-test="close-welcome-modal">Go to Member Profile</button>');
 let passed = 0;
 try {
+  // A working member portal must not rearm an uncertain login or skip a challenge.
+  for (const blocked of [true, false]) {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    try {
+      const requests = [];
+      await context.route('**/*', route => {
+        const url = route.request().url();
+        requests.push(url);
+        return route.fulfill({ contentType: 'text/html', body:
+          '<script>history.replaceState(null,"","/member/login/")</script><input id="password" type="password">' +
+          (blocked ? '' : '<p>Enter your verification code</p>') });
+      });
+      const page = await context.newPage();
+      await openBlueCrossMember(page);
+      assert.equal(page.url(), origin + '/member/login/');
+      const navigate = createBlueCrossHistoryNavigation();
+      const previous = blocked ? { blocked, reason: 'login-incomplete', attemptedAt: '2026-01-01T00:00:00.000Z' } : { blocked };
+      const saves = [];
+      const reason = await tryPortalLogin(page, 'bluecross', async () => {
+        await navigate(page);
+        return !!(await findPortalHistoryPage(context, page, 'bluecross')).page;
+      }, { now: Date.now, read: async () => previous, save: async (_, control) => saves.push(control),
+        credentials: async () => assert.fail('Unexpected credential read'), submit: async () => assert.fail('Unexpected login') });
+      assert.equal(reason, blocked ? 'login-incomplete' : 'human-required');
+      assert.deepEqual(saves.map(control => control.reason), blocked ? [] : ['human-required']);
+      assert.equal(navigate.diagnostic().attempted, false);
+      assert.deepEqual(requests, [origin + '/member/']);
+      passed++;
+    } finally { await context.close(); }
+  }
   for (const scenario of ['plain', 'notice', 'notice-aria-hidden', 'welcome', 'welcome-consent', 'welcome-form', 'popup', 'icon-label', 'login-path-home', 'hidden-copy', 'ambiguous', 'ambiguous-notice', 'unknown-modal', 'challenge', 'password', 'password-update', 'email-update', 'security-questions', 'foreign', 'lookalike', 'credentials-url', 'wrong-label', 'uncertain-click', 'notice-and-challenge']) {
     const context = await browser.newContext({ serviceWorkers: 'block' });
     try {
@@ -155,7 +186,7 @@ try {
       }
       return route.fulfill({contentType:'text/html; charset=utf-8',body:`<a href="${u.searchParams.has('fresh')?historyPath:'/member/login/'}">View more claims</a>`});
     });
-    const page=await context.newPage();await page.goto(origin+'/member/');
+    const page=await context.newPage();await openBlueCrossMember(page);
     const navigate=createBlueCrossHistoryNavigation(mode==='manual');
     assert.equal(await navigate(page),true);await page.waitForURL(origin+'/member/login/');
     assert.equal(await navigate(page),false);assert.equal(navigate.diagnostic().stage,'returned-to-login');

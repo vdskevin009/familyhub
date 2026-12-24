@@ -20,7 +20,7 @@ const entry={Id:'synthetic-case',DocumentIds:[expense.Id],ExpenseDocumentId:expe
 let browser;
 try {
  browser=await chromium.launch({headless:true,channel:process.platform==='win32'?'msedge':undefined});
- const scenarios=['blocked-source','blocked-target','reviewable-source','prepared','unknown','mismatch','upload-failed','human-required','login-required','blocked','old-worker','refresh-failed','owner-zero','unknown-insurer','confirmed-illness','default-illness','auto-login','optional','required','review','desjardins-review','blocked-upload','review-missing','review-no-verification','expense-summary','saved-practitioner','watch-upload','busy-window','collector-busy','closing-busy'];
+ const scenarios=['health-recovery','blocked-source','blocked-target','reviewable-source','prepared','unknown','mismatch','upload-failed','human-required','login-required','blocked','old-worker','refresh-failed','owner-zero','unknown-insurer','confirmed-illness','default-illness','auto-login','optional','required','review','desjardins-review','blocked-upload','review-missing','review-no-verification','expense-summary','saved-practitioner','watch-upload','busy-window','collector-busy','closing-busy'];
  const selected=scenarios.filter(s=>!process.env.FAMILYHUB_CLAIM_UI_SCENARIOS||process.env.FAMILYHUB_CLAIM_UI_SCENARIOS.split(',').includes(s));
  for(const scenario of selected) {
   const context=await browser.newContext({viewport:{width:390,height:900},serviceWorkers:'block'}),page=await context.newPage(),posts=[],errors=[];
@@ -51,12 +51,14 @@ try {
   if(scenario==='watch-upload'){verification.attachment=null;verification.receiptUploadAvailable=false;}
  const result=()=>({preparation,sessionId:preparation.blocked?undefined:'synthetic-session',step,verification:preparation.blocked||['human-required','login-required'].includes(scenario)?undefined:verification,submitAllowed:false});
   page.on('pageerror',e=>errors.push(e.message));
+  let healthUnavailable=scenario==='health-recovery',failedChecks=0;
   await page.addInitScript(()=>localStorage.setItem('familyhub.worker.v1',JSON.stringify({Endpoint:'https://synthetic-worker.invalid',ApiKey:'synthetic-key'})));
   await page.route('https://synthetic-worker.invalid/**',async route=>{
    const request=route.request(),path=new URL(request.url()).pathname;
    const reply=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body),headers:{'Access-Control-Allow-Origin':'*'}});
    if(request.method()==='OPTIONS')return reply({});
    if(request.method()==='POST')posts.push({path,body:request.postDataJSON()});
+   if(path==='/health'&&healthUnavailable){failedChecks++;return route.fulfill({status:503,json:{error:'PC restarting'}});}
    if(path==='/health')return reply({status:'ok',version:scenario==='old-worker'?'2.25.3':'2.26.8'});
    if(path==='/invoices')return reply({items:[expense],reconciliations:[c],unmatchedReimbursements:[],accounts:[]});
    if(path==='/claim-preparation/window')return reply({sessionId:scenario==='collector-busy'?null:'old-session',insurer:'blue-cross',canClose:scenario==='busy-window',busy:scenario==='closing-busy',expired:true});
@@ -97,8 +99,24 @@ try {
    return reply({state:'idle',accounts:[]});
   });
   await page.goto(base);
-  await page.getByRole('button',{name:/^Details:/}).first().click();
-  await page.getByRole('dialog').getByRole('button',{name:scenario==='unknown-insurer'?'Prepare claim':scenario==='desjardins-review'?'Prepare claim':'Prepare Blue Cross claim',exact:true}).click();
+  const name=c.NextInsurer ? 'Prepare '+c.NextInsurer+' claim' : 'Prepare claim';
+  const shortcut=page.getByRole('button',{name,exact:true});
+  await shortcut.waitFor();
+  assert.equal(posts.length,0,'Rendering an open claim never starts preparation');
+  if(scenario==='health-recovery'||scenario==='desjardins-review'){
+    for(const width of [320,390,1280]){
+      await page.setViewportSize({width,height:900});
+      assert.ok((await shortcut.boundingBox()).height>=44);
+      assert.ok(await page.locator('.claim-compact-row').evaluate(el=>el.scrollWidth<=el.clientWidth));
+      await page.screenshot({path:join(output,'claim-list-'+scenario+'-'+width+'.png')});
+    }
+    if(healthUnavailable)assert.ok(failedChecks>0,'The initial PC check failed before retrying on click');
+    healthUnavailable=false;
+    await shortcut.click();
+  }else{
+    await page.getByRole('button',{name:/^Details:/}).first().click();
+    await page.getByRole('dialog').getByRole('button',{name,exact:true}).click();
+  }
   if(scenario==='unknown-insurer') {
     const choice=page.getByRole('dialog',{name:'Prepare claim',exact:true});await choice.getByText(/The next insurer is unknown/).waitFor();
     assert.equal(posts.length,0,'Unknown insurer must not silently prepare/upload to Blue Cross');
@@ -118,6 +136,8 @@ try {
   if(scenario==='old-worker'){await dialog.getByText(/requires worker 2.26.0/).waitFor();assert.equal(posts.length,0);}
   else {
    assert.equal(posts.filter(p=>p.path.endsWith('/prepare')).length,1,'A click prepares once, without a prior review checkbox');
+   assert.equal(posts[0].body.insurer,scenario==='desjardins-review'?'desjardins':'blue-cross');
+   assert.equal(posts[0].body.expenseId,expense.Id);
    assert.equal(posts[0].body.prepareAuthorized,true);
    assert.equal('historyReviewed' in posts[0].body,false);
    if(scenario==='human-required')await dialog.getByText(/Complete the verification challenge/).waitFor();

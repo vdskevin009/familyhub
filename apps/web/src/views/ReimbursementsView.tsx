@@ -495,13 +495,14 @@ export default function ReimbursementsView({ hub }: Props) {
     ...[...filters].map(filter => ({ id: filter, label: detailLabels[filter], clear: () => toggleFilter(filter) }))
   ];
 
-  const preparingNextInsurer = hub.reimbursements.Reconciliations?.find(entry => entry.ExpenseDocumentId === preparingExpense || entry.ExpenseDocumentIds?.includes(preparingExpense))?.NextInsurer;
   const linkedCase = linkedRecord ? filteredCases[0] : undefined;
   const linkedExpenseId = linkedCase ? workflowExpenseId(linkedCase) : null;
   const reviewingCase = model.cases.find(item => workflowExpenseId(item) === reviewingExpense);
   const dossierRevision = (item?: ReconciliationCase) => JSON.stringify([lastSuccess, item, item?.DocumentIds.map(id => invoiceById.get(id))]);
   const insurerFor = (item?: ReconciliationCase) => item?.NextInsurer === "Desjardins" ? "desjardins" as const : item?.NextInsurer === "Blue Cross" ? "blue-cross" as const : undefined;
-  function beginPreparation(expenseId: string, insurer?: "blue-cross" | "desjardins") {
+  // Use the insurer displayed at the click. claimAction checks the PC version
+  // afresh, so a failed background health check must not hide this action.
+  function beginPreparation(expenseId: string, insurer: "blue-cross" | "desjardins" | undefined) {
     setReviewingExpense(""); setPreparingInsurer(insurer); setPreparingExpense(expenseId);
   }
   function returnToList() {
@@ -534,7 +535,7 @@ export default function ReimbursementsView({ hub }: Props) {
   </section>;
   return <div className={`view-stack reimbursement-app-view${linkedRecord ? " reimbursement-dossier-view" : ""}`}>
     {preparingExpense && <Suspense fallback={<SkeletonList label="Loading claim preparation" />}><PrepareClaim key={preparingExpense} expenseId={preparingExpense}
-      initialInsurer={preparingInsurer || (preparingNextInsurer === "Desjardins" ? "desjardins" : preparingNextInsurer === "Blue Cross" ? "blue-cross" : undefined)}
+      initialInsurer={preparingInsurer}
       config={hub.worker} onClose={() => setPreparingExpense("")} /></Suspense>}
     <Sheet open={Boolean(reviewingExpense)} onClose={() => setReviewingExpense("")} title="Reimbursement details" className="claims-review-sheet" description={reviewingCase ? `${reviewingCase.Member} · ${healthcareTitle(reviewingCase)}` : "Evidence and preparation"}>
       {reviewingExpense && <ClaimDossier key={reviewingExpense + ":" + reviewingCase?.NextInsurer} expenseId={reviewingExpense} initialInsurer={insurerFor(reviewingCase)} config={hub.worker} remaining={reviewingCase?.PotentialRemaining} sourceRevision={dossierRevision(reviewingCase)} preparationAllowed={Boolean(reviewingCase && reimbursementWorkflowStatus(reviewingCase) === "open" && !reviewingCase.InferredFromInsurer)} onPrepare={insurer => beginPreparation(reviewingExpense, insurer)} />}
@@ -753,7 +754,8 @@ export default function ReimbursementsView({ hub }: Props) {
           unmatchedSourceIds={new Set((hub.reimbursements.UnmatchedReimbursements || []).map(source => source.DocumentId))}
           reviewExplanation={reviews.get(`case:${item.DocumentIds[0]}`)?.explanation}
           changeWorkflow={changeWorkflow} decideMatch={decideMatch} matchUnmatched={matchUnmatched}
-          changeUnmatchedIgnored={changeUnmatchedIgnored} openInvoicePdf={openInvoicePdf} reviewDossier={!linkedRecord ? setReviewingExpense : undefined} prepareClaim={workerVersionAtLeast(workerVersion, "2.12.0") ? beginPreparation : undefined} />)}
+          changeUnmatchedIgnored={changeUnmatchedIgnored} openInvoicePdf={openInvoicePdf} reviewDossier={!linkedRecord ? setReviewingExpense : undefined}
+          prepareClaim={expenseId => beginPreparation(expenseId, insurerFor(item))} />)}
         </div>)}
       </div>
       {!linkedRecord && !busy && workflowFilter === "open" && workflowCounts.closed > 0 && <button type="button" className="text-action claims-history-link" onClick={() => setWorkflowFilter("closed")}>View closed claims</button>}

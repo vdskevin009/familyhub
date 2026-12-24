@@ -1,5 +1,13 @@
 # FamilyHub - Canonical Requirements
 
+## Claims access and source recovery (#110, #309, #361)
+
+FH-MAIL-008 (Testing). Where a private invoice model is configured, `invoice-analysis.ts` checks the same model catalogue and effective selection for invoice classification and reconciliation. An unavailable model must not silently fall back to a different one. Unrelated analysis and global settings are unchanged.
+
+**Testing.** FH-UX-011 and FH-CLAIM-001/007/008 keep preparation visible on open invoice-backed cards and in Details. Show the next insurer when known. Recheck the paired worker on demand after a missed health check. Insurer-only evidence requires the original invoice. Preparation preserves the preview, duplicate checks and operator-only submission.
+
+FH-REIMB-032/040/045 starts history collection at the existing trusted Blue Cross member service. A previous uncertain sign-in still requires the existing single-use acknowledgement or manual sign-in. FH-MAIL-008/009 uses the installed-plugin inventory for both Gmail and private invoice analysis. Validate the inventory before and after access, reject incomplete or changed evidence, and keep checkpoints unchanged on failure. See `ClaimCard.tsx`, `bluecross-collector.ts` and `installed-plugin-inventory.ts`. Release, live readback and subsequent scheduled collections are separate checks.
+
 ## Today project alerts and Mortgage Outlook (#170, #236)
 
 FH-NOTIF-001/002 and the Mortgage daily decision share a durable project event across Today, history and private push. New eligible followed-property decreases and material dated mortgage decisions honour category settings, device consent, quiet hours and the existing daily budget. Reading an event is reversible and independent of the project action. Older history is never enrolled for push on upgrade. The Android notification uses a monochrome transparent badge and a generic lock-screen message. Physical receipt requires device confirmation.

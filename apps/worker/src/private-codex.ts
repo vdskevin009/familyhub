@@ -32,7 +32,7 @@ export function privateCodexBinary(): string {
 }
 
 /** Email prompts/results stay in memory: no persisted Codex session or raw stderr log. */
-export async function privateCodex(prompt: string, schema: unknown, work: string, images: string[] = []): Promise<string> {
+export async function privateCodex(prompt: string, schema: unknown, work: string, images: string[] = [], model?: string): Promise<string> {
   const deadline = AbortSignal.timeout(PRIVATE_TOTAL_TIMEOUT_MS);
   await mkdir(work, { recursive: true });
   const schemaPath = join(work, `schema-${randomUUID()}.json`);
@@ -42,8 +42,9 @@ export async function privateCodex(prompt: string, schema: unknown, work: string
     const isolation = await discoverPrivateIsolation(binary, work, deadline);
     const profile = `familyhub-private-${randomUUID()}`, inputs = [schemaPath, ...images];
     const overrides = [...isolation.overrides, ...privateFilesystemOverrides(profile, inputs)];
+    if (model !== undefined) overrides.push("model=" + JSON.stringify(model));
     const effective = await privateIsolationMetadata(binary, work, true, overrides, deadline);
-    verifyPrivateEffectiveConfig(effective); verifyPrivateFilesystemConfig(effective, profile, inputs);
+    verifyPrivateEffectiveConfig(effective, model); verifyPrivateFilesystemConfig(effective, profile, inputs);
     const result = await (async () => {
       const modelDeadline = AbortSignal.any([deadline, AbortSignal.timeout(PRIVATE_EXECUTION_TIMEOUT_MS)]);
       const child = spawn(binary, ["exec", "--ephemeral", "--json", "--strict-config",

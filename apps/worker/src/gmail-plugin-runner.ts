@@ -9,6 +9,7 @@ import { isAbsolute } from "node:path";
 import { stat } from "node:fs/promises";
 import { disabledCodeModeWarning } from "./private-codex-isolation.js";
 import { privateCodexBinary } from "./private-codex.js";
+import { readCodexMetadata, readInstalledPluginInventory, type ProbeProgress } from "./installed-plugin-inventory.js";
 import { createPluginBatchTransport, pluginMessageToRawMail, type PluginBatch } from "./gmail-plugin-batch.js";
 import type { MailAttachmentSource } from "./mail-attachment-cache.js";
 import { validHeldOriginal } from "./mail-source.js";
@@ -95,62 +96,19 @@ export function gmailPluginIsolation(configRead: unknown, inventory: unknown, to
   return { overrides, ...(priorityModel ? { priorityModel } : {}), revision: JSON.stringify({ layers, plugins: revisions.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) }) };
 }
 
-// Fixed, content-free milestones, used only by Claims when an isolation check fails.
-type ProbeProgress = { initialized: boolean; configReadReturned: boolean; localTimeout: boolean };
 async function runnerMetadata(binary: string, config: boolean, signal: AbortSignal, invoiceBatch: boolean, models?: {cursor: string | null}, progress?: ProbeProgress): Promise<unknown> {
   signal.throwIfAborted();
-  const invoiceInventory = invoiceBatch && !config;
-  const localDeadline = AbortSignal.timeout(invoiceInventory ? 120_000 : 60_000);
+  const localDeadline = AbortSignal.timeout(invoiceBatch && !config ? 120_000 : 60_000);
   const deadline = AbortSignal.any([signal, localDeadline]);
-  return new Promise((resolve, reject) => {
-    const args = config ? ["app-server", "--stdio", "-c", "features.hooks=false"] : ["plugin", "list", "--json", "-c", "features.hooks=false"];
-    const options = { cwd: tmpdir(), windowsHide: true };
-    const child = invoiceInventory ? spawn(binary, args, { ...options, stdio: ["pipe", "pipe", "pipe"] })
-      : spawn(binary, args, { ...options, stdio: ["pipe", "pipe", "ignore"] });
-    let text = "", total = 0, result: unknown, failed = false;
-    const stop = () => { failed = true; child.kill(); };
-    // Codex may exit successfully with only local entries when its remote catalogue fails.
-    // Match the CLI diagnostic even across chunks; never retain or expose its details.
-    if (invoiceInventory && child.stderr) {
-      const partial = "warning: failed to list remote marketplace plugins:";
-      let tail = "";
-      child.stderr.setEncoding("utf8");
-      child.stderr.on("data", (chunk: string) => {
-        const sample = tail + chunk.toLowerCase();
-        if (sample.includes(partial)) stop();
-        tail = sample.slice(1 - partial.length);
-      });
-    }
-    const send = (message: unknown) => child.stdin.write(JSON.stringify(message) + "\n");
-    deadline.addEventListener("abort", stop, { once: true });
-    if (deadline.aborted) stop();
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      try {
-        total += Buffer.byteLength(chunk); check(total <= 8_000_000); text += chunk;
-        if (!config) return;
-        let end: number;
-        while ((end = text.indexOf("\n")) >= 0) {
-          const line = text.slice(0, end); text = text.slice(end + 1); if (!line.trim()) continue;
-          const event: unknown = JSON.parse(line); check(object(event));
-          if (event.id === 1) { check(!event.error); if (progress) progress.initialized = true; send({ method: "initialized" }); send(models ? { method: "model/list", id: 2, params: { includeHidden: true, cursor: models.cursor, limit: 100 } } : { method: "config/read", id: 2, params: { includeLayers: true } }); }
-          if (event.id === 2) { check(!event.error && object(event.result) && result === undefined); result = event.result; if (progress) progress.configReadReturned = true; child.stdin.end(); }
-        }
-      } catch { stop(); }
-    });
-    child.stdin.on("error", stop);
-    child.on("error", stop);
-    child.on("close", code => {
-      deadline.removeEventListener("abort", stop);
-      try { check(!failed && !deadline.aborted && code === 0); if (!config) result = JSON.parse(text); check(result); resolve(result); }
-      catch {
-        if (progress) progress.localTimeout = localDeadline.aborted && deadline.reason === localDeadline.reason;
-        reject(new GmailPluginCollectionError(deadline.aborted ? "timeout_or_cancelled" : "metadata_unavailable"));
-      }
-    });
-    if (config) send({ method: "initialize", id: 1, params: { clientInfo: { name: "familyhub_readonly_metadata", version: "1.0.0" } } });
-    else child.stdin.end();
-  });
+  try {
+    if (!config) return await readInstalledPluginInventory(binary, deadline);
+    return await readCodexMetadata(binary, deadline, models
+      ? { method: "model/list", params: { includeHidden: true, cursor: models.cursor, limit: 100 } }
+      : { method: "config/read", params: { includeLayers: true } }, progress);
+  } catch {
+    if (progress) progress.localTimeout = localDeadline.aborted && deadline.reason === localDeadline.reason;
+    throw new GmailPluginCollectionError(deadline.aborted ? "timeout_or_cancelled" : "metadata_unavailable");
+  }
 }
 
 async function discoverIsolation(binary: string, tool: GmailReadTool, signal: AbortSignal, invoiceBatch: boolean,
@@ -180,7 +138,7 @@ async function discoverIsolation(binary: string, tool: GmailReadTool, signal: Ab
 }
 
 /** A local administrator may pin a model for invoice collection only. No automatic substitution. */
-async function selectClaimsModel(binary: string, model: string, signal: AbortSignal): Promise<string> {
+export async function selectClaimsModel(binary: string, model: string, signal: AbortSignal): Promise<string> {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
   let cursor: string | null = null;
   const seen = new Set<string>();

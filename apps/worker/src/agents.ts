@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { privateCodex } from "./private-codex.js";
+import { privateInvoiceAnalysis } from "./invoice-analysis.js";
 import { dataDirectory } from "./private-store.js";
 import type { Invoice } from "./invoice-model.js";
 import { buildReconciliationSnapshot, type MatchDecision, type ReconciliationSnapshot } from "./reconciliation.js";
@@ -89,7 +89,7 @@ export const codexReviewer: Reviewer = async target => {
     "Return the required JSON with explanations in Canadian English. Cite only IDs from the supplied documents. Candidate IDs must be from the candidate list.",
     JSON.stringify({ context: target.context, candidateIds: target.candidateIds, documents: target.documents.map(summary) })
   ].join("\n");
-  return JSON.parse(await privateCodex(prompt, schema, work));
+  return JSON.parse(await privateInvoiceAnalysis(prompt, schema, work));
 };
 
 /** Bounded nightly work; failed reviews remain visible and retry on the next run. */
