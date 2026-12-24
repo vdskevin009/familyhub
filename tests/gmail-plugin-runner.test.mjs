@@ -191,6 +191,14 @@ test('invoice collection binds a single raw read to the current full parent',asy
   assert.deepEqual(calls,['get_profile','batch_read_email','read_email']);
   assert.equal(Buffer.from(b.attachments[0].data,'base64url').toString(),'%PDF-123');
 });
+test('larger invoice messages use the validated binary attachment transfer without reading raw MIME',async()=>{
+  const parent=withAttachment(), calls=[];
+  parent.size_estimate=256_001;
+  parent.payload.part_id='';
+  const b=await realCollect({account,linkId,queries:[],messageIds:['message1']},{...originalOptions(parent,attachment(),calls),allowHeldMessages:true});
+  assert.deepEqual(calls.map(c=>c.tool),['get_profile','batch_read_email','read_attachment']);
+  assert.equal(Buffer.from(b.attachments[0].data,'base64url').toString(),'%PDF-123');
+});
 test('malformed text returns a bounded diagnostic before originals are read',async()=>{
   const malformed=withAttachment();
   malformed.payload.parts[0].body.size++;

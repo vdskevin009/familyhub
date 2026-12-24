@@ -88,11 +88,17 @@ export function planInvoiceMail(progress: InvoiceProgress, items: readonly Invoi
   const holds = invoiceHeldMessages(progress);
   const window = invoiceWindow(progress, at), history = historyWindow(progress, at);
   const knownHistory = progress.invoiceHistoryVersion === invoiceHistoryVersion;
+  const upgrades = knownHistory ? upgradeCandidates(items, email) : [];
+  // Replaying holds or upgrading records may change which retries are first.
+  // Otherwise the ten retries that can be applied are already known.
+  const retries = !knownHistory ? [] : holds.length || upgrades.length
+    ? items.filter(item => item.AccountEmail === email && item.ClassificationSource === "unavailable" && !item.CorrectedAt).slice(0, 35)
+    : retryCandidates(items, email);
   return frozen({ account: email, at, fingerprint: createHash("sha256").update(JSON.stringify({ progress, items: items.filter(item => item.AccountEmail === email) })).digest("hex"), window, incremental: incrementalRequest(window),
     repair: progress.healthReceiptRepairVersion !== healthReceiptRepairVersion ? { afterIncrementalComplete: true, request: repairRequest(progress.healthReceiptRepairTargetVersion === healthReceiptRepairVersion ? progress.healthReceiptRepairPage : undefined) } : undefined,
     history: !knownHistory ? { afterIncrementalComplete: true, window: history, request: historyRequest(history) } : undefined,
-    upgradeMessageIds: knownHistory ? upgradeCandidates(items, email).map(item => item.SourceMessageId) : [],
-    retryMessageIds: knownHistory ? items.filter(item => item.AccountEmail === email && item.ClassificationSource === "unavailable" && !item.CorrectedAt).slice(0, 35).map(item => item.SourceMessageId) : [],
+    upgradeMessageIds: upgrades.map(item => item.SourceMessageId),
+    retryMessageIds: retries.map(item => item.SourceMessageId),
     heldMessageIds: [...holds].sort((a, b) => Date.parse(a.lastAttempt) - Date.parse(b.lastAttempt) || a.messageId.localeCompare(b.messageId, "en")).slice(0, 10).map(hold => hold.messageId),
     maxPagesPerStage: 2, heldReadBudget: 10, retryReadBudget: 10, upgradeReadBudget: 25, candidateReadsAreConditional: true });
 }

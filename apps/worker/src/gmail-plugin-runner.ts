@@ -562,7 +562,9 @@ export async function collectGmailPluginBatch(input: GmailPluginRequest, options
         attachments.push(...needed);
         if (invoiceBatch && needed.length && needed.every(a => a.mime === "image/png" || a.mime === "application/pdf")
           && object(message.payload) && message.payload.part_id === "" && typeof message.size_estimate === "number"
-          && Number.isSafeInteger(message.size_estimate) && message.size_estimate > 0 && message.size_estimate <= 2_000_000) {
+          // A raw response includes a second base64 layer around the MIME file.
+          // Leave headroom for JSON and use the binary transfer for larger files.
+          && Number.isSafeInteger(message.size_estimate) && message.size_estimate > 0 && message.size_estimate <= 256_000) {
           parents.set(id, message);
         }
       }
