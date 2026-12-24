@@ -31,6 +31,16 @@ test('generic isolation rejects malformed inventories and revision/config shapes
   }
   for(const value of [{}, {installed:[...inventory().installed,...inventory().installed]}, {installed:[{pluginId:'x',installed:true,enabled:true}]}])assert.throws(()=>privateIsolationPlan(config(),value));
 });
+test('a pinned invoice model must be effective before any private prompt is sent',()=>{
+  const e=effective();
+  assert.throws(()=>verifyPrivateEffectiveConfig(e,'gpt-fixture'));
+  e.config.model='gpt-different';
+  assert.throws(()=>verifyPrivateEffectiveConfig(e,'gpt-fixture'));
+  e.config.model='gpt-fixture';
+  verifyPrivateEffectiveConfig(e,'gpt-fixture');
+  e.config.features.plugins=true;
+  assert.throws(()=>verifyPrivateEffectiveConfig(e,'gpt-fixture'));
+});
 test('saved permission selections are not silently replaced',()=>{
   const c=config();c.config.default_permissions='user-restricted';assert.throws(()=>privateIsolationPlan(c,inventory()));
 });

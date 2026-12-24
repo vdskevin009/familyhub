@@ -138,7 +138,7 @@ async function discoverIsolation(binary: string, tool: GmailReadTool, signal: Ab
 }
 
 /** A local administrator may pin a model for invoice collection only. No automatic substitution. */
-async function selectClaimsModel(binary: string, model: string, signal: AbortSignal): Promise<string> {
+export async function selectClaimsModel(binary: string, model: string, signal: AbortSignal): Promise<string> {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
   let cursor: string | null = null;
   const seen = new Set<string>();

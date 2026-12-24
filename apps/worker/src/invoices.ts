@@ -9,7 +9,7 @@ import { automaticReplacement, hasManualAuthority, manualReasons, sourceIdentity
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { privateCodex } from "./private-codex.js";
+import { privateInvoiceAnalysis } from "./invoice-analysis.js";
 import { atomicJson, dataDirectory } from "./private-store.js";
 import { credentials, accessToken, gmail, normalizeMail, withAttachmentText, type RawMail } from "./gmail-client.js";
 import { applyCorrection, classificationSchema, evidence, fingerprint, recordId, repairHealthcareAmounts, toInvoice, validateClassification, type Classification, type Correction, type Invoice, type Mail } from "./invoice-model.js";
@@ -738,7 +738,7 @@ export async function classify(mail: Mail, email: string, label = email, diagnos
         priorUserCorrections: learnedExamples
       })
     ].join("\n");
-    const extracted = validateClassification(JSON.parse(await privateCodex(prompt, classificationSchema, work)));
+    const extracted = validateClassification(JSON.parse(await privateInvoiceAnalysis(prompt, classificationSchema, work)));
     const classified = applyLearnedClassification(extracted, rule);
     return clinicReceipt && (classified.category !== "health" || classified.documentRole !== "expense" || !classified.transaction)
       ? clinicFallback() : { source: "codex", result: classified };

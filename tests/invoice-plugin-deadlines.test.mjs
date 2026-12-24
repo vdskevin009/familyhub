@@ -12,6 +12,7 @@ import { PassThrough } from 'node:stream';
 import { disabledCodeModeWarning } from '../apps/worker/dist/private-codex-isolation.js';
 import { collectGmailPluginBatch } from '../apps/worker/dist/gmail-plugin-runner.js';
 import { normalizeInstalledPluginInventory } from '../apps/worker/dist/installed-plugin-inventory.js';
+import { privateInvoiceAnalysis } from '../apps/worker/dist/invoice-analysis.js';
 
 const account = 'fixture@example.test';
 const linkId = 'link_fixture';
@@ -163,6 +164,14 @@ function boundedCli(t, scenario = {}) {
   });
   return calls;
 }
+
+test('private invoice analysis refuses an unavailable invoice model before creating a prompt process', async t => {
+  const catalogRequests=[];
+  const calls=boundedCli(t,{ setting:'gpt-fixture', pages:[{data:[],nextCursor:null}], catalogRequests });
+  await assert.rejects(privateInvoiceAnalysis('synthetic',{},tmpdir()), e=>e.code==='model_unavailable');
+  assert.deepEqual(catalogRequests,[null]);
+  assert.deepEqual(calls,{config:0,inventories:0,gmail:0,open:0});
+});
 
 function inventoryFixture() {
   return { marketplaceLoadErrors: [], marketplaces: [

@@ -68,8 +68,9 @@ export function verifyPrivateFilesystemConfig(value: unknown, profile: string, i
   check(Object.keys(fs).every(key => key === ":root" || (key === "glob_scan_max_depth" && fs[key] == null) || inputs.includes(key)));
 }
 
-export function verifyPrivateEffectiveConfig(value: unknown): void {
+export function verifyPrivateEffectiveConfig(value: unknown, expectedModel?: string): void {
   check(object(value) && object(value.config)); const c = value.config;
+  if (expectedModel !== undefined) check(c.model === expectedModel);
   verifyLegacyAliases(c.features);
   check(object(c.features) && privateDisabledFeatures.every(name => c.features && object(c.features) && c.features[name] === false));
   check(c.approval_policy === "never" && c.web_search === "disabled" && object(c.history) && c.history.persistence === "none"

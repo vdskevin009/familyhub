@@ -220,7 +220,7 @@ All six active grocery browser suites passed on Edge after correcting one obsole
 
 ### Optional invoice collector model (FH-MAIL-008, #309)
 
-The private worker environment can set `FAMILYHUB_CLAIMS_GMAIL_MODEL` to the exact CLI model name validated for invoice collection. Set it only after a successful isolated synthetic turn with the installed executable and account. An unset value retains existing model selection. The option is local to the invoice batch. Groceries, attachment previews and global Codex configuration keep their current behaviour.
+The private worker environment can set `FAMILYHUB_CLAIMS_GMAIL_MODEL` to the exact CLI model name validated for invoice collection. Set it only after a successful isolated synthetic turn with the installed executable and account. An unset value retains existing model selection. The option applies to invoice retrieval, private invoice classification and reconciliation review. The two analysis steps verify the effective model and keep all tools and plugins disabled. Groceries, attachment previews and global Codex configuration keep their current behaviour.
 
 The invoice collector checks the same binary's `model/list` (including hidden entries) with bounded pagination, then passes the exact name to each ephemeral invoice tool process. It never picks a substitute. A complete catalogue missing that name yields `model_selection / model_unavailable`. Incomplete or invalid catalogue evidence yields `model_catalog_unavailable`. Only a valid Gmail result from the normal isolated collection can advance coverage. The model name and catalogue are not saved in collection diagnostics.
 
