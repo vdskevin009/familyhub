@@ -95,6 +95,7 @@ function readableAttachment(attachment: Attachment): "pdf" | "text" | null {
  */
 export async function withAttachmentText(mail: Mail, token: string, call: GmailCall = gmail): Promise<Mail> {
   const chunks: string[] = [];
+  let attachmentLayoutText: string | undefined;
   const attachments = await Promise.all(mail.attachments.map(async attachment => {
     const format = readableAttachment(attachment);
     if (!format) return { ...attachment, AnalysisStatus: "unsupported" as const };
@@ -110,6 +111,10 @@ export async function withAttachmentText(mail: Mail, token: string, call: GmailC
         try { raw = (await parser.getText()).text || ""; }
         finally { await parser.destroy(); }
       } else raw = bytes.toString("utf8");
+      // Keep a bounded transient line layout for a single original PDF; normal
+      // classifier text and other attachment behavior remain unchanged.
+      if (format === "pdf" && mail.attachments.length === 1 && raw.length <= maxAttachmentText)
+        attachmentLayoutText = `${attachment.FileName}: ${raw.replace(/\0/g, " ").trim()}`;
       const text = raw.replace(/\0/g, " ").replace(/\s+/g, " ").trim();
       if (text) chunks.push(`${attachment.FileName}: ${text}`);
       return { ...attachment, AnalysisStatus: "text-extracted" as const, ExtractedCharacters: text.length };
@@ -117,5 +122,5 @@ export async function withAttachmentText(mail: Mail, token: string, call: GmailC
       return { ...attachment, AnalysisStatus: "failed" as const };
     }
   }));
-  return { ...mail, attachments, attachmentText: chunks.join("\n").slice(0, maxAttachmentText) };
+  return { ...mail, attachments, attachmentText: chunks.join("\n").slice(0, maxAttachmentText), attachmentLayoutText };
 }

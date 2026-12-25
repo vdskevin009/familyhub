@@ -1190,3 +1190,7 @@ Accounts abbreviates the header total and comparable signed change using the sam
 
 - FH-UX-011: Review match gives invoice search priority by provider, service or invoice reference. The date window is a separate control. Preview only an available original when paired. Matching, ignoring and restoring an ignored item each require an explicit action.
 - FH-MORTGAGE-008: Overview shows the dated loan and maturity with one actionable next step. Personal offers and contacts stay together, with quote terms in a drawer. Market owns public rate details and dated observations, preserving observation gaps. Compare uses documented net costs at current maturity. Activity shows deadlines, recorded follow-up states, reports and existing settings.
+
+
+## FH-INTAKE-002 — Combined healthcare patient-share receipts (#407)
+**Testing.** A supported original multi-invoice provider receipt is indexed as independent dated expense evidence with stable per-invoice IDs and a shared original PDF. Each row's explicitly paid patient share must agree with its own labelled residual, and all rows with a single verified payment total. Original gross and insurer reimbursement remain unknown until corroborated by insurer statements. Replays and amount repairs must not introduce an aggregate duplicate or replace a previously indexed source/manual decision. Ambiguous multi-row layouts remain review-only; no claimed amounts or submissions are generated. See `combined-patient-receipt.ts`, `invoices.ts`, and synthetic regressions. Installed-worker recovery is a separate validation gate.
