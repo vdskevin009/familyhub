@@ -6,6 +6,8 @@ The paired worker records a private history and scans available saved evidence e
 
 ## Evidence rules
 
+For a **new vehicle** alert, compare the same pre-tax cost that the vehicle rating uses. Start with the advertised asking price and add only documented mandatory charges that the price excludes. A sourced zero means the advertised price includes all such charges. The vehicle must fit the configured budget and cost at least 10% less than each of three independent, comparable local asking prices on that same basis. Missing or stale fee evidence cannot support an alert. A followed listing's separate price-change history continues to describe changes in its asking price.
+
 - Collection alerts use recorded error/login-required status, or an existing successful collection older than seven days. The freshness threshold is not proof that a schedule failed. Raw provider errors do not enter notifications.
 - Reimbursement events require a manually confirmed match, or an automatic match scoring at least 90 on the existing 0–100 scale; unresolved, ignored and review-required evidence is excluded. A positive explicit source `ReimbursedAmount` and matching currency are required. The remaining recorded balance distinguishes partial reimbursement. An insurer statement does not prove the bank deposit.
 - Unmatched records open the current reconciliation queue; already resolved or unavailable links say so. No automatic association occurs.
