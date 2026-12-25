@@ -24,6 +24,7 @@ import { parseDesjardinsBackfill } from "./desjardins-backfill.js";
 import { collectWithRetry, type CollectionRetry } from "./collection-retry.js";
 import { reviewReconciliations, reviewTargets, codexReviewer, type AgentReview, type Reviewer } from "./agents.js";
 import { prepareConnectorMessage, saveConnectorFiles, readConnectorFile, invoiceServiceDates } from "./connector-intake.js";
+import { inspectCombinedPatientReceipt, combinedReceiptExpenses } from "./combined-patient-receipt.js";
 import { prepareClaim } from "./claim-preparation.js";
 import { calendarDate } from "./healthcare-evidence.js";
 import { multipleServiceDates, withConfirmedServiceDates, type ServiceDateConfirmations } from "./service-date-confirmation.js";
@@ -826,6 +827,34 @@ export async function importConnectorMessage(input: unknown, apply: unknown = fa
   busy = true;
   try {
   const prepared = await prepareConnectorMessage(input);
+    const combined = inspectCombinedPatientReceipt(prepared.mail);
+    const existingSource = () => state.items.filter(item => item.AccountEmail === prepared.account && item.SourceMessageId === prepared.mail.id);
+    if (combined.kind === "unsupported") return { status: "multi-service-review", applied: false, needsReview: true };
+    if (combined.kind === "split") {
+      const rows = combinedReceiptExpenses(prepared.mail, prepared.account, prepared.label, combined);
+      const found = existingSource();
+      if (found.length) {
+        const same = found.length === rows.length && rows.every(row => found.some(item => item.Id === row.Id && item.ReceiptServiceLine?.GroupId === row.ReceiptServiceLine?.GroupId));
+        return { status: same ? "unchanged" : "multi-service-review", applied: false, needsReview: !same, ids: found.map(item => item.Id) };
+      }
+      let inserted = false;
+      if (apply) {
+        await saveConnectorFiles(prepared.files);
+        await edit(async () => {
+          if (existingSource().length) return;
+          await atomicJson(join(dataDirectory, "backups", `connector-${Date.now()}-${randomUUID()}.json`), state);
+          state.items.push(...rows);
+          inserted = true;
+        });
+      }
+      return { status: apply && !inserted ? "multi-service-review" : "new", applied: inserted, id: rows[0].Id,
+        needsReview: apply && !inserted, rows: rows.map(row => ({ id: row.Id, serviceDate: row.ServiceDate,
+          invoiceNumber: row.Healthcare?.InvoiceNumber, patientShare: row.Healthcare?.AmountNotCovered, originalAmount: null,
+          attachments: row.Attachments.length })) };
+    }
+    // Do not recreate a parent aggregate when a native collection has already indexed the dated lines.
+    if (existingSource().some(item => item.ReceiptServiceLine))
+      return { status: "multi-service-review", applied: false, needsReview: true };
     const id = recordId(prepared.account, prepared.invoiceAttachmentId ? `${prepared.mail.id}:attachment:${prepared.invoiceAttachmentId}` : prepared.mail.id);
   const existing = state.items.find(item => item.Id === id);
   if (existing) return { status: "unchanged", applied: false, id, attachments: existing.Attachments.length };
@@ -946,6 +975,9 @@ export async function collectInvoices(overrides: Partial<CollectionDependencies>
           // A manual record may skip classification, but a held source still needs a verified full read before release.
           const heldRaw = held ? await callGmail<RawMail>(token, `messages/${encodeURIComponent(id)}?format=full`) : undefined;
           const processAvailable = async (retry: boolean, repair: boolean, historical: boolean, amountRepair: boolean) => {
+            // The original combined PDF is immutable. Replays, repairs and retries
+            // must not reclassify the parent payment into an extra expense.
+            if (state.items.some(x => x.AccountEmail === key && x.SourceMessageId === id && x.ReceiptServiceLine)) return;
             const existing = state.items.find(x => x.Id === recordId(key, id));
             const needsUpgrade = existing && needsInvoiceUpgrade(existing);
             const repairKnownExpense = Boolean(amountRepair && existing && existing.Category === 0 && existing.DocumentRole === "expense" && existing.Status !== 4);
@@ -962,6 +994,29 @@ export async function collectInvoices(overrides: Partial<CollectionDependencies>
               return;
             }
             const mail = await withAttachmentText(normalized, token, callGmail);
+            const combined = inspectCombinedPatientReceipt(mail);
+            if (combined.kind === "split") {
+              const rows = combinedReceiptExpenses(mail, key, account.label, combined);
+              await edit(() => {
+                // Do not restructure a previously indexed source or any manual decisions.
+                if (!state.items.some(x => x.AccountEmail === key && x.SourceMessageId === id)) state.items.push(...rows);
+              });
+              return;
+            }
+            if (combined.kind === "unsupported") {
+              await edit(() => {
+                if (state.items.some(x => x.AccountEmail === key && x.SourceMessageId === id)) return;
+                const item = toInvoice({ ...mail, text: "", attachmentText: "", attachmentLayoutText: undefined }, key, account.label, {
+                  kind: "receipt", confidence: .6, transaction: true, reimbursement: "unknown",
+                  reason: "Multiple invoice lines could not be separated from the original receipt.",
+                  amount: null, currency: "", category: "health", member: "unknown", documentRole: "other",
+                  insurer: null, serviceDate: null, billedAmount: null, reimbursedAmount: null,
+                  attention: "none", attentionReason: ""
+                }, "rules");
+                state.items.push({ ...item, NeedsReview: true, ImportWarning: "Combined receipt requires separate service review." });
+              });
+              return;
+            }
             if (repairKnownExpense) {
               await edit(() => {
                 const index = state.items.findIndex(x => x.Id === recordId(key, id));

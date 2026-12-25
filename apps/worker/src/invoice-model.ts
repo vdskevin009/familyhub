@@ -27,9 +27,12 @@ export type Mail = {
   id: string; threadId: string; internetMessageId: string; subject: string; sender: string;
   receivedAt: string; text: string; labels: string[]; unsubscribe: boolean; bulk: boolean;
   attachments: Attachment[]; attachmentText?: string;
+  /** Transient original PDF line layout for strict multi-service receipt parsing. */
+  attachmentLayoutText?: string;
   blueCrossExport?: import("./bluecross.js").BlueCrossExport;
 };
 export type Invoice = {
+  ReceiptServiceLine?: { GroupId: string; InvoiceNumber: string };
   EvidenceRepairs?: Array<{ rule: "patient-share-before-gross-v1"; at: string; field: "OriginalBilledAmount";
     previous: number; corrected: number; clearedConflict: string; sourceMessageId: string;
     attachmentIds: string[]; proof: { invoiceTotal: number; patientShare: number; insurerPaid: number } }>;
