@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { PDFParse } from "pdf-parse";
 import { loadPrivate, dataDirectory } from "./private-store.js";
 import type { Attachment, Mail } from "./invoice-model.js";
@@ -96,6 +97,7 @@ function readableAttachment(attachment: Attachment): "pdf" | "text" | null {
 export async function withAttachmentText(mail: Mail, token: string, call: GmailCall = gmail): Promise<Mail> {
   const chunks: string[] = [];
   let attachmentLayoutText: string | undefined;
+  let attachmentLayoutSha256: string | undefined;
   const attachments = await Promise.all(mail.attachments.map(async attachment => {
     const format = readableAttachment(attachment);
     if (!format) return { ...attachment, AnalysisStatus: "unsupported" as const };
@@ -113,8 +115,11 @@ export async function withAttachmentText(mail: Mail, token: string, call: GmailC
       } else raw = bytes.toString("utf8");
       // Keep a bounded transient line layout for a single original PDF; normal
       // classifier text and other attachment behavior remain unchanged.
-      if (format === "pdf" && mail.attachments.length === 1 && raw.length <= maxAttachmentText)
+      if (format === "pdf" && mail.attachments.length === 1 && raw.length <= maxAttachmentText) {
         attachmentLayoutText = `${attachment.FileName}: ${raw.replace(/\0/g, " ").trim()}`;
+        if (bytes.length === attachment.Size && bytes.subarray(0, 5).equals(Buffer.from("%PDF-")))
+          attachmentLayoutSha256 = createHash("sha256").update(bytes).digest("hex");
+      }
       const text = raw.replace(/\0/g, " ").replace(/\s+/g, " ").trim();
       if (text) chunks.push(`${attachment.FileName}: ${text}`);
       return { ...attachment, AnalysisStatus: "text-extracted" as const, ExtractedCharacters: text.length };
@@ -122,5 +127,5 @@ export async function withAttachmentText(mail: Mail, token: string, call: GmailC
       return { ...attachment, AnalysisStatus: "failed" as const };
     }
   }));
-  return { ...mail, attachments, attachmentText: chunks.join("\n").slice(0, maxAttachmentText), attachmentLayoutText };
+  return { ...mail, attachments, attachmentText: chunks.join("\n").slice(0, maxAttachmentText), attachmentLayoutText, attachmentLayoutSha256 };
 }

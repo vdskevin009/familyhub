@@ -126,6 +126,9 @@ export function planBlueCrossUpsert(existing: Invoice[], collection: PortalColle
     if (existing.filter(old => old.Id === item.Id).length > 1 || strongMatches.length > 1) { ambiguous++; continue; }
     const exact = byId.get(item.Id) ?? strongMatches[0];
     if (exact) {
+      // A stable claim ID is not proof that conflicting patient/date evidence
+      // can be reassigned automatically, even when its amounts are unchanged.
+      if (exact.Member !== item.Member || exact.ServiceDate !== item.ServiceDate) { ambiguous++; continue; }
       if (item.PortalClaimStatus === "pended" && exact.ReimbursedAmount != null) { ambiguous++; continue; }
       if (exact.ReimbursedAmount === item.ReimbursedAmount && exact.BilledAmount === item.BilledAmount
         && exact.StatementDate === item.StatementDate && exact.ClaimedService === item.ClaimedService) { unchanged++; continue; }
@@ -834,7 +837,15 @@ export async function importConnectorMessage(input: unknown, apply: unknown = fa
       const rows = combinedReceiptExpenses(prepared.mail, prepared.account, prepared.label, combined);
       const found = existingSource();
       if (found.length) {
-        const same = found.length === rows.length && rows.every(row => found.some(item => item.Id === row.Id && item.ReceiptServiceLine?.GroupId === row.ReceiptServiceLine?.GroupId));
+        // The same invoice IDs do not prove the same original PDF. Use only
+        // the recorded source digest (not editable healthcare facts); old
+        // native rows without a digest require review, never replacement.
+        const same = found.length === rows.length && rows.every(row => found.some(item => {
+          const incoming = row.ReceiptServiceLine, saved = item.ReceiptServiceLine;
+          const savedDigest = saved?.OriginalSha256 || item.Attachments[0]?.LocalSha256;
+          return item.Id === row.Id && saved?.GroupId === incoming?.GroupId
+            && Boolean(savedDigest) && savedDigest === incoming?.OriginalSha256;
+        }));
         return { status: same ? "unchanged" : "multi-service-review", applied: false, needsReview: !same, ids: found.map(item => item.Id) };
       }
       let inserted = false;

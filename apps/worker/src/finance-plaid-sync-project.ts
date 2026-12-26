@@ -132,7 +132,9 @@ export function projectPlaidSync(state: FinanceState, scope: PlaidSyncProjection
                     const prior = opaque(row.pending_transaction_id);
                     if (prior === id || postedLinks.has(prior) || scope.aliases.has(prior)
                         || rows.has(plaidSyncLedgerId(scope.itemId, prior)) || (scope.pendingIds?.has(prior)
-                        && scope.pendingIds.get(prior) !== binding.accountId)) reject("pending-identity-conflict");
+                        && scope.pendingIds.get(prior) !== binding.accountId)
+                        || (scope.retiredIds?.has(prior) && scope.retiredIds.get(prior) !== binding.accountId))
+                        reject("pending-identity-conflict");
                     postedLinks.set(prior, binding.accountId);
                 }
                 const facts = providerFacts(row, binding);
@@ -179,8 +181,8 @@ export function projectPlaidSync(state: FinanceState, scope: PlaidSyncProjection
             counts.removed++;
         }
         // A pending predecessor can be removed later, or on another page; it cannot be another active event in this batch.
-        for (const [id, account] of postedLinks) {
-            if ((observedPending.has(id) && observedPending.get(id) !== account) || rows.has(plaidSyncLedgerId(scope.itemId, id))) reject("pending-identity-conflict");
+        for (const id of postedLinks.keys()) {
+            if (observedPending.has(id) || rows.has(plaidSyncLedgerId(scope.itemId, id))) reject("pending-identity-conflict");
         }
         const changed = counts.added + counts.modified + counts.removed > 0;
         const candidate = changed ? { ...state, data: { ...data, transactions: [...rows.values()] } } : state;

@@ -52,17 +52,27 @@ export function parsePortalPages(pages: PortalPage[], warning = ""): PortalColle
       if (!report) throw new Error("Claims table was not recognized.");
       rows.push(...report.rows);
       totalClaimed += report.pageClaimed; totalPaid += report.pagePaid;
-      if (report.totalClaimed != null) portalTotalClaimed = report.totalClaimed;
-      if (report.totalPaid != null) portalTotalPaid = report.totalPaid;
+      if (report.totalClaimed != null && report.totalPaid != null) {
+        if (portalTotalClaimed != null && portalTotalPaid != null
+          && (Math.round(portalTotalClaimed * 100) !== Math.round(report.totalClaimed * 100)
+            || Math.round(portalTotalPaid * 100) !== Math.round(report.totalPaid * 100)))
+          warnings.push("The portal grand total changed during pagination.");
+        else { portalTotalClaimed = report.totalClaimed; portalTotalPaid = report.totalPaid; }
+      }
     } catch (error) {
       warnings.push(`Page ${pages.indexOf(page) + 1}: ${error instanceof Error ? error.message : "parser error"}`);
     }
   }
   if (!pages.length) warnings.push("No claims page was collected.");
   if (pages.at(-1)?.hasNext) warnings.push("Claims pagination was interrupted.");
-  if (portalTotalClaimed != null && Math.round(portalTotalClaimed * 100) !== Math.round(totalClaimed * 100)
-    || portalTotalPaid != null && Math.round(portalTotalPaid * 100) !== Math.round(totalPaid * 100))
+  if (portalTotalClaimed == null || portalTotalPaid == null)
+    warnings.push("The portal grand total was not available; history completeness could not be verified.");
+  else if (Math.round(portalTotalClaimed * 100) !== Math.round(totalClaimed * 100)
+    || Math.round(portalTotalPaid * 100) !== Math.round(totalPaid * 100))
     warnings.push("Collected rows do not match the portal grand total.");
+  // Page markup can change (e.g. row indices) even when the claim identities repeat.
+  if (new Set(rows.map(row => row.identity)).size !== rows.length)
+    warnings.push("A claim identity repeated during history collection; the rows require review.");
   // A repeated page can silently hide history. Treat it as incomplete, not as new claims.
   const signatures = new Set<string>();
   for (const page of pages) {

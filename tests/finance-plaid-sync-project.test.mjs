@@ -150,3 +150,16 @@ test("scope, source coordinate and lifecycle conflicts cannot advance the regist
     assert.equal(migrated.candidate.data.transactions.length, added.data.transactions.length);
     assert.equal(migrated.candidate.data.transactions.find(row => row.id === plaidSyncLedgerId(item,"A")).outflowCents, 400);
 });
+
+test("a pending predecessor cannot change accounts or remain active alongside its posted replacement", () => {
+    const {state,project}=setup();
+    const posted=providerRow("PostedLater",{pending_transaction_id:"Earlier"});
+    const pending=providerRow("Earlier",{pending:true});
+    rejected(project(state,{added:[posted]},{retiredIds:new Map([["Earlier","card"]])}),"pending-identity-conflict");
+    for (const rows of [[pending,posted],[posted,pending]]) {
+        rejected(project(state,{added:rows}),"pending-identity-conflict");
+    }
+    const valid=project(state,{added:[posted]},{retiredIds:new Map([["Earlier","bank"]])});
+    assert.equal(valid.counts.added,1);
+    assert.deepEqual(valid.blockers,[]);
+});
