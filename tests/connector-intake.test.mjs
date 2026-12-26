@@ -188,3 +188,32 @@ test('native Gmail collection uses the same stable receipt lines; rescans and co
  assert.equal((await importConnectorMessage(direct,true,unused)).status,'unchanged');
  assert.deepEqual(JSON.parse(await readFile(join(dir,'invoices.json'),'utf8')).items.filter(x=>x.AccountEmail===account),first);
 });
+
+test('combined receipt source replay checks the exact original and preserves manual decisions',async()=>{
+ const id='abcdef777778';
+ const packet=lines=>{
+   const bytes=textPdf(lines), attachment={...fakeMail.attachments[0],Size:bytes.length};
+   return {...message,mail:{...fakeMail,id,threadId:id,attachments:[attachment]},
+     files:[{id:attachment.Id,name:attachment.FileName,mime:attachment.MimeType,base64:bytes.toString('base64')}]};
+ };
+ const unused=async()=>{throw new Error('Do not classify a combined receipt');};
+ const original=packet(fakeLines);
+ const apply=await importConnectorMessage(original,true,unused);
+ assert.equal(apply.applied,true);
+ const {updateInvoiceStatus}=await import('../apps/worker/dist/invoices.js');
+ await updateInvoiceStatus(apply.id,3);
+ const after=await readFile(join(dir,'invoices.json'),'utf8');
+ const originalReplay=await importConnectorMessage(original,true,unused);
+ assert.equal(originalReplay.status,'unchanged');
+ const changed=packet(fakeLines.map(l=>l.replace('Example Practitioner','Changed Practitioner')));
+ const conflict=await importConnectorMessage(changed,true,unused);
+ assert.equal(conflict.status,'multi-service-review');
+ assert.equal(conflict.needsReview,true);
+ assert.equal(conflict.applied,false);
+ assert.equal(await readFile(join(dir,'invoices.json'),'utf8'),after);
+});
+
+test('distinct invoice references on an unfamiliar Jane layout cannot become one aggregate',()=>{
+ const alternate=fakeLines.map(l=>l==='Items and Payments'?'Services and Payments':l);
+ assert.equal(inspect(alternate).kind,'unsupported');
+});

@@ -211,3 +211,38 @@ test('damaged optional sync status does not prevent the invoice worker from star
 });
 
 test.after(async () => { await rm(directory, { recursive: true, force: true }); });
+
+test('portal completeness requires an observed and consistent grand total across pages', () => {
+  const withoutGrand = table([row()])
+    .replace('<div>Grand Total</div>', '')
+    .replace('<div>$100.00</div><div>$100.00</div>', '<div>$100.00</div>')
+    .replace('<div>$80.00</div><div>$80.00</div>', '<div>$80.00</div>');
+  const absent = parsePortalPages([{html:withoutGrand,hasNext:false}]);
+  assert.equal(absent.rows.length,1, 'the verified page subtotal must still be retained for review');
+  assert.equal(absent.complete,false);
+  const changed = parsePortalPages([
+    {html:table([row()],150,300),hasNext:true},
+    {html:table([row('Massage therapy',60)],140,200),hasNext:false}
+  ]);
+  assert.equal(changed.rows.length,2);
+  assert.equal(changed.complete,false);
+});
+
+test('an exact claim ID cannot silently change the patient or service date', () => {
+  const stable = table([row()]).replace('rowId="0"', 'rowId="0" data-claim-id="SYNTHETIC-ID"');
+  const before = planBlueCrossUpsert([],parsePortalPages([{html:stable,hasNext:false}])).items;
+  for (const altered of [stable.replace(/(<td>Sep 03, 2026<\/td>)<td>[^<]+<\/td>/,'$1<td>Unknown fixture person</td>'), stable.replace('Sep 03, 2026','Sep 04, 2026')]) {
+    const next = planBlueCrossUpsert(before,parsePortalPages([{html:altered,hasNext:false}]));
+    assert.equal(next.ambiguous,1);
+    assert.deepEqual(next.items,[]);
+  }
+});
+
+test('repeated claim identities cannot count as complete even with different page markup and matching totals', () => {
+  const first=table([row()],160,200).replace('rowId="0"', 'rowId="0" data-claim-id="SYNTHETIC-REPEAT"');
+  const second=first.replace('rowId="0"','rowId="1"');
+  const result=parsePortalPages([{html:first,hasNext:true},{html:second,hasNext:false}]);
+  assert.equal(result.rows.length,2);
+  assert.equal(result.complete,false);
+  assert.equal(planBlueCrossUpsert([],result).ambiguous,1);
+});

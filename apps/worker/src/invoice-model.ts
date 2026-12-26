@@ -29,10 +29,12 @@ export type Mail = {
   attachments: Attachment[]; attachmentText?: string;
   /** Transient original PDF line layout for strict multi-service receipt parsing. */
   attachmentLayoutText?: string;
+  /** Digest of the verified original single PDF; never a local-cache reference. */
+  attachmentLayoutSha256?: string;
   blueCrossExport?: import("./bluecross.js").BlueCrossExport;
 };
 export type Invoice = {
-  ReceiptServiceLine?: { GroupId: string; InvoiceNumber: string };
+  ReceiptServiceLine?: { GroupId: string; InvoiceNumber: string; OriginalSha256?: string };
   EvidenceRepairs?: Array<{ rule: "patient-share-before-gross-v1"; at: string; field: "OriginalBilledAmount";
     previous: number; corrected: number; clearedConflict: string; sourceMessageId: string;
     attachmentIds: string[]; proof: { invoiceTotal: number; patientShare: number; insurerPaid: number } }>;
