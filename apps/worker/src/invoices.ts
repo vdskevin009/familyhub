@@ -1007,6 +1007,7 @@ export async function collectInvoices(overrides: Partial<CollectionDependencies>
             const mail = await withAttachmentText(normalized, token, callGmail);
             const combined = inspectCombinedPatientReceipt(mail);
             if (combined.kind === "split") {
+              if (!mail.attachmentLayoutSha256) throw new Error("The original PDF could not be verified for this combined receipt.");
               const rows = combinedReceiptExpenses(mail, key, account.label, combined);
               await edit(() => {
                 // Do not restructure a previously indexed source or any manual decisions.

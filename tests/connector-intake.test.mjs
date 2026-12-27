@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -162,24 +163,44 @@ test('connector preview and atomic intake preserve shared original bytes and mak
  assert.ok(!gmailMail.attachmentText.includes('\n'));
 });
 
-test('native Gmail collection uses the same stable receipt lines; rescans and connector handoff do not recreate a parent',async()=>{
+test('native Gmail resumes an unverified combined PDF without duplicating receipt lines on rescan or connector handoff',async()=>{
  const {collectInvoices}=await import('../apps/worker/dist/invoices.js');
  const account='native-synthetic@example.test',id='abcd5678ef90';
  const bytes=textPdf(fakeLines);
  const attachment={...fakeMail.attachments[0],Size:bytes.length};
  const messageMail={...fakeMail,id,threadId:id,attachments:[attachment]};
+ const pdfBody={attachmentId:attachment.Id,size:bytes.length+1};
  const msg={id,threadId:id,internalDate:String(Date.parse(fakeMail.receivedAt)),labelIds:['INBOX'],payload:{mimeType:'multipart/mixed',
   headers:[{name:'Subject',value:messageMail.subject},{name:'From',value:messageMail.sender}],
   parts:[{mimeType:'text/plain',body:{data:Buffer.from('Fictional paid receipt').toString('base64url')}},
-    {mimeType:'application/pdf',filename:attachment.FileName,body:{attachmentId:attachment.Id,size:bytes.length}}]}};
+    {mimeType:'application/pdf',filename:attachment.FileName,body:pdfBody}]}};
  const unused=async()=>{throw new Error('A proven combined receipt must bypass aggregate classification');};
  const deps={credentials:async()=>({accounts:[{email:account,label:'Example'}]}),accessToken:async()=>'synthetic',classify:unused,historicalClassify:unused,reviewer:async()=>({explanation:'Synthetic review'}),gmail:async(_token,path)=>{
   if(path.startsWith('messages?'))return {messages:[{id}]};
   if(path.includes('/attachments/'))return {data:bytes.toString('base64url')};
   return msg;
  }};
+ const readLedger=async()=>JSON.parse(await readFile(join(dir,'invoices.json'),'utf8'));
+ const before=await readLedger();
  await collectInvoices(deps);
- const first=JSON.parse(await readFile(join(dir,'invoices.json'),'utf8')).items.filter(x=>x.AccountEmail===account);
+ const interrupted=await readLedger();
+ assert.match(interrupted.accounts[account].error,/original PDF could not be verified/i);
+ assert.ok(interrupted.accounts[account].window);
+ assert.equal(interrupted.accounts[account].through,before.accounts[account]?.through);
+ assert.equal(interrupted.lastSuccess,before.lastSuccess);
+ assert.deepEqual(interrupted.items,before.items);
+ assert.deepEqual(interrupted.decisions,before.decisions);
+
+ await initializeInvoices(true);
+ pdfBody.size=bytes.length;
+ await collectInvoices(deps);
+ const recovered=await readLedger();
+ assert.equal(recovered.accounts[account].through,interrupted.accounts[account].window.before);
+ assert.ok(recovered.accounts[account].lastSuccess);
+ assert.deepEqual(recovered.decisions,before.decisions);
+ const first=recovered.items.filter(x=>x.AccountEmail===account);
+ const expectedDigest=createHash('sha256').update(bytes).digest('hex');
+ assert.ok(first.every(row=>row.ReceiptServiceLine?.OriginalSha256===expectedDigest));
  assert.equal(first.length,2);assert.equal(first.reduce((s,x)=>s+x.Healthcare.PatientPaid,0),101);
  await collectInvoices(deps);
  const second=JSON.parse(await readFile(join(dir,'invoices.json'),'utf8')).items.filter(x=>x.AccountEmail===account);
