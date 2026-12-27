@@ -215,3 +215,31 @@ for (const status of ['open', 'closed', 'ignore']) test(`manual workflow ${statu
   const snapshot = await api.invoiceSnapshot(); const cases = status === 'ignore' ? snapshot.ignoredExpenses : snapshot.reconciliations;
   assert.equal(cases[0].WorkflowStatus, status); assert.equal(cases[0].WorkflowOrigin, 'manual');
 });
+
+test('two Gmail scans recover an exact source after a mismatched message response without advancing the failed watermark',async()=>{
+ const previous=1_790_000_000, at=1_790_010_000, lastSuccess=new Date(previous*1000).toISOString();
+ await seed([], { lastSuccess, accounts:{[email]:{through:previous,lastSuccess,healthReceiptRepairVersion:4,invoiceHistoryVersion:1}} });
+ const deps=gmailDeps(['requested-message']);
+ const good=deps.gmail;
+ deps.now=()=>new Date(at*1000);
+ deps.gmail=async(token,path)=>{
+   const response=await good(token,path);
+   return path.includes('?format=full')?{...response,id:'wrong-message'}:response;
+ };
+ await api.collectInvoices(deps);
+ let current=await read();
+ assert.equal(current.items.length,0);
+ assert.equal(current.accounts[email].through,previous);
+ assert.equal(current.accounts[email].lastSuccess,lastSuccess);
+ assert.match(current.accounts[email].error,/source identity/i);
+ assert.equal(current.lastSuccess,lastSuccess);
+ deps.gmail=good;
+ await api.initializeInvoices();
+ await api.collectInvoices(deps);
+ current=await read();
+ assert.deepEqual(current.items.map(x=>x.SourceMessageId),['requested-message']);
+ assert.equal(current.accounts[email].through,at);
+ assert.equal(current.accounts[email].lastSuccess,new Date(at*1000).toISOString());
+ await api.collectInvoices(deps);
+ assert.deepEqual((await read()).items,current.items);
+});

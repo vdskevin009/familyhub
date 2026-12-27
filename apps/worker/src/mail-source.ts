@@ -37,7 +37,13 @@ export function legacyMailSource(deps: LegacyDependencies, now: () => number = D
       let token = await deps.accessToken(account), tokenAt = now();
       return { async read<T>(path: string): Promise<T> {
         if (now() - tokenAt > 50 * 60_000) { try { token = await deps.accessToken(account); tokenAt = now(); } catch { throw new MailAuthorizationError("Gmail authorization unavailable."); } }
-        return deps.gmail<T>(token, path);
+        const result = await deps.gmail<T>(token, path);
+        const message = /^messages\/([^/?]+)\?format=full$/.exec(path);
+        if (message && (!result || typeof result !== "object" || !("id" in result)
+          || result.id !== decodeURIComponent(message[1]))) {
+          throw new Error("Gmail source identity mismatch; no checkpoint was advanced for this message.");
+        }
+        return result;
       } };
     },
   };

@@ -30,7 +30,10 @@ export function inspectCombinedPatientReceipt(mail: Mail): Inspection {
   const provider = receiptProvider(mail.subject);
   if (!provider || !/@janeapp\.com(?:>|$)/i.test(mail.sender)) return { kind: "not-combined" };
   const text = mail.attachmentLayoutText || mail.attachmentText || "";
-  const candidate = /\bItems and Payments\b/i.test(text) && (text.match(/\bInvoice\s*#/gi) || []).length > 1;
+  const distinctInvoices = new Set([...text.matchAll(/\bInvoice\s*#\s*([A-Z0-9][A-Z0-9-]{2,79})\b/gi)]
+    .map(match => match[1].toLowerCase()));
+  const candidate = distinctInvoices.size > 1
+    || /\bItems and Payments\b/i.test(text) && (text.match(/\bInvoice\s*#/gi) || []).length > 1;
   if (!candidate) return { kind: "not-combined" };
   const unsupported = { kind: "unsupported" } as const;
   const pdfs = mail.attachments.filter(a => a.MimeType === "application/pdf");
@@ -98,6 +101,7 @@ export function inspectCombinedPatientReceipt(mail: Mail): Inspection {
 
 export function combinedReceiptExpenses(mail: Mail, account: string, label: string, inspection: Extract<Inspection, {kind:"split"}>): Invoice[] {
   const group = recordId(account, mail.id);
+  const originalSha256 = mail.attachments[0]?.LocalSha256 || mail.attachmentLayoutSha256;
   return inspection.rows.map(row => {
     // Deliberately don't feed the aggregate receipt totals into toInvoice's financial extraction.
     const item = toInvoice({ ...mail, text: "", attachmentText: "", attachmentLayoutText: undefined }, account, label, {
@@ -116,7 +120,8 @@ export function combinedReceiptExpenses(mail: Mail, account: string, label: stri
       FieldStates: Object.fromEntries([...confirmed.map(k => [k,"confirmed"]), ["OriginalBilledAmount","unknown"]])
     } as HealthcareEvidence;
     return { ...item, Id: recordId(account, mail.id + ":service:" + row.invoice.toLowerCase()),
-      ReceiptServiceLine: { GroupId: group, InvoiceNumber: row.invoice },
+      ReceiptServiceLine: { GroupId: group, InvoiceNumber: row.invoice,
+        ...(originalSha256 ? { OriginalSha256: originalSha256 } : {}) },
       Provider: inspection.provider, ClaimedService: row.service, Healthcare: healthcare,
       ServiceDate: row.date, BilledAmount: null, DetectedAmount: null, ReimbursedAmount: null,
       AmountSource: "email-text", NeedsReview: false, Confidence: 99 };
