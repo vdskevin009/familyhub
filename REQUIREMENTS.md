@@ -1194,3 +1194,11 @@ Accounts abbreviates the header total and comparable signed change using the sam
 
 ## FH-INTAKE-002 — Combined healthcare patient-share receipts (#407)
 **Testing.** A supported original multi-invoice provider receipt is indexed as independent dated expense evidence with stable per-invoice IDs and a shared original PDF. Each row's explicitly paid patient share must agree with its own labelled residual, and all rows with a single verified payment total. Original gross and insurer reimbursement remain unknown until corroborated by insurer statements. Replays and amount repairs must not introduce an aggregate duplicate or replace a previously indexed source/manual decision. Ambiguous multi-row layouts remain review-only; no claimed amounts or submissions are generated. See `combined-patient-receipt.ts`, `invoices.ts`, and synthetic regressions. Installed-worker recovery is a separate validation gate.
+
+## Candidate Azure hosting and Drive document custody (#410)
+
+**FH-CLOUD-001 — Testing (infrastructure proposal).** A separately reviewed cloud host should make last-verified records available while the Windows PC is offline. Azure metadata storage must preserve evidence, history, idempotent checkpoints and manual decisions. An operator must select at most one free-tier database in an isolated sandbox. Google Drive is the only permanent document-byte store, with delegated file-scoped consent and durable identity, size and checksum verification before import completion. Existing Windows-dependent sources retain their execution boundary.
+
+The [Bicep foundation](infra/azure/README.md) defaults to zero resources and the GitHub workflow performs credential-free static validation. No hosting, document adapter, collection or migration has been activated.
+
+**Open questions / Needs confirmation.** Choose the database from synthetic restore/retry and cost measurements. Approve region, budget, private routing, app identity, Drive ownership/retention and source-specific permissions before a connected pilot. See the [ADR](docs/adr/0001-azure-hosting-and-drive-evidence.md).
