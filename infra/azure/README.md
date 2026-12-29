@@ -2,6 +2,8 @@
 
 The entry point is [main.bicep](main.bicep) at resource-group scope. Its [checked-in parameters](defaults.bicepparam) target zero application resources. The [architecture decision](../../docs/adr/0001-azure-hosting-and-drive-evidence.md) describes the Google Drive custody protocol, alternatives and proof-of-concept criteria.
 
+The [migration plan](../../docs/AZURE-MIGRATION-PLAN.md) lists the source inventory, test fixtures, owners, deployment decisions, handover and rollback gates in execution order.
+
 ## Validate from the repository root
 
 Use Node.js 22 or later and the Microsoft Bicep CLI version pinned in [the workflow](../../.github/workflows/azure-iac-check.yml). The job verifies the binary checksum. Point `BICEP_CLI` at that executable, or put `bicep` on the path, then run:

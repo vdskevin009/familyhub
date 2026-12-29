@@ -1201,4 +1201,4 @@ Accounts abbreviates the header total and comparable signed change using the sam
 
 The [Bicep foundation](infra/azure/README.md) defaults to zero resources and the GitHub workflow performs credential-free static validation. No hosting, document adapter, collection or migration has been activated.
 
-**Open questions / Needs confirmation.** Choose the database from synthetic restore/retry and cost measurements. Approve region, budget, private routing, app identity, Drive ownership/retention and source-specific permissions before a connected pilot. See the [ADR](docs/adr/0001-azure-hosting-and-drive-evidence.md).
+**Open questions / Needs confirmation.** Choose the database from synthetic restore/retry and cost measurements. Approve region, budget, private routing, app identity, Drive ownership/retention and source-specific permissions before a connected pilot. See the [ADR](docs/adr/0001-azure-hosting-and-drive-evidence.md) and [migration plan with per-lot stop/go gates](docs/AZURE-MIGRATION-PLAN.md).
