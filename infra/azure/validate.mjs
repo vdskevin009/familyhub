@@ -68,6 +68,11 @@ function checkResource(resource, template) {
   assert.doesNotMatch(serialized, /"((administratorLogin|registry)Password|passwordSecretRef|secretStoreComponent|listKeys)"\s*:/i);
   assert.doesNotMatch(serialized, /"0\.0\.0\.0(?:\/0)?"/);
   assert.doesNotMatch(serialized, /\blist(?:keys|credentials|secrets)\(/i);
+  if (type === 'Microsoft.App/containerApps' || type === 'Microsoft.App/jobs') {
+    assert.equal(resource.identity?.type, 'UserAssigned', 'Workload identity');
+    assert.equal(properties.template.containers.length, 1, 'One reviewed image per workload');
+    assert.match(properties.template.containers[0].image, /@sha256:/, 'Immutable image reference');
+  }
   switch (type) {
     case 'Microsoft.ManagedIdentity/userAssignedIdentities':
       break;
@@ -109,7 +114,11 @@ function checkResource(resource, template) {
       assert.ok(!('administratorLoginPassword' in properties));
       break;
     case 'Microsoft.Sql/servers/databases':
-      expectProperties(properties, { useFreeLimit: true, freeLimitExhaustionBehavior: 'AutoPause' }, type);
+      assert.equal(resource.sku.name, 'GP_S_Gen5');
+      expectProperties(properties, {
+        useFreeLimit: true, freeLimitExhaustionBehavior: 'AutoPause',
+        maxSizeBytes: 34359738368, requestedBackupStorageRedundancy: 'Local',
+      }, type);
       break;
     case 'Microsoft.DocumentDB/databaseAccounts':
       expectProperties(properties, {
@@ -123,6 +132,7 @@ function checkResource(resource, template) {
       break;
     case 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers':
       assert.deepEqual(properties.resource.partitionKey.paths, ['/householdId']);
+      assert.equal(properties.resource.defaultTtl, undefined, 'History must not expire automatically');
       break;
     case 'Microsoft.App/containerApps':
       assert.deepEqual(properties.configuration?.secrets ?? [], []);
